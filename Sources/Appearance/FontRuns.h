@@ -23,13 +23,16 @@ static inline NSAttributedString *LTFontRuns(NSAttributedString *source, NSStrin
     [source enumerateAttributesInRange:NSMakeRange(0, text.length) options:0
         usingBlock:^(NSDictionary *attrs, NSRange range, BOOL *stop) {
             (void)stop;
-            if (attrs[attachment]) return;
+            if (attrs[attachment] || attrs[@"YYTextAttachment"] || attrs[@"CTRunDelegate"]) return;
             id original = attrs[key] ?: fallback;
             id font = replace(original);
             if (!font || [font isEqual:original]) return;
             NSUInteger end = NSMaxRange(range);
+            // A color or link boundary can fall between a keycap and its selector.
+            // Inspect the entire cluster but only edit within the original run.
+            NSRange search = [text rangeOfComposedCharacterSequencesForRange:range];
             while (range.location < end) {
-                NSRange match = [text rangeOfCharacterFromSet:LTProtectedGlyphs() options:0 range:range];
+                NSRange match = [text rangeOfCharacterFromSet:LTProtectedGlyphs() options:0 range:search];
                 NSRange cluster = match.location == NSNotFound ? NSMakeRange(end, 0)
                     : [text rangeOfComposedCharacterSequencesForRange:match];
                 if (cluster.location > range.location) {
@@ -38,6 +41,7 @@ static inline NSAttributedString *LTFontRuns(NSAttributedString *source, NSStrin
                 }
                 NSUInteger next = NSMaxRange(cluster);
                 if (next >= end) break;
+                search = NSMakeRange(next, NSMaxRange(search) - next);
                 range = NSMakeRange(next, end - next);
             }
         }];

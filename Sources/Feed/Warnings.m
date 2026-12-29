@@ -11,15 +11,26 @@ static void restoreNotice(UIView *view) {
     objc_setAssociatedObject(view, &originalAlpha, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static BOOL interactiveNotice(UIView *view) {
+    if ([view isKindOfClass:UIControl.class] || (view.accessibilityTraits & (UIAccessibilityTraitButton | UIAccessibilityTraitLink)))
+        return YES;
+    for (UIGestureRecognizer *gesture in view.gestureRecognizers) if (gesture.enabled) return YES;
+    for (UIView *child in view.subviews) if (!child.hidden && interactiveNotice(child)) return YES;
+    return NO;
+}
+
 // Only the passive text and icon container. Don't touch interstitials, consent or playback.
 static void refreshNotice(UIView *view) {
     restoreNotice(view);
     UILabel *label = LTObject(view, @"warningLabel");
     if (![label isKindOfClass:UILabel.class] || ![label isDescendantOfView:view]) return;
-    if (!LTHideNotice(label.text ?: label.attributedText.string, LTEnabled(@"hide.feedWarnings"),
+    if (interactiveNotice(view)) return;
+    NSString *identifier = label.accessibilityIdentifier ?: view.accessibilityIdentifier;
+    if (!LTHidePassiveNotice(label.text ?: label.attributedText.string, identifier, LTEnabled(@"hide.feedWarnings"),
         LTEnabled(@"hide.sensitiveNotice"), LTEnabled(@"hide.stuntNotice"))) return;
     objc_setAssociatedObject(view, &originalAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     view.alpha = 0;
+    LTRecord(@"hide.feedWarnings", 1);
 }
 
 void LTInstallFeedNotices(void) {

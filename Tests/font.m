@@ -23,5 +23,16 @@ int main(void) {
             return [face isEqual:@"default"] ? @"regular" : nil;
         });
         assert([[out attribute:@"font" atIndex:5 effectiveRange:NULL] isEqual:@"regular"]);
+        NSMutableAttributedString *split = [[NSMutableAttributedString alloc] initWithString:@"a1️⃣bxz"
+            attributes:@{@"font": @"normal"}];
+        [split addAttribute:@"link" value:@"keep" range:NSMakeRange(1, 1)];
+        [split addAttribute:@"YYTextAttachment" value:@YES range:NSMakeRange(5, 1)];
+        [split addAttribute:@"CTRunDelegate" value:@YES range:NSMakeRange(6, 1)];
+        out = LTFontRuns(split, @"font", @"attachment", nil, ^id(id face) { (void)face; return @"custom"; });
+        for (NSUInteger i = 0; i < split.length; i++) {
+            NSString *expected = i == 0 || i == 4 ? @"custom" : @"normal";
+            assert([[out attribute:@"font" atIndex:i effectiveRange:NULL] isEqual:expected]);
+        }
+        assert([[out attribute:@"link" atIndex:1 effectiveRange:NULL] isEqual:@"keep"]);
     }
 }

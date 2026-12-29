@@ -21,13 +21,19 @@ static inline BOOL LTFeedRepost(id item, id author) {
     NSString *source = LTFeedIdentifier(LTObject(item, @"repostFeedRecallUserID"));
     if (source) return LTRepostByOther(owner, source);
     if (!LTFlag(item, @"isRepost")) return NO;
+    // Recent upvotes also occur on original posts. Require the repost wrapper
+    // and a matching post before using the recent reposter as a fallback.
+    NSString *itemID = LTFeedIdentifier(LTObject(item, @"itemID"));
+    NSString *recent = LTFeedIdentifier(LTObject(item, @"recentRepostedUid"));
+    if (recent && [itemID isEqual:LTFeedIdentifier(LTObject(item, @"repostedItemId"))])
+        return LTRepostByOther(owner, recent);
     id reason = LTObject(item, @"upvoteReason");
     SEL user = NSSelectorFromString(@"userId"), post = NSSelectorFromString(@"itemId");
     Method uid = LTMethod(object_getClass(reason), user, "q16@0:8");
     Method pid = LTMethod(object_getClass(reason), post, "q16@0:8");
     if (!uid || !pid) return NO;
     int64_t postID = ((int64_t (*)(id, SEL))method_getImplementation(pid))(reason, post);
-    if (postID <= 0 || ![LTFeedIdentifier(LTObject(item, @"itemID")) isEqual:@(postID).stringValue]) return NO;
+    if (postID <= 0 || ![itemID isEqual:@(postID).stringValue]) return NO;
     int64_t userID = ((int64_t (*)(id, SEL))method_getImplementation(uid))(reason, user);
     return userID > 0 && LTRepostByOther(owner, @(userID));
 }

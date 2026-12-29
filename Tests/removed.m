@@ -4,6 +4,7 @@
 
 @interface LTFeedFixture : NSObject
 @property(nonatomic, copy) NSString *userID, *repostFeedRecallUserID, *itemID;
+@property(nonatomic, copy) NSString *recentRepostedUid, *repostedItemId;
 @property(nonatomic, copy) NSString *appID, *appName, *openURL, *deepLink;
 @property(nonatomic, copy) NSArray *i18nAnchors;
 @property(nonatomic, strong) LTFeedFixture *upvoteReason, *linkModel;
@@ -31,6 +32,16 @@ static void checkFeedSignals(void) {
     assert(!LTFeedRepost(item, author));
     item.upvoteReason.userId = 24;
     item.upvoteReason.itemId = 433;
+    assert(!LTFeedRepost(item, author));
+    item.recentRepostedUid = @"24";
+    item.repostedItemId = @"433";
+    assert(!LTFeedRepost(item, author));
+    item.repostedItemId = @"432";
+    assert(LTFeedRepost(item, author));
+    item.recentRepostedUid = @"23";
+    assert(!LTFeedRepost(item, author));
+    item.isRepost = NO;
+    item.recentRepostedUid = @"24";
     assert(!LTFeedRepost(item, author));
     assert(!LTFeedIdentifier(@"000") && !LTFeedIdentifier(@"23abc") && !LTFeedIdentifier(@(-1)));
 
