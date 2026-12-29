@@ -50,7 +50,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"player.alwaysPip", @"Сохранять включённый PiP"], @[@"player.autoPip", @"Авто-PiP при сворачивании"],
           @[@"player.background", @"Фоновое аудио"],
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
-          @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить свайп к профилю"]],
+          @[@"player.speed3x", @"3,0× в меню долгого нажатия"],
+          @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить горизонтальные свайпы в ленте"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
         LTChatOptions, LTCommentsOptions, LTStoryOptions, LTDisplayOptions, LTMediaOptions,
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]]

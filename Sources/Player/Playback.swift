@@ -8,6 +8,7 @@ struct LTPlayback: View {
     @AppStorage("larptok.player.end") private var end = 0
     @AppStorage("larptok.player.doubleTap") private var doubleTap = false
     @AppStorage("larptok.player.swipe") private var swipe = false
+    @AppStorage("larptok.player.speed3x") private var tripleSpeed = false
     @AppStorage("larptok.player.alwaysPip") private var alwaysPip = false
     @AppStorage("larptok.player.autoPip") private var autoPip = false
     @AppStorage("larptok.player.background") private var backgroundAudio = false
@@ -33,6 +34,7 @@ struct LTPlayback: View {
                 }.disabled(!enabled)
                 Toggle(t("Запоминать выбор в плеере", "Remember player changes"), isOn: $remember)
                     .disabled(!enabled)
+                Toggle(t("3,0× в меню долгого нажатия", "3.0× in long-press menu"), isOn: $tripleSpeed)
             }
             Picker(t("После окончания", "At the end"), selection: $end) {
                 Text(t("Как в TikTok", "Use app default")).tag(0)
@@ -48,7 +50,7 @@ struct LTPlayback: View {
             }
             Section(header: Text(t("Жесты", "Gestures"))) {
                 Toggle(t("Отключить лайк двойным тапом", "Disable double-tap likes"), isOn: $doubleTap)
-                Toggle(t("Отключить свайп к профилю", "Disable swipe to profile"), isOn: $swipe)
+                Toggle(t("Отключить горизонтальные свайпы в ленте", "Disable horizontal feed swipes"), isOn: $swipe)
             }
         }
         .navigationTitle(t("Воспроизведение", "Playback"))

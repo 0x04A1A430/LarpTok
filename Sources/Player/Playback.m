@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "SpeedPanel.h"
 extern void LTInstallPictureInPicture(void);
 
 static __weak UIViewController *feed;
@@ -20,9 +21,7 @@ static void applyRate(id player, BOOL reset) {
     if (!enabled && !reset) return;
     double rate = enabled ? [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.player.rate"] : 1;
     if (!(rate >= 0.5 && rate <= 3)) rate = 1;
-    SEL action = NSSelectorFromString(@"changeToSpeed:");
-    Method m = LTMethod(object_getClass(player), action, "v24@0:8d16");
-    if (m) ((void (*)(id, SEL, double))method_getImplementation(m))(player, action, rate);
+    LTChangeSpeed(player, rate);
 }
 
 static void installPlayer(Class cls) {
@@ -78,7 +77,48 @@ static void installPlayer(Class cls) {
     }
 }
 
+static BOOL horizontalGesture(id gesture) {
+    if ([gesture isKindOfClass:UISwipeGestureRecognizer.class]) {
+        UISwipeGestureRecognizerDirection direction = [(UISwipeGestureRecognizer *)gesture direction];
+        return direction && !(direction & ~(UISwipeGestureRecognizerDirectionLeft | UISwipeGestureRecognizerDirectionRight));
+    }
+    if (![gesture isKindOfClass:UIPanGestureRecognizer.class]) return NO;
+    UIPanGestureRecognizer *pan = gesture;
+    CGPoint motion = [pan velocityInView:pan.view];
+    if (CGPointEqualToPoint(motion, CGPointZero)) motion = [pan translationInView:pan.view];
+    return LTHorizontalMotion(motion.x, motion.y);
+}
+
+static void installFeedSlide(Class cls, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    Method method = LTMethod(cls, sel, "B32@0:8Q16@24");
+    if (!method) return;
+    IMP prior = method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, NSUInteger direction, id gesture) {
+        if (LTEnabled(@"player.swipe") && horizontalGesture(gesture)) {
+            LTRecord(@"player.horizontalSwipe", 1);
+            return NO;
+        }
+        return ((BOOL(*)(id, SEL, NSUInteger, id))prior)(owner, sel, direction, gesture);
+    }), method_getTypeEncoding(method));
+}
+
 static void installGestures(void) {
+    for (NSString *name in @[@"AWEFeedContainerViewController", @"AWENewFeedTableViewController"]) {
+        Class controller = NSClassFromString(name);
+        installFeedSlide(controller, @"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:");
+        installFeedSlide(controller, @"transition_customActionShouldBeginForSlideDirection:gestureRecognizer:");
+    }
+    Class container = NSClassFromString(@"AWEFeedContainerViewController");
+    SEL slide = NSSelectorFromString(@"isTabSlideEnable");
+    Method tabSlide = LTMethod(container, slide, "B16@0:8");
+    LTRecord(@"player.horizontalSwipe", tabSlide ? 0 : -1);
+    if (tabSlide) {
+        IMP native = method_getImplementation(tabSlide);
+        class_replaceMethod(container, slide, imp_implementationWithBlock(^BOOL(id owner) {
+            return !LTEnabled(@"player.swipe") && ((BOOL(*)(id,SEL))native)(owner, slide);
+        }), method_getTypeEncoding(tabSlide));
+    }
     Class cls = NSClassFromString(@"TTKFeedInteractionPlayerContainerElement");
     SEL tap = NSSelectorFromString(@"p_shouldDisableDoubleTapLike");
     Method m = LTMethod(cls, tap, "B16@0:8");
@@ -113,6 +153,7 @@ void LTInstallPlayer(void) {
         if (controller.viewIfLoaded.window) feed = controller;
     });
     installPlayer(NSClassFromString(@"TTKMediaVideoPlayerController"));
+    LTInstallSpeedPanel();
     installGestures();
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTPlayerChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
