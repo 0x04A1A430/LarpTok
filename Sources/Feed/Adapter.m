@@ -81,8 +81,9 @@ static NSArray *filtered(NSArray *items) {
         NSString *handle = normalized(LTObject(author, @"mentionUniqueID"));
         NSString *name = normalized(LTObject(author, @"nickname"));
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
+        NSString *sound = sounds.length ? normalized(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
         LTFeedPost post = {
-            .soundID = sounds.length ? normalized(LTObject(LTObject(item, @"music"), @"musicID")).UTF8String : NULL,
+            .soundID = sound.UTF8String,
             .published = rules.after || rules.before ? publication(item) : 0,
             .seconds = rules.minSeconds || rules.maxSeconds ? durationSeconds(LTObject(item, @"video")) : 0,
             .generated = rules.hideAI && LTFlag(LTObject(item, @"aigcInfoModel"), @"createByAI"),

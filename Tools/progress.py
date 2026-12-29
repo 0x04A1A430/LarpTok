@@ -1,0 +1,72 @@
+"""Report development scope separately from on-device verification."""
+import collections
+import json
+from pathlib import Path
+
+BUILD = Path(__file__).resolve().parents[1] / "build"
+
+# A listed feature has an implementation path, not a passed acceptance test.
+IMPLEMENTATIONS = {
+    "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL
+        DISABLE_LIVE DURATION_FILTER DURATION_MAX DURATION_MIN HIDE_ADS HIDE_PHOTO_POSTS
+        MIN_LIKES MIN_VIEWS WORD_BLOCKLIST""",
+    "Feed/Elements.m": """HIDE_FEED_AUDIO_TITLE HIDE_FEED_AVATAR HIDE_FEED_CAPTION HIDE_FEED_COMMENT
+        HIDE_FEED_FAVORITE HIDE_FEED_LIKE HIDE_FEED_LIVE_BUTTON HIDE_FEED_MUSIC HIDE_FEED_SEARCH_BUTTON
+        HIDE_FEED_SHARE HIDE_FEED_TAKO HIDE_FEED_TOP_TABS HIDE_FEED_USERNAME HIDE_PLAY_PAUSE REMOVE_PENDANT""",
+    "Feed/Confirmations.m": """CONFIRM_LIKE CONFIRM_FOLLOW CONFIRM_FAVORITE CONFIRM_COMMENT_LIKE
+        CONFIRM_COMMENT_DISLIKE CONFIRM_CALL CONFIRM_REPOST CONFIRM_QUICK_SHARE CONFIRM_SHARE_SEND""",
+    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED",
+    "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
+}
+PARTIAL = {
+    "HIDE_REPOSTS": "Без разграничения по разделам ленты",
+    "ENABLE_SOUND_BLOCKING": "Через меню поста или ID, без кнопки на странице звука",
+    "HIDE_TAB_BAR_LABELS": "Только вместе с плавающей панелью",
+    "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
+    "LIQUID_GLASS_TABBAR_HIDE_TEXT": "Включено вместе с панелью",
+    "SHOW_ALL_TABS": "Только SwiftUI, состав скрытых вкладок отличается",
+    "DISABLE_SWIPE": "Только свайп к профилю",
+    "PLAYBACK_SPEED_SCREEN": "Без аудиорежима",
+    "SPEED_3X": "В меню мода, без системного меню долгого нажатия",
+    "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
+    "PROFILE_COPY": "Из меню поста, без долгого нажатия в профиле",
+    "UPLOAD_DATE": "В информации о посте, без подписи поверх видео",
+}
+
+
+def main():
+    rows = json.loads((BUILD / "catalog.json").read_text(encoding="utf-8"))
+    by_key = {k[5:]: v for k, v in rows.items() if v["action"]}
+    files = {}
+    for path, names in IMPLEMENTATIONS.items():
+        if not (BUILD.parent / "Sources" / path).is_file():
+            raise FileNotFoundError(path)
+        for key in names.split():
+            if key in files or key in PARTIAL:
+                raise ValueError(f"Duplicate feature {key}")
+            files[key] = path
+    unknown = (files.keys() | PARTIAL.keys()) - by_key.keys()
+    if unknown:
+        raise ValueError(f"Unknown features {sorted(unknown)}")
+    counts = collections.Counter()
+    groups = collections.defaultdict(list)
+    for key, row in by_key.items():
+        status = "Есть код" if key in files else "Частично" if key in PARTIAL else "Нет"
+        counts[status] += 1
+        detail = files.get(key, PARTIAL.get(key, ""))
+        groups[row["group"]].append(
+            f"| FEAT-{key} | {status} | {detail} | {row['feature_line']} | {row['test_line']} |"
+        )
+    summary = " · ".join(f"{key} — {value}" for key, value in counts.items())
+    print(len(by_key), summary)
+    report = ["# LarpTok · сверка функций", "", summary, "",
+              "Привязка к исходникам. Приёмка на iPhone не проводилась. "
+              "Номера строк относятся к исходным документам.", ""]
+    for name, entries in groups.items():
+        report.extend(["## " + name, "", "| Функция | Статус | Файл или ограничение | FEATURES.md | TESTS.md |",
+                       "|---|---|---|---:|---:|", *entries, ""])
+    (BUILD / "coverage.md").write_text("\n".join(report), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -7,7 +7,7 @@ static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
     if (LTEnabled(key)) {
         if (!prior) objc_setAssociatedObject(view, &savedAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        view.alpha = 0;
+        if (view.alpha != 0) view.alpha = 0;
     } else if (prior) {
         view.alpha = prior.doubleValue;
         objc_setAssociatedObject(view, &savedAlpha, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

@@ -62,20 +62,28 @@ static void layoutGlass(UITabBar *bar) {
     if (state.busy) return;
     [bars addObject:bar];
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSArray *buttons = LTObject(bar, @"buttons");
+    NSArray *allButtons = LTObject(bar, @"buttons");
     CGFloat width = CGRectGetWidth(bar.bounds), height = CGRectGetHeight(bar.bounds);
     if (![defaults boolForKey:@"larptok.glass.enabled"] || width < 300 || height < 44 ||
-        ![buttons isKindOfClass:NSArray.class] || buttons.count < 2 || buttons.count > 6) {
+        ![allButtons isKindOfClass:NSArray.class]) {
         [state restore:bar];
         return;
     }
-    for (UIButton *button in buttons) {
-        if (![button isKindOfClass:UIButton.class] || button.superview != bar || button.hidden) {
+    NSMutableArray *buttons = [NSMutableArray array];
+    for (UIButton *button in allButtons) {
+        if (![button isKindOfClass:UIButton.class] || ![button isDescendantOfView:bar]) {
             [state restore:bar];
             return;
         }
+        if (!button.hidden) [buttons addObject:button];
+    }
+    if (buttons.count < 2 || buttons.count > 6) {
+        [state restore:bar];
+        return;
     }
     if (!state) {
+        LTRecord(@"glass.attached", 1);
+        LTRecord([NSString stringWithFormat:@"glass.buttons.%lu", (unsigned long)buttons.count], 1);
         state = [LTGlassState new];
         state.background = bar.backgroundColor;
         objc_setAssociatedObject(bar, &glassKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -85,7 +93,12 @@ static void layoutGlass(UITabBar *bar) {
     bar.backgroundColor = UIColor.clearColor;
     for (NSString *key in @[@"backgroundView", @"bgView", @"separatorLine", @"liquidGlassSnapshotHostView"]) {
         UIView *back = LTObject(bar, key);
-        if (back.superview == bar) [state conceal:back];
+        if (back.superview != bar) continue;
+        BOOL containsButtons = NO;
+        for (UIButton *button in buttons) {
+            if ([button isDescendantOfView:back]) { containsButtons = YES; break; }
+        }
+        if (!containsButtons) [state conceal:back];
     }
     for (UIView *view in bar.subviews) {
         if ([NSStringFromClass(view.class) isEqualToString:@"_UIBarBackground"] ||
@@ -100,14 +113,15 @@ static void layoutGlass(UITabBar *bar) {
         UIButton *button = buttons[i];
         NSInteger position = rtl ? buttons.count - 1 - i : i;
         CGFloat x = g.left + g.inset + position * g.slot;
-        [state place:button frame:CGRectMake(x, g.top, g.slot, g.height)];
+        CGRect rect = [bar convertRect:CGRectMake(x, g.top, g.slot, g.height) toView:button.superview];
+        [state place:button frame:rect];
         if (button.selected) selected = position;
         UIView *content = LTObject(button, @"contentView");
         if ([content isKindOfClass:UIView.class]) {
             [state conceal:LTObject(content, @"textLabel")];
         }
     }
-    if (selected < 0 && bar.selectedItem) {
+    if (selected < 0 && bar.selectedItem && bar.items.count == buttons.count) {
         NSUInteger index = [bar.items indexOfObjectIdenticalTo:bar.selectedItem];
         if (index < buttons.count) selected = rtl ? buttons.count - 1 - index : index;
     }
@@ -167,7 +181,9 @@ static void extendVideo(void) {
 
 void LTInstallGlass(void) {
     Class cls = NSClassFromString(@"TTKTabBar");
-    if (![cls isSubclassOfClass:UITabBar.class]) return;
+    BOOL available = [cls isSubclassOfClass:UITabBar.class];
+    LTRecord(@"glass.attached", available ? 0 : -1);
+    if (!available) return;
     bars = [NSHashTable weakObjectsHashTable];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.glass.enabled": @YES}];
     extendVideo();

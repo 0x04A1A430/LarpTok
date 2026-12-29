@@ -4,6 +4,13 @@ enum LTFeed {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Фильтры ленты", "Feed filters")
         return LTSection("feed", text("Лента", "Feed"), "play.rectangle", rows: [
+            LTRow("post", text("Текущий пост статистика ссылка звук описание", "Current post stats link sound caption")) {
+                Button {
+                    NotificationCenter.default.post(name: Notification.Name("LTCurrentPost"), object: nil)
+                } label: {
+                    Label(text("Текущий пост", "Current post"), systemImage: "doc.on.doc")
+                }
+            },
             LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ",
                                           " words authors countries likes views photos live date duration sound ads reposts AI")) {
                 NavigationLink(destination: LTFeedSettings(text: text)) {
