@@ -30,6 +30,7 @@ struct LTMenuGroup: Identifiable {
                             keys: ["elements.media", "elements.menuEditor", "elements.panelEditor"]),
                 LTMenuRoute(title: t("Настройки видео", "Video settings"),
                             keys: ["elements.display"]),
+                LTMenuRoute(title: t("Регион", "Region"), keys: ["elements.region"]),
                 LTMenuRoute(title: t("Истории", "Stories"), keys: ["elements.story", "elements.storyRing", "elements.resetStorySeen"]),
                 LTMenuRoute(title: t("Лимит просмотра", "Viewing limit"), keys: ["feed.budget"])
             ]),

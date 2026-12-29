@@ -73,6 +73,8 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "FULL_REGION_MODE": "Feed/Region.m выбор страны для локальных запросов региона. Серверный регион аккаунта не меняется",
+    "RUSSIAN_FIX": "Feed/Region.m замена RU и RUS на выбранную страну. Доступность публикаций требует проверки на iPhone",
     "BYPASS_MEDIA_LIMIT": "Chat/Batches.m подготовка нескольких фото и видео из Фото и Файлов по частям. Отправка вручную через iOS, лимит TikTok не изменён",
     "ANON_STORY_DOWNLOAD": "Profile/Profile.m загрузка и Quick Look для доступных публичных историй без открытия ленты историй. Анонимность не проверена",
     "VIEW_PROFILES_ANONYMOUS": "Profile/VisitSettings.m переход к штатным настройкам. Отключение истории вручную в TikTok",

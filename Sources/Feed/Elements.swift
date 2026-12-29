@@ -100,6 +100,9 @@ enum LTElements {
                                  "When opening a chat or updating a streak. You send the message.")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
+            LTRow("region", t("Регион TikTok страна Россия РФ", "TikTok region country Russia")) {
+                LTRegionEditor(text: t)
+            },
             LTRow("expandLoaded", t("Развернуть ответы в загруженных ветках", "Expand loaded threads")) {
                 Button(t("Развернуть ответы в загруженных ветках", "Expand loaded threads")) {
                     NotificationCenter.default.post(name: Notification.Name("LTExpandLoadedReplies"), object: nil)

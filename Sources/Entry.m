@@ -43,6 +43,7 @@ extern void LTInstallAccent(void);
 extern void LTInstallFont(void);
 extern void LTInstallKeyboard(void);
 extern void LTInstallSearchHistory(void);
+extern void LTInstallRegion(void);
 
 @interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
 @end
@@ -83,6 +84,7 @@ static void LTStart(void) {
         LTInstallUpdates();
         LTInstallDeveloperMenu();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
+            LTInstallRegion();
             LTInstallGlass();
             LTInstallGlassAreas();
             LTInstallElements();

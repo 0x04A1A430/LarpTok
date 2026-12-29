@@ -1,5 +1,25 @@
 import SwiftUI
 
+struct LTCountry: Identifiable {
+    let id: String
+    let name: String
+    private static let russian = localized("ru")
+    private static let english = localized("en")
+
+    static func list(_ text: LTLabels) -> [LTCountry] { text.russian ? russian : english }
+
+    func matches(_ term: String) -> Bool {
+        term.isEmpty || id.localizedCaseInsensitiveContains(term) || name.localizedCaseInsensitiveContains(term)
+    }
+
+    private static func localized(_ language: String) -> [LTCountry] {
+        let locale = Locale(identifier: language)
+        return Locale.isoRegionCodes.map {
+            LTCountry(id: $0, name: locale.localizedString(forRegionCode: $0) ?? $0)
+        }.sorted { $0.name.compare($1.name, options: .caseInsensitive, locale: locale) == .orderedAscending }
+    }
+}
+
 struct LTCountries: View {
     let text: LTLabels
     @Binding var raw: String
@@ -8,29 +28,13 @@ struct LTCountries: View {
 
     private var selected: Set<String> { Set(raw.split(separator: "\n").map(String.init)) }
     @State private var selectedOnly = false
-    private struct Country: Identifiable {
-        let id: String
-        let name: String
-    }
-
-    private static let russian = localized("ru")
-    private static let english = localized("en")
-
-    private static func localized(_ language: String) -> [Country] {
-        let locale = Locale(identifier: language)
-        return Locale.isoRegionCodes.map {
-            Country(id: $0, name: locale.localizedString(forRegionCode: $0) ?? $0)
-        }.sorted { $0.name.compare($1.name, options: .caseInsensitive, locale: locale) == .orderedAscending }
-    }
 
     var body: some View {
-        let titles = text.russian ? Self.russian : Self.english
+        let titles = LTCountry.list(text)
         let codes = selected
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = titles.filter { country in
-            (!selectedOnly || codes.contains(country.id)) &&
-            (term.isEmpty || country.id.localizedCaseInsensitiveContains(term) ||
-             country.name.localizedCaseInsensitiveContains(term))
+            (!selectedOnly || codes.contains(country.id)) && country.matches(term)
         }
 
         return Form {
