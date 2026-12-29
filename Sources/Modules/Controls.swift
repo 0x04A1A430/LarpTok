@@ -10,7 +10,7 @@ struct LTOption: Identifiable {
     }
 }
 
-private struct LTOptionSwitch: View {
+struct LTOptionSwitch: View {
     let option: LTOption
     @AppStorage private var active: Bool
 

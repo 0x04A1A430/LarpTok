@@ -6,11 +6,6 @@
 
 extern void LTFeedReport(NSInteger examined, NSInteger hidden);
 
-@protocol LTItem
-- (BOOL)isPhotoClip;
-- (BOOL)isLive;
-@end
-
 static NSString *normalized(id value) {
     if (![value isKindOfClass:NSString.class]) return nil;
     return [[value lowercaseString] precomposedStringWithCanonicalMapping];
@@ -24,6 +19,23 @@ static BOOL sharedInChat(id item) {
     id conversation = LTObject(item, @"awe_conversationID");
     return [conversation isKindOfClass:NSString.class] &&
         [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+}
+
+static BOOL shopAd(id item, BOOL advertised) {
+    if (LTFlag(item, @"isVSA") && LTFlag(item, @"hasProductsOfVSA")) return YES;
+    if (!advertised) return NO;
+    id payload = LTObject(LTObject(item, @"originAdInfo"), @"shopAdDataString");
+    if (![payload isKindOfClass:NSString.class]) return NO;
+    NSString *data = [payload stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return data.length && ![@[@"{}", @"[]", @"null"] containsObject:data];
+}
+
+static BOOL shopProducts(id item) {
+    id anchors = LTObject(item, @"i18nAnchorsExtras");
+    if (![LTObject(anchors, @"ecAnchorInfo") isKindOfClass:NSClassFromString(@"AWEI18nAnchorsExtrasEcAnchorModel")]) return NO;
+    SEL selector = NSSelectorFromString(@"productCount");
+    Method getter = LTMethod(object_getClass(anchors), selector, "q16@0:8");
+    return getter && ((NSInteger (*)(id, SEL))method_getImplementation(getter))(anchors, selector) > 0;
 }
 
 static double durationSeconds(id video) {
@@ -64,6 +76,8 @@ static NSArray *filtered(NSArray *items) {
         .hideRecommendations = LTEnabled(@"display.recommendations"),
         .hideTCM = LTEnabled(@"display.tcm"),
         .hidePOI = LTEnabled(@"display.poi"),
+        .hideShopAds = LTEnabled(@"display.shopAds"),
+        .hideShopVideos = LTEnabled(@"display.shopVideos"),
         .after = day(prefs, @"larptok.feed.from", NO),
         .before = day(prefs, @"larptok.feed.until", YES),
         .minSeconds = [prefs integerForKey:@"larptok.feed.minSeconds"],
@@ -82,6 +96,7 @@ static NSArray *filtered(NSArray *items) {
     NSMutableIndexSet *hidden = [NSMutableIndexSet indexSet];
     NSUInteger index = 0;
     NSInteger examined = 0;
+    BOOL checkShop = rules.hideShopAds || rules.hideShopVideos;
     for (id item in items) {
         NSUInteger current = index++;
         if (![item isKindOfClass:model]) continue;
@@ -93,13 +108,16 @@ static NSArray *filtered(NSArray *items) {
         NSString *name = normalized(LTObject(author, @"nickname"));
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? normalized(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
+        BOOL advertised = (rules.hideAds || rules.hidePOI || checkShop) && LTFlag(item, @"isAds");
         LTFeedPost post = {
             .sharedInChat = rules.keepChatPosts && sharedInChat(item),
             .soundID = sound.UTF8String,
             .published = rules.after || rules.before ? publication(item) : 0,
             .seconds = rules.minSeconds || rules.maxSeconds ? durationSeconds(LTObject(item, @"video")) : 0,
             .generated = rules.hideAI && LTFlag(LTObject(item, @"aigcInfoModel"), @"createByAI"),
-            .advertisement = (rules.hideAds || rules.hidePOI) && LTFlag(item, @"isAds"),
+            .advertisement = advertised,
+            .shopAd = checkShop && shopAd(item, advertised),
+            .shopProducts = rules.hideShopVideos && shopProducts(item),
             .rewardAd = rules.hideRewards && LTObject(LTObject(item, @"originAdInfo"), @"rewardADData") != nil,
             .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),
             .tcm = rules.hideTCM && countValue(LTObject(item, @"TCMOrderID")) > 0,
@@ -111,8 +129,8 @@ static NSArray *filtered(NSArray *items) {
             .country = country.UTF8String,
             .likes = countValue(LTObject(stats, @"diggCount")),
             .views = countValue(LTObject(stats, @"playCount")),
-            .photo = rules.hidePhotos && [item respondsToSelector:@selector(isPhotoClip)] && [(id<LTItem>)item isPhotoClip],
-            .live = rules.hideLive && [item respondsToSelector:@selector(isLive)] && [(id<LTItem>)item isLive]
+            .photo = (rules.hidePhotos || checkShop) && LTFlag(item, @"isPhotoClip"),
+            .live = (rules.hideLive || checkShop) && LTFlag(item, @"isLive")
         };
         if (LTShouldHide(rules, post)) [hidden addIndex:current];
     }

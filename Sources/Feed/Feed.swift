@@ -25,8 +25,8 @@ enum LTFeed {
                     Label(text("Дневной лимит", "Daily limit"), systemImage: "hourglass")
                 }
             },
-            LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ",
-                                          " words authors countries likes views photos live date duration sound ads reposts AI")) {
+            LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ TikTok Shop сообщения",
+                                          " words authors countries likes views photos live date duration sound ads reposts AI TikTok Shop chats")) {
                 NavigationLink(destination: LTFeedSettings(text: text)) {
                     Label(title, systemImage: "line.horizontal.3.decrease.circle")
                 }
@@ -55,12 +55,27 @@ private struct LTFeedSettings: View {
     @AppStorage("larptok.feed.countries") private var countries = ""
     @ObservedObject private var stats = LTFeedStats.shared
 
+    private var additionalFilters: [LTOption] {
+        [
+            LTOption("display.keepFriends", text("Не фильтровать посты из личных сообщений", "Skip filters for posts shared in chats")),
+            LTOption("display.shopAds", text("Скрыть рекламу TikTok Shop", "Hide TikTok Shop ads")),
+            LTOption("display.shopVideos", text("Скрыть видео TikTok Shop", "Hide TikTok Shop videos")),
+            LTOption("display.recommendations", text("Фильтр рекомендаций профилей", "Filter suggested profiles")),
+            LTOption("display.rewards", text("Фильтр рекламы с наградами", "Filter reward ads")),
+            LTOption("display.poi", text("Фильтр рекламы мест", "Filter location ads")),
+            LTOption("display.tcm", text("Фильтр заказов TCM", "Filter TCM orders")),
+        ]
+    }
+
     var body: some View {
         Form {
-            Section(footer: Text(text("Правила применяются к новым загрузкам ленты, включая фильтры из «Оформления ленты».",
-                                      "Rules apply to new posts, including filters from Feed display."))) {
+            Section(footer: Text(text("Правила применяются к новым загрузкам ленты.",
+                                      "Rules apply to newly loaded posts."))) {
                 Toggle(text("Включить фильтры", "Enable filters"), isOn: $enabled)
             }
+            Section(header: Text(text("Реклама и исключения", "Ads and exceptions"))) {
+                ForEach(additionalFilters) { option in LTOptionSwitch(option: option) }
+            }.disabled(!enabled)
             Section(header: Text(text("Скрывать", "Hide"))) {
                 Toggle(text("Фотопосты", "Photo posts"), isOn: $photos)
                 Toggle(text("Прямые эфиры", "Live streams"), isOn: $live)

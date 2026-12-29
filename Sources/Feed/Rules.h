@@ -18,6 +18,7 @@ typedef struct {
     bool hideAI, hideAds, hideReposts;
     bool hideRewards, hideRecommendations, hideTCM, hidePOI;
     bool keepChatPosts;
+    bool hideShopAds, hideShopVideos;
 } LTFeedRules;
 
 typedef struct {
@@ -35,6 +36,7 @@ typedef struct {
     bool generated, advertisement, repost;
     bool rewardAd, recommendation, tcm, location;
     bool sharedInChat;
+    bool shopAd, shopProducts;
 } LTFeedPost;
 
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post);
