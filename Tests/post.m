@@ -1,0 +1,74 @@
+#import "../Sources/Post/PostContext.h"
+#import "../Sources/Post/VideoSource.h"
+#include <assert.h>
+
+@interface TestModel : NSObject
+@property(nonatomic, strong) NSArray *URLList, *bitrateModels;
+@property(nonatomic, strong) NSNumber *width, *height, *bitrate;
+@property(nonatomic) double imageWidth, imageHeight;
+@property(nonatomic, copy) NSString *gearName, *recTitle, *recBody, *desc;
+@property(nonatomic, strong) TestModel *playURL, *playAddr, *aweme, *recReason, *recReasonTag;
+@property(nonatomic, weak) TestModel *sharePanel;
+@property(nonatomic, strong) NSOrderedSet *extensionSet;
+@end
+
+@implementation TestModel
+- (id)context { return self; }
+@end
+
+static TestModel *variant(NSString *url, NSInteger size, NSInteger bitrate) {
+    TestModel *item = [TestModel new];
+    item.bitrate = @(bitrate);
+    item.playAddr = [TestModel new];
+    item.playAddr.imageWidth = size;
+    item.playAddr.imageHeight = size * 2;
+    item.playAddr.URLList = @[NSNull.null, url];
+    return item;
+}
+
+int main(void) {
+    @autoreleasepool {
+        TestModel *video = [TestModel new];
+        NSInteger resolution = -1;
+        assert(!LTHDVideo(video, &resolution) && resolution == 0);
+        TestModel *sd = variant(@"https://example.invalid/sd", 540, 8000);
+        sd.gearName = @"1080p";
+        video.bitrateModels = @[sd, NSNull.null, variant(@"file:///private", 2160, 1000)];
+        assert(!LTHDVideo(video, &resolution));
+        TestModel *high = variant(@"https://example.invalid/high", 1080, 2000);
+        TestModel *fast = variant(@"https://example.invalid/fast", 1080, 3000);
+        TestModel *medium = variant(@"https://example.invalid/medium", 720, 6000);
+        video.bitrateModels = @[sd, high, fast, medium];
+        assert([LTHDVideo(video, &resolution).lastPathComponent isEqual:@"fast"] && resolution == 1080);
+        TestModel *gear = variant(@"https://example.invalid/gear", 0, 500);
+        gear.gearName = @"normal_720p_h264";
+        video.bitrateModels = @[gear];
+        assert(LTHDVideo(video, &resolution) && resolution == 720);
+        video.width = @1920;
+        video.height = @1080;
+        video.playURL = variant(@"https://example.invalid/main", 0, 0).playAddr;
+        assert([LTHDVideo(video, &resolution).lastPathComponent isEqual:@"main"] && resolution == 1080);
+        assert(!LTPublicURL(@"http://example.invalid") && !LTPublicURL(@"https://user@example.invalid"));
+        TestModel *panel = [TestModel new], *ext = [TestModel new], *other = [TestModel new];
+        ext.aweme = video;
+        panel.extensionSet = [NSOrderedSet orderedSetWithObject:ext];
+        assert(!LTPanelPost(panel, TestModel.class));
+        ext.sharePanel = panel;
+        assert(LTPanelPost(panel, TestModel.class) == video);
+        assert(!LTPanelPost(panel, NSString.class));
+        other.sharePanel = panel;
+        other.aweme = [TestModel new];
+        panel.extensionSet = [NSOrderedSet orderedSetWithObjects:ext, other, nil];
+        assert(!LTPanelPost(panel, TestModel.class));
+        assert(!LTRecommendation(video));
+        video.recReasonTag = [TestModel new];
+        video.recReasonTag.desc = @" Tag ";
+        assert([LTRecommendation(video) isEqual:@"Tag"]);
+        video.recReason = [TestModel new];
+        video.recReason.recTitle = @"Topic";
+        video.recReason.recBody = @" Topic ";
+        assert([LTRecommendation(video) isEqual:@"Topic"]);
+        video.recReason.recBody = @"Details";
+        assert([LTRecommendation(video) isEqual:@"Topic\nDetails"]);
+    }
+}

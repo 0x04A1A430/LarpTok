@@ -1,15 +1,15 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-NSArray<NSString *> *LTMenuGroups(void);
-NSArray<NSString *> *LTMenuItems(NSString *group);
-void LTSetOrder(NSString *group, NSArray *items);
+NSArray<NSString *> *LTMenuGroups(BOOL panel);
+NSArray<NSString *> *LTMenuItems(BOOL panel, NSString *group);
+void LTSetOrder(BOOL panel, NSString *group, NSArray *items);
 NSString *LTMenuTitle(NSString *key);
-NSString *LTMenuPreference(NSString *key);
-BOOL LTMenuVisible(NSString *key);
-NSArray *LTVisibleItems(NSString *group, NSDictionary *available);
+NSString *LTMenuPreference(BOOL panel, NSString *key);
+BOOL LTMenuVisible(BOOL panel, NSString *key);
+NSArray *LTVisibleItems(BOOL panel, NSString *group, NSDictionary *available);
 NSString *LTQuickItem(NSDictionary *available);
-void LTShowMenuEditor(void);
+void LTShowMenuEditor(BOOL panel);
 
 typedef void (^LTPostCommand)(void);
 typedef NSMutableDictionary<NSString *, LTPostCommand> LTCommands;

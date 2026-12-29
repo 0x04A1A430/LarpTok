@@ -1,6 +1,9 @@
 #import "../Runtime.h"
 
 #import "Menu.h"
+#import "PostContext.h"
+#import "../Feed/UploadDate.h"
+extern void LTInstallSharePanel(void);
 extern void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post);
 
 static NSString *textValue(id model, NSString *field) {
@@ -40,7 +43,7 @@ static void addItems(UIAlertController *sheet, NSArray *keys, LTCommands *comman
     }
 }
 
-static void showPost(UIViewController *presenter, id post, BOOL tap) {
+void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
     BOOL en = [[NSUserDefaults.standardUserDefaults stringForKey:@"larptok.selected_language"] isEqual:@"en"];
     id author = LTObject(post, @"author"), music = LTObject(post, @"music");
     id stats = LTObject(post, @"statistics");
@@ -50,13 +53,8 @@ static void showPost(UIViewController *presenter, id post, BOOL tap) {
     NSMutableArray *details = [NSMutableArray array];
     NSString *name = textValue(author, @"nickname");
     if (name) [details addObject:name];
-    NSString *posted = textValue(post, @"createTime");
-    double timestamp = posted.doubleValue;
-    if (timestamp >= 1e12) timestamp /= 1000;
-    if (timestamp >= 1e9 && timestamp < 4102444800.0) {
-        [details addObject:[NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:timestamp]
-            dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
-    }
+    NSString *posted = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
+    if (posted.length) [details addObject:posted];
     for (NSArray *pair in @[@[@"playCount", en ? @"Views" : @"Просмотры"],
                              @[@"diggCount", en ? @"Likes" : @"Лайки"],
                              @[@"commentCount", en ? @"Comments" : @"Комментарии"],
@@ -75,6 +73,12 @@ static void showPost(UIViewController *presenter, id post, BOOL tap) {
     copyAction(commands, @"hideMusic", linkValue(music));
     copyAction(commands, @"hideTrack", track);
     copyAction(commands, @"hideBio", textValue(author, @"signature"));
+    NSString *reason = LTRecommendation(post);
+    if (reason.length) commands[@"hideReason"] = ^{
+        UIAlertController *info = [UIAlertController alertControllerWithTitle:LTMenuTitle(@"hideReason")
+            message:reason preferredStyle:UIAlertControllerStyleAlert];
+        presentSheet(presenter, info);
+    };
     if (details.count) commands[@"hideInfo"] = ^{
         NSString *summary = [details componentsJoinedByString:@"\n"];
         UIAlertController *info = [UIAlertController alertControllerWithTitle:LTMenuTitle(@"hideInfo")
@@ -107,12 +111,12 @@ static void showPost(UIViewController *presenter, id post, BOOL tap) {
     };
     NSString *quick = tap ? LTQuickItem(commands) : nil;
     if (quick) { commands[quick](); return; }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Текущий пост", @"Current post")
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:panel ? @"LarpTok" : LTTitle(@"Текущий пост", @"Current post")
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSString *group in LTMenuGroups()) {
-        NSArray *items = LTVisibleItems(group, commands);
+    for (NSString *group in LTMenuGroups(panel)) {
+        NSArray *items = LTVisibleItems(panel, group, commands);
         if (!items.count) continue;
-        if (![NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference([@"sub." stringByAppendingString:group])]) {
+        if (![NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(panel, [@"sub." stringByAppendingString:group])]) {
             addItems(sheet, items, commands, titles);
             continue;
         }
@@ -131,9 +135,10 @@ static void showPost(UIViewController *presenter, id post, BOOL tap) {
 }
 
 void LTInstallPost(void) {
+    LTInstallSharePanel();
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTMenuEditor" object:nil
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { LTShowMenuEditor(); }];
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { LTShowMenuEditor([note.object isEqual:@"panel"]); }];
     __block __weak UIViewController *visibleFeed;
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;
@@ -146,6 +151,6 @@ void LTInstallPost(void) {
             id post = feed.viewIfLoaded.window && LTFlag(feed, @"isCurrentFeedVCEqualsSelf")
                 ? LTObject(feed, @"currentAweme") : nil;
             LTRecord(@"post.read", post ? 1 : 0);
-            if (presenter) showPost(presenter, post, [note.object isEqual:@"tap"]);
+            if (presenter) LTShowPost(presenter, post, [note.object isEqual:@"tap"], NO);
         }];
 }
