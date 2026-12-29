@@ -31,8 +31,8 @@ struct LTDiagnosticView: View {
 
     var body: some View {
         Form {
-            Section(footer: Text(text("0 — метод найден, вызовов пока нет. Счётчики сбрасываются при запуске.",
-                                      "0 means available but not called. Counters reset on launch."))) {
+            Section(footer: Text(text("0 — метод найден, вызовов пока нет. Счётчики сбрасываются при запуске. media.downloaded считает временные файлы. Успешный экспорт отмечается отдельно в media.photos, media.files или media.shared.",
+                                      "0 means available but not called. Counters reset on launch. media.downloaded counts temporary files. Completed exports appear under media.photos, media.files or media.shared."))) {
                 Text(report).font(.system(.footnote, design: .monospaced))
             }
             Button(text("Скопировать отчёт", "Copy report")) { UIPasteboard.general.string = report }

@@ -7,7 +7,9 @@ static char panelButton;
 
 static void attach(UIViewController *panel) {
     UIButton *button = objc_getAssociatedObject(panel, &panelButton);
-    if (!LTEnabled(@"media.panel") || !LTPanelPost(panel, NSClassFromString(@"AWEAwemeModel"))) {
+    if (!LTEnabled(@"media.panel")) { button.hidden = YES; return; }
+    if (!LTPanelPost(panel, NSClassFromString(@"AWEAwemeModel"))) {
+        LTRecord(@"panel.noPost", 1);
         button.hidden = YES;
         return;
     }

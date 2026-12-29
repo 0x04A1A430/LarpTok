@@ -48,6 +48,7 @@
         [self cleanup];
         if (error) LTRecord(@"media.shareError", 1);
         else if (done) LTRecord(@"media.shared", self.files.count);
+        else LTRecord(@"media.shareCancelled", 1);
     };
     [self.presenter presentViewController:share animated:YES completion:nil];
 }
@@ -58,6 +59,7 @@
 }
 
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    LTRecord(@"media.filesCancelled", 1);
     [self cleanup];
 }
 
@@ -93,6 +95,8 @@
 
 - (void)finish {
     [self.session finishTasksAndInvalidate];
+    if (self.files.count) LTRecord(@"media.downloaded", self.files.count);
+    if (self.urls.count > self.files.count) LTRecord(@"media.failed", self.urls.count - self.files.count);
     [self.progress dismissViewControllerAnimated:YES completion:^{
         if (self.cancelled || !self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
         if (self.files.count == self.urls.count) { [self deliver]; return; }
@@ -158,6 +162,7 @@
         style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
             LTExport *job = weakSelf;
             job.cancelled = YES;
+            LTRecord(@"media.cancelled", 1);
             [job.session invalidateAndCancel];
             [job cleanup];
         }]];
