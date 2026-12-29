@@ -9,7 +9,7 @@
 @property(nonatomic) _Bool isPictureInPictureSupportedPage, isSupportPip, isBanPictureinPictureInCases;
 @property(nonatomic) _Bool isShortDramaPictureInPicturePage, isInsideRecorder, isPrepared;
 @property(nonatomic) _Bool isCurrentStateCanPreparePictureInPicture, isCurrentStateCanStartPictureInPicture;
-@property(nonatomic) _Bool isTrulyInPictureinPicture, isBackgroundPlayEnabled;
+@property(nonatomic) _Bool isTrulyInPictureinPicture, pauseBySingleClick, pauseByEarPhone, isPlaying;
 @property(nonatomic) NSUInteger preparations, starts, audioStarts;
 @end
 @implementation LTPlayerFixture
@@ -17,6 +17,8 @@
 - (void)prepareAutoStart { self.preparations++; }
 - (void)startPictureInPicture { self.starts++; }
 - (void)playInBackground { self.audioStarts++; }
+- (void)playInForeground {}
+- (_Bool)play { return 0; }
 @end
 
 int main(void) {
@@ -74,8 +76,10 @@ int main(void) {
         assert(!LTStartPip(manager, component, next));
         assert(LTStartPip(manager, component, post) && manager.starts == 1);
         component.model = post;
+        component.pauseBySingleClick = 1;
         assert(!LTBackgroundPlay(component, post));
-        component.isBackgroundPlayEnabled = 1;
+        component.pauseBySingleClick = 0;
+        component.isPlaying = 1;
         assert(!LTBackgroundPlay(component, next));
         assert(LTBackgroundPlay(component, post) && component.audioStarts == 1);
         assert(!LTPlayerAction(component, @"isPrepared"));

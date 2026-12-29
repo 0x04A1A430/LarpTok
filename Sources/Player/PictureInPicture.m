@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "PictureInPicture.h"
+#import <AVFoundation/AVFoundation.h>
 
 extern UIViewController *LTActiveFeed(void);
 extern id LTActivePlayer(void);
@@ -7,12 +8,57 @@ extern id LTActivePlayer(void);
 @property(nonatomic, weak) UIViewController *feed;
 @property(nonatomic, strong) id post;
 @property(nonatomic, weak) id component, player;
-@property(nonatomic) BOOL requestedPip, inBackground;
+@property(nonatomic) BOOL requestedPip, inBackground, locked;
+@property(nonatomic) NSTimeInterval deadline;
+@property(nonatomic, copy) AVAudioSessionCategory previous;
+@property(nonatomic, copy) AVAudioSessionMode mode;
+@property(nonatomic) AVAudioSessionCategoryOptions options;
 @end
 @implementation LTPlaybackExit
 @end
 
-static LTPlaybackExit *pending;
+static LTPlaybackExit *pending, *playing;
+
+static void restoreSession(LTPlaybackExit *intent) {
+    if (!intent.previous) return;
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    // A recorder, call or PiP may have taken ownership since the transition.
+    if ([session.category isEqual:AVAudioSessionCategoryPlayback] &&
+        [session.mode isEqual:AVAudioSessionModeDefault] && !session.categoryOptions &&
+        ![session setCategory:intent.previous mode:intent.mode options:intent.options error:NULL])
+        LTRecord(@"player.audioRestoreError", 1);
+    intent.previous = nil;
+}
+
+static BOOL activateSession(LTPlaybackExit *intent) {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    if (![session.category isEqual:AVAudioSessionCategoryPlayback]) {
+        if (![session.category isEqual:AVAudioSessionCategoryAmbient] &&
+            ![session.category isEqual:AVAudioSessionCategorySoloAmbient]) return NO;
+        if (session.otherAudioPlaying) return NO;
+        intent.previous = session.category;
+        intent.mode = session.mode;
+        intent.options = session.categoryOptions;
+        if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:NULL]) {
+            intent.previous = nil;
+            return NO;
+        }
+    }
+    return [session setActive:YES error:NULL];
+}
+
+static void finishAudio(BOOL stop) {
+    LTPlaybackExit *intent = playing;
+    if (!intent) return;
+    playing = nil;
+    id player = intent.player;
+    if (player && player == LTActivePlayer() && LTPlaybackMatches(LTObject(player, @"model"), intent.post) &&
+        LTPlayerFlagOff(NSClassFromString(@"TTKFeedPictureInPictureManager"), @"isInPictureInPicture")) {
+        if (stop && LTFlag(player, @"isPlaying")) LTFlag(player, @"pause");
+        if (!LTRestoreVideo(player, intent.post)) LTRecord(@"player.audioRestoreError", 1);
+    }
+    restoreSession(intent);
+}
 
 static void prepareForExit(void) {
     pending = nil;
@@ -29,7 +75,7 @@ static void prepareForExit(void) {
     intent.feed = feed;
     intent.post = post;
     id player = LTActivePlayer();
-    if (audio && LTPlaybackMatches(LTObject(player, @"model"), post) && LTFlag(player, @"isPlaying"))
+    if (audio && LTCanContinueAudio(player, post) && LTFlag(player, @"isPlaying"))
         intent.player = player;
 
     if (automatic || keep) {
@@ -47,29 +93,48 @@ static void prepareForExit(void) {
 static BOOL currentExit(LTPlaybackExit *intent) {
     UIViewController *feed = intent.feed;
     return intent && intent == pending && intent.inBackground && feed && feed == LTActiveFeed() &&
+        NSProcessInfo.processInfo.systemUptime <= intent.deadline &&
         !feed.presentedViewController && !LTEnabled(@"privacy.appLock") &&
         UIApplication.sharedApplication.applicationState == UIApplicationStateBackground &&
         LTPlaybackMatches(LTObject(feed, @"currentAweme"), intent.post);
 }
 
 static void startAudio(LTPlaybackExit *intent) {
-    if (!currentExit(intent) || intent.requestedPip) return;
+    if (!currentExit(intent) || intent.requestedPip || playing) return;
     id player = intent.player;
     Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
-    if (!player || player != LTActivePlayer() || !LTPlayerFlagOff(cls, @"isInPictureInPicture")) return;
+    if (!player || player != LTActivePlayer() || !LTCanContinueAudio(player, intent.post)) return;
     BOOL background = LTEnabled(@"player.background");
-    if (!background && (!LTEnabled(@"player.audioOnly") || !LTFlag(cls, @"isScreenLocked"))) return;
+    BOOL locked = intent.locked || !UIApplication.sharedApplication.protectedDataAvailable || LTFlag(cls, @"isScreenLocked");
+    if (!LTWantsBackgroundAudio(background, LTEnabled(@"player.audioOnly"), locked,
+        !LTPlayerFlagOff(cls, @"isInPictureInPicture"), LTEnabled(@"privacy.appLock"))) return;
     pending = nil;
-    BOOL played = background ? LTBackgroundPlay(player, intent.post) : LTScreenOffAudio(cls, player, intent.post);
-    if (played) LTRecord(background ? @"player.backgroundRequested" : @"player.audioOnlyRequested", 1);
+    LTRecord(background ? @"player.backgroundRequested" : @"player.audioOnlyRequested", 1);
+    if (!activateSession(intent) || !LTBackgroundPlay(player, intent.post)) {
+        restoreSession(intent);
+        LTRecord(@"player.audioFailed", 1);
+        return;
+    }
+    playing = intent;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (playing != intent) return;
+        if (player == LTActivePlayer() && LTPlaybackMatches(LTObject(player, @"model"), intent.post) &&
+            LTFlag(player, @"isPlaying")) LTRecord(@"player.audioStarted", 1);
+        else {
+            LTRecord(@"player.audioFailed", 1);
+            finishAudio(NO);
+        }
+    });
 }
 
 static void enterBackground(void) {
     LTPlaybackExit *intent = pending;
     if (!intent || intent.inBackground) return;
     intent.inBackground = YES;
-    // Allow delayed screen-lock and PiP failure notifications only during this transition.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    // Protected data can remain available for several seconds after lock.
+    NSTimeInterval timeout = LTEnabled(@"player.audioOnly") && !LTEnabled(@"player.background") ? 15 : 2;
+    intent.deadline = NSProcessInfo.processInfo.systemUptime + timeout;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (intent == pending) pending = nil;
     });
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -77,7 +142,7 @@ static void enterBackground(void) {
         Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
         if (!LTPlayerFlagOff(cls, @"isInPictureInPicture")) return;
         if (intent.component && (LTEnabled(@"player.autoPip") || LTEnabled(@"player.alwaysPip")) &&
-            LTPlayerFlagOff(cls, @"isScreenLocked")) {
+            !intent.locked && UIApplication.sharedApplication.protectedDataAvailable && LTPlayerFlagOff(cls, @"isScreenLocked")) {
             intent.requestedPip = YES;
             if (LTStartPip(LTObject(cls, @"sharedInstance"), intent.component, intent.post)) {
                 LTRecord(@"player.pipRequested", 1);
@@ -87,6 +152,14 @@ static void enterBackground(void) {
         }
         startAudio(intent);
     });
+}
+
+static void screenLocked(void) {
+    // The static manager getter returns NO in the 48.3.0 binary. Observe the
+    // component event and protected-data transition without querying private APIs.
+    if (!pending || !LTEnabled(@"player.audioOnly")) return;
+    pending.locked = YES;
+    if (pending.inBackground) startAudio(pending);
 }
 
 static void observePipResult(Class component) {
@@ -119,9 +192,8 @@ static void observePipResult(Class component) {
         }), method_getTypeEncoding(method));
     }
     LTAfter(NSStringFromClass(component), @"handleScreenLock", ^(id owner) {
-        if (NSThread.isMainThread && pending.inBackground && LTEnabled(@"player.audioOnly") &&
-            LTFlag(NSClassFromString(@"TTKFeedPictureInPictureManager"), @"isScreenLocked"))
-            startAudio(pending);
+        if (NSThread.isMainThread && LTPlaybackMatches(LTObject(owner, @"currentPlayingAweme"), pending.post))
+            screenLocked();
     });
 }
 
@@ -147,6 +219,34 @@ void LTInstallPictureInPicture(void) {
         usingBlock:^(NSNotification *note) { prepareForExit(); }];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { enterBackground(); }];
-    [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) { pending = nil; }];
+    for (NSString *name in @[UIApplicationWillEnterForegroundNotification, UIApplicationDidBecomeActiveNotification])
+        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+            usingBlock:^(NSNotification *note) { pending = nil; finishAudio(NO); }];
+    [center addObserverForName:UIApplicationProtectedDataWillBecomeUnavailable object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { screenLocked(); }];
+    [center addObserverForName:UIApplicationProtectedDataDidBecomeAvailable object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) {
+            pending.locked = NO;
+            LTPlaybackExit *intent = playing;
+            if (!intent || LTEnabled(@"player.background")) return;
+            // Unlock can precede foreground entry. Let the original player
+            // reattach without pausing if the user goes straight back to it.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                if (intent == playing && !LTEnabled(@"player.background") &&
+                    UIApplication.sharedApplication.protectedDataAvailable &&
+                    UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) finishAudio(YES);
+            });
+        }];
+    [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) {
+            if ([note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] != AVAudioSessionInterruptionTypeBegan) return;
+            pending = nil;
+            finishAudio(YES);
+        }];
+    [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) {
+            if ([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) return;
+            pending = nil;
+            finishAudio(YES);
+        }];
 }

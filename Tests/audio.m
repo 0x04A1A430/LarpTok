@@ -3,30 +3,42 @@
 
 @interface LTAudioFixture : NSObject
 @property(nonatomic, strong) id model;
-@property(nonatomic) _Bool isScreenLocked, isInPictureInPicture, isBackgroundPlayEnabled;
-@property(nonatomic) NSUInteger starts;
+@property(nonatomic) _Bool pauseBySingleClick, pauseByEarPhone, isPlaying, acceptsPlay;
+@property(nonatomic) NSUInteger starts, restores, resumes;
 @end
 @implementation LTAudioFixture
 - (void)playInBackground { self.starts++; }
+- (void)playInForeground { self.restores++; }
+- (_Bool)play { self.resumes++; return self.acceptsPlay; }
 @end
 
 int main(void) {
     @autoreleasepool {
-        LTAudioFixture *manager = [LTAudioFixture new], *player = [LTAudioFixture new];
+        LTAudioFixture *player = [LTAudioFixture new];
         id post = [NSObject new], next = [NSObject new];
         player.model = post;
-        player.isBackgroundPlayEnabled = 1;
-        assert(!LTScreenOffAudio(manager, player, post));
-        assert(!LTScreenOffAudio(next, player, post));
-        manager.isScreenLocked = 1;
-        manager.isInPictureInPicture = 1;
-        assert(!LTScreenOffAudio(manager, player, post));
-        manager.isInPictureInPicture = 0;
-        assert(!LTScreenOffAudio(manager, player, next));
-        player.isBackgroundPlayEnabled = 0;
-        assert(!LTScreenOffAudio(manager, player, post));
-        player.isBackgroundPlayEnabled = 1;
+        assert(!LTWantsBackgroundAudio(NO, NO, YES, NO, NO));
+        assert(!LTWantsBackgroundAudio(NO, YES, NO, NO, NO));
+        assert(LTWantsBackgroundAudio(NO, YES, YES, NO, NO));
+        assert(LTWantsBackgroundAudio(YES, NO, NO, NO, NO));
+        assert(!LTWantsBackgroundAudio(YES, YES, YES, YES, NO));
+        assert(!LTWantsBackgroundAudio(YES, YES, YES, NO, YES));
+        assert(!LTBackgroundPlay(player, next));
+        player.pauseBySingleClick = 1;
+        assert(!LTBackgroundPlay(player, post));
+        player.pauseBySingleClick = 0;
+        player.pauseByEarPhone = 1;
+        assert(!LTBackgroundPlay(player, post));
+        player.pauseByEarPhone = 0;
         assert(player.starts == 0);
-        assert(LTScreenOffAudio(manager, player, post) && player.starts == 1);
+        assert(!LTBackgroundPlay(player, post));
+        assert(player.starts == 1 && player.restores == 1 && player.resumes == 1);
+        player.acceptsPlay = 1;
+        assert(LTBackgroundPlay(player, post) && player.resumes == 2);
+        assert(LTRestoreVideo(player, post) && player.restores == 2);
+        player.isPlaying = 1;
+        assert(LTBackgroundPlay(player, post) && player.resumes == 2);
+        player.model = next;
+        assert(!LTRestoreVideo(player, post) && player.restores == 2);
     }
 }

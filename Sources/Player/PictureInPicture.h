@@ -53,12 +53,27 @@ static inline BOOL LTStartPip(id manager, id component, id post) {
         LTPlayerAction(manager, @"startPictureInPicture");
 }
 
-static inline BOOL LTBackgroundPlay(id player, id post) {
-    return LTPlaybackMatches(LTObject(player, @"model"), post) && LTFlag(player, @"isBackgroundPlayEnabled") &&
-        LTPlayerAction(player, @"playInBackground");
+static inline BOOL LTWantsBackgroundAudio(BOOL background, BOOL lockOnly, BOOL locked, BOOL pip, BOOL appLock) {
+    return !pip && !appLock && (background || (lockOnly && locked));
 }
 
-static inline BOOL LTScreenOffAudio(id manager, id player, id post) {
-    return LTFlag(manager, @"isScreenLocked") && LTPlayerFlagOff(manager, @"isInPictureInPicture") &&
-        LTBackgroundPlay(player, post);
+static inline BOOL LTCanContinueAudio(id player, id post) {
+    return LTPlaybackMatches(LTObject(player, @"model"), post) &&
+        LTPlayerFlagOff(player, @"pauseBySingleClick") && LTPlayerFlagOff(player, @"pauseByEarPhone") &&
+        LTMethod(object_getClass(player), NSSelectorFromString(@"playInForeground"), "v16@0:8") &&
+        LTMethod(object_getClass(player), NSSelectorFromString(@"isPlaying"), "B16@0:8") &&
+        LTMethod(object_getClass(player), NSSelectorFromString(@"play"), "B16@0:8");
+}
+
+static inline BOOL LTRestoreVideo(id player, id post) {
+    return LTPlaybackMatches(LTObject(player, @"model"), post) && LTPlayerAction(player, @"playInForeground");
+}
+
+static inline BOOL LTBackgroundPlay(id player, id post) {
+    // In 48.3.0 playInBackground detaches the video layer. It does not resume
+    // a player that TikTok paused while resigning active.
+    if (!LTCanContinueAudio(player, post) || !LTPlayerAction(player, @"playInBackground")) return NO;
+    if (LTCanContinueAudio(player, post) && (LTFlag(player, @"isPlaying") || LTFlag(player, @"play"))) return YES;
+    LTRestoreVideo(player, post);
+    return NO;
 }
