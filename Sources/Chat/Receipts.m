@@ -45,36 +45,43 @@ static void requestRead(id component, NSString *event) {
     }
 }
 
-static void checkReply(id component, id message, NSString *account, NSString *chat, NSUInteger attempt) {
-    if (!message || !component || ![account isEqual:accountKey()] || policy(chat) != LTReadOnReply ||
+static void checkReply(id component, id list, id message, NSString *account, NSString *chat,
+                       NSString *originalID, NSString *client, NSUInteger attempt) {
+    if (!component || ![account isEqual:accountKey()] || policy(chat) != LTReadOnReply ||
         !LTVisibleChatPage(chat) || component != currentComponent(chat)) return;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (!LTRecentOutgoing(message, chat, now)) return;
-    NSString *identifier = LTObject(message, @"messageID");
-    if (!LTSuccessfulReply(message, chat, now) || ![identifier isKindOfClass:NSString.class] || !identifier.length) {
+    if (attempt) {
+        id replacement = LTReplyInList(list, originalID, client, chat);
+        if (replacement) message = replacement;
+    }
+    if (message && !LTRecentOutgoing(message, chat, now)) return;
+    NSString *identifier = LTReplyIdentifier(LTObject(message, @"messageID"));
+    if (!identifier || !LTSuccessfulReply(message, chat, now)) {
         // The list can receive the outgoing item before TikTok confirms the send.
-        if (attempt >= 5) return;
-        __weak id weakMessage = message, weakComponent = component;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (NSEC_PER_SEC / 4) << attempt), dispatch_get_main_queue(), ^{
-            checkReply(weakComponent, weakMessage, account, chat, attempt + 1);
+        if (attempt >= 8 || (!message && (!list || (!originalID && !client)))) return;
+        __weak id weakMessage = message, weakComponent = component, weakList = list;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (NSEC_PER_SEC / 4) << MIN(attempt, 4)), dispatch_get_main_queue(), ^{
+            checkReply(weakComponent, weakList, weakMessage, account, chat, originalID, client, attempt + 1);
         });
         return;
     }
     static char lastMessage;
-    NSArray *key = @[account, chat, [identifier copy]];
+    NSArray *key = @[account, chat, client ?: identifier];
     if ([key isEqual:objc_getAssociatedObject(component, &lastMessage)]) return;
     objc_setAssociatedObject(component, &lastMessage, key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     requestRead(component, @"chat.replyReadRequested");
 }
 
-static void markAfterReply(id component, id message) {
+static void markAfterReply(id component, id list, id message) {
     if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{ markAfterReply(component, message); });
+        dispatch_async(dispatch_get_main_queue(), ^{ markAfterReply(component, list, message); });
         return;
     }
     [components addObject:component];
     NSString *chat = LTChatID(component);
-    if (chat) checkReply(component, message, accountKey(), chat, 0);
+    if (!chat || policy(chat) != LTReadOnReply || !LTRecentOutgoing(message, chat, NSDate.date.timeIntervalSince1970)) return;
+    checkReply(component, list, message, accountKey(), chat, LTReplyIdentifier(LTObject(message, @"messageID")),
+               LTReplyIdentifier(LTObject(message, @"queryClientMessageID")), 0);
 }
 
 static NSString *modeName(LTReadPolicy mode) {
@@ -161,7 +168,7 @@ void LTInstallReceipts(void) {
         IMP prior = method_getImplementation(incoming);
         class_replaceMethod(cls, receive, imp_implementationWithBlock(^(id component, id list, id message) {
             ((void (*)(id, SEL, id, id))prior)(component, receive, list, message);
-            markAfterReply(component, message);
+            markAfterReply(component, list, message);
         }), method_getTypeEncoding(incoming));
     }
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTReadSettings" object:nil queue:NSOperationQueue.mainQueue

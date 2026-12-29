@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "ReadAll.h"
 
 static char buttonKey, requestKey;
 static NSUInteger accountGeneration;
@@ -62,11 +63,40 @@ static void result(UIButton *button, NSString *message) {
     [top presentViewController:alert animated:YES completion:nil];
 }
 
+static void working(UIButton *button, BOOL busy) {
+    UIButtonConfiguration *style = button.configuration ?: UIButtonConfiguration.plainButtonConfiguration;
+    style.showsActivityIndicator = busy;
+    style.image = busy ? nil : [UIImage systemImageNamed:@"checkmark.circle"];
+    button.configuration = style;
+    button.enabled = !busy;
+    button.accessibilityValue = busy ? LTTitle(@"Обновление…", @"Updating…") : nil;
+}
+
 static BOOL finishRequest(UIButton *button, NSObject *request) {
     if (!button || objc_getAssociatedObject(button, &requestKey) != request) return NO;
     objc_setAssociatedObject(button, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    button.enabled = YES;
+    working(button, NO);
     return YES;
+}
+
+static NSString *currentAccount(void) {
+    id value = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+    return [value isKindOfClass:NSString.class] && [value length] && ![value isEqual:@"0"] ? [value copy] : nil;
+}
+
+static void refreshNotices(id manager, id service, void (^done)(BOOL)) {
+    SEL sel = NSSelectorFromString(@"fetchInteractNotification:isLongConnectionRequest:");
+    Method fetch = LTMethod(object_getClass(manager), sel, "v28@0:8@?16B24");
+    double before = LTNoticeTime(service);
+    if (!fetch || !isfinite(before)) { done(NO); return; }
+    // The manager adapts the service's context callback to a no-argument
+    // block. Its invocation by itself says nothing about network success.
+    dispatch_block_t callback = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            done(LTNoticeUpdated(before, LTNoticeTime(service)));
+        });
+    };
+    ((void (*)(id, SEL, dispatch_block_t, _Bool))method_getImplementation(fetch))(manager, sel, callback, 0);
 }
 
 static void askReadAll(UIButton *button) {
@@ -74,62 +104,90 @@ static void askReadAll(UIButton *button) {
     UIViewController *top = LTTopController(button.window);
     if (![button isDescendantOfView:top.viewIfLoaded] || [top isKindOfClass:UIAlertController.class]) return;
     NSUInteger generation = accountGeneration;
+    NSString *account = currentAccount();
     UIWindow *window = button.window;
     id manager = notifications(), service = LTObject(manager, @"countService"), flow = conversations();
     SEL sel = NSSelectorFromString(@"markAllReadWithCompletion:");
     Method method = LTMethod(object_getClass(flow), sel, "v24@0:8@?16");
-    if (!service || !method) {
+    if (!service || !method || !account) {
         result(button, LTTitle(@"Команда недоступна для текущего аккаунта.", @"Read all is unavailable for this account."));
         return;
     }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:LTTitle(@"Прочитать всё?", @"Mark all as read?")
-        message:LTTitle(@"Отметить все чаты и загруженные уведомления прочитанными? Отправители могут это увидеть.",
-                        @"Mark all chats and loaded notifications as read? Senders may see read receipts.")
+        message:LTTitle(@"Обновить уведомления и отметить их и все чаты прочитанными? Отправители могут это увидеть.",
+                        @"Refresh notifications and mark them and all chats as read? Senders may see read receipts.")
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Прочитать всё", @"Mark all as read")
         style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             if (!LTEnabled(@"chat.readAll") || !button.enabled || button.window != window || !window.isKeyWindow) return;
-            if (generation != accountGeneration || manager != notifications() ||
+            if (generation != accountGeneration || ![account isEqual:currentAccount()] || manager != notifications() ||
                 service != LTObject(manager, @"countService") || flow != conversations()) {
                 LTRecord(@"chat.readAll.contextChanged", 1);
                 return;
             }
-            button.enabled = NO;
+            working(button, YES);
             LTRecord(@"chat.readAll", 1);
             NSObject *request = [NSObject new];
             objc_setAssociatedObject(button, &requestKey, request, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            BOOL complete = processNotices(manager, service, NO);
-            // TTKIMFlowConversationListFlow declares an NSError-only completion.
+            __block LTReadStage stage = LTReadLoading;
             __weak UIButton *weakButton = button;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            BOOL (^advance)(LTReadStage) = ^BOOL(LTReadStage expected) {
                 UIButton *sender = weakButton;
-                if (finishRequest(sender, request) && generation == accountGeneration)
-                    result(sender, LTTitle(@"Нет ответа от чатов. Проверьте непрочитанные сообщения.",
-                                           @"Chats did not respond. Check your unread messages."));
+                if (!sender || objc_getAssociatedObject(sender, &requestKey) != request || stage != expected) return NO;
+                BOOL active = generation == accountGeneration && [account isEqual:currentAccount()] &&
+                    manager == notifications() && service == LTObject(manager, @"countService") && flow == conversations() &&
+                    LTEnabled(@"chat.readAll") && !sender.hidden && sender.window == window && window.isKeyWindow &&
+                    window.windowScene.activationState == UISceneActivationStateForegroundActive;
+                if (LTAdvanceRead(&stage, expected, active)) return YES;
+                if (finishRequest(sender, request)) LTRecord(@"chat.readAll.contextChanged", 1);
+                return NO;
+            };
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                UIButton *sender = weakButton;
+                if (finishRequest(sender, request) && generation == accountGeneration && [account isEqual:currentAccount()])
+                    result(sender, LTTitle(@"Время ожидания истекло. Проверьте чаты и уведомления.",
+                                           @"Timed out. Check your chats and notifications."));
             });
-            void (^completion)(NSError *) = ^(NSError *error) {
-                // Scheduled notice updates can reach local counters after the chat callback.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, error ? 0 : NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                    UIButton *sender = weakButton;
-                    if (!finishRequest(sender, request) || generation != accountGeneration ||
-                        manager != notifications() || service != LTObject(manager, @"countService")) return;
-                    if (error || !complete || !processNotices(manager, service, YES)) {
-                        NSString *message = error ?
-                            LTTitle(@"Не удалось отметить все сообщения. Часть уведомлений могла измениться.",
-                                    @"Could not mark all messages. Some notifications may have changed.") :
-                            LTTitle(@"Чаты прочитаны. Не удалось подтвердить, что все уведомления прочитаны.",
-                                    @"Chats marked as read. Could not confirm that all notifications were read.");
-                        result(sender, message);
-                    } else {
-                        LTRecord(@"chat.readAll.confirmedLocally", 1);
-                        if (sender.window.isKeyWindow && !sender.hidden)
+            refreshNotices(manager, service, ^(BOOL updated) {
+                if (!advance(LTReadLoading)) return;
+                BOOL complete = processNotices(manager, service, NO);
+                void (^completion)(NSError *) = ^(NSError *error) {
+                    // Give scheduled read operations time to update, including
+                    // services whose server clock only advances once a second.
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, error ? 0 : 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        if (!advance(LTReadMarking)) return;
+                        if (error || !complete) {
+                            finishRequest(weakButton, request);
+                            result(weakButton, error ?
+                                LTTitle(@"Не удалось отметить все чаты. Проверьте сообщения.", @"Could not mark every chat. Check your messages.") :
+                                LTTitle(@"Чаты прочитаны. Часть уведомлений недоступна.", @"Chats marked as read. Some notifications were unavailable."));
+                            return;
+                        }
+                        refreshNotices(manager, service, ^(BOOL fresh) {
+                            if (!advance(LTReadChecking)) return;
+                            UIButton *sender = weakButton;
+                            finishRequest(sender, request);
+                            if (!processNotices(manager, service, YES)) {
+                                result(sender, LTTitle(@"Чаты прочитаны. Остались непрочитанные уведомления.",
+                                                       @"Chats marked as read. Some notifications are unread."));
+                                return;
+                            }
+                            if (!fresh) {
+                                LTRecord(@"chat.readAll.unverified", 1);
+                                result(sender, LTTitle(@"Чаты прочитаны. Не удалось обновить счётчики уведомлений.",
+                                                       @"Chats marked as read. Notification counts could not be refreshed."));
+                                return;
+                            }
+                            LTRecord(@"chat.readAll.refreshed", 1);
                             UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
                                 LTTitle(@"Чаты и уведомления прочитаны.", @"Chats and notifications marked as read."));
-                    }
-                });
-            };
-            ((void (*)(id, SEL, void (^)(NSError *)))method_getImplementation(method))(flow, sel, completion);
+                        });
+                    });
+                };
+                if (!updated) LTRecord(@"chat.readAll.unverified", 1);
+                ((void (*)(id, SEL, void (^)(NSError *)))method_getImplementation(method))(flow, sel, completion);
+            });
         }]];
     [top presentViewController:alert animated:YES completion:nil];
 }
@@ -174,7 +232,7 @@ void LTInstallReadAll(void) {
             UIButton *button = objc_getAssociatedObject(owner.viewIfLoaded, &buttonKey);
             if (button) {
                 objc_setAssociatedObject(button, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                button.enabled = YES;
+                working(button, NO);
             }
         });
     }

@@ -35,3 +35,30 @@ static inline BOOL LTRecentOutgoing(id message, NSString *chat, NSTimeInterval n
 static inline BOOL LTSuccessfulReply(id message, NSString *chat, NSTimeInterval now) {
     return LTRecentOutgoing(message, chat, now) && LTFlag(message, @"isSentSuccessfully");
 }
+
+static inline NSString *LTReplyIdentifier(id value) {
+    if (![value isKindOfClass:NSString.class] || ![value length] || [value length] > 256 ||
+        [value isEqual:@"0"]) return nil;
+    return [value copy];
+}
+
+// Only retain the outgoing identifiers. A send acknowledgement may replace
+// the provisional object or move it into a row containing multiple messages.
+static inline id LTReplyInList(id list, NSString *identifier, NSString *client, NSString *chat) {
+    SEL row = NSSelectorFromString(@"rowMessageRepresentingMessageID:");
+    Method getter = LTMethod(object_getClass(list), row, "@24@0:8@16");
+    if (!getter || !chat.length) return nil;
+    for (NSString *key in @[identifier ?: @"", client ?: @""]) {
+        if (!key.length) continue;
+        id item = ((id (*)(id, SEL, id))method_getImplementation(getter))(list, row, key);
+        SEL represented = NSSelectorFromString(@"representedMessageWithID:");
+        Method child = LTMethod(object_getClass(item), represented, "@24@0:8@16");
+        if (child) item = ((id (*)(id, SEL, id))method_getImplementation(child))(item, represented, key) ?: item;
+        if (![chat isEqual:LTObject(item, @"conversationID")]) continue;
+        NSString *currentClient = LTReplyIdentifier(LTObject(item, @"queryClientMessageID"));
+        if (currentClient && client) {
+            if ([client isEqual:currentClient]) return item;
+        } else if ([identifier isEqual:LTReplyIdentifier(LTObject(item, @"messageID"))]) return item;
+    }
+    return nil;
+}

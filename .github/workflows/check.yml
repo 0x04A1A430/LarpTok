@@ -55,6 +55,8 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/style.m -framework Foundation -o /tmp/ltstyle && /tmp/ltstyle
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/draft.m -framework Foundation -o /tmp/ltdraft && /tmp/ltdraft
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/receipts.m -framework Foundation -o /tmp/ltreceipts && /tmp/ltreceipts
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/read_all.m -framework Foundation -o /tmp/ltreadall && /tmp/ltreadall
+      - run: clang -std=c11 -Wall -Wextra -Werror Tests/read_state.c -o /tmp/ltreadstate && /tmp/ltreadstate
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/warnings.m -framework Foundation -o /tmp/ltwarnings && /tmp/ltwarnings
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/tab_motion.c -o /tmp/lttabmotion && /tmp/lttabmotion
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/batches.m -framework Foundation -o /tmp/ltbatches && /tmp/ltbatches

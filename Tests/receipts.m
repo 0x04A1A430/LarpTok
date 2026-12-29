@@ -3,10 +3,18 @@
 
 @interface ReadFixture : NSObject
 @property(nonatomic, copy) NSString *conversationID;
+@property(nonatomic, copy) NSString *messageID, *queryClientMessageID;
+@property(nonatomic, strong) ReadFixture *row, *child;
 @property(nonatomic) _Bool sendFromMe, isSentSuccessfully, recalled;
 @property(nonatomic) double createTimeInterval;
 @end
 @implementation ReadFixture
+- (id)rowMessageRepresentingMessageID:(NSString *)identifier {
+    return [identifier isEqual:@"local"] ? self.row : nil;
+}
+- (id)representedMessageWithID:(NSString *)identifier {
+    return [identifier isEqual:@"local"] ? self.child : nil;
+}
 @end
 
 int main(void) {
@@ -29,6 +37,22 @@ int main(void) {
         assert(!LTSuccessfulReply(message, @"b", 1700000000));
         message.isSentSuccessfully = 1;
         assert(LTSuccessfulReply(message, @"b", 1700000000));
+        ReadFixture *list = [ReadFixture new];
+        list.row = [ReadFixture new];
+        list.row.child = message;
+        message.messageID = @"server";
+        message.queryClientMessageID = @"local";
+        assert(!LTReplyIdentifier(@"0") && !LTReplyIdentifier(@123));
+        assert(LTReplyInList(list, @"temp", @"local", @"b") == message);
+        assert(!LTReplyInList(list, @"temp", @"local", @"other"));
+        assert(!LTReplyInList(list, @"other", @"missing", @"b"));
+        message.queryClientMessageID = @"other";
+        assert(!LTReplyInList(list, @"local", @"local", @"b"));
+        list.row = message;
+        message.queryClientMessageID = nil;
+        message.messageID = @"local";
+        assert(LTReplyInList(list, @"local", nil, @"b") == message);
+        assert(!LTReplyInList(nil, @"local", nil, @"b"));
         assert(!LTSuccessfulReply(message, @"a", 1700000000));
         assert(!LTSuccessfulReply(message, @"b", 1700000031));
         message.recalled = 1;
