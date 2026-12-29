@@ -30,6 +30,7 @@ extern void LTInstallUpdates(void);
 extern void LTInstallStreak(void);
 extern void LTInstallChatOptions(void);
 extern void LTInstallChatLocks(void);
+extern void LTInstallReceipts(void);
 extern void LTInstallVoiceEditor(void);
 extern void LTInstallLayouts(void);
 extern void LTInstallFont(void);
@@ -96,6 +97,7 @@ static void LTStart(void) {
             LTInstallStreak();
             LTInstallChatOptions();
             LTInstallChatLocks();
+            LTInstallReceipts();
             LTInstallVoiceEditor();
             LTInstallReadAll();
             LTInstallFolders();

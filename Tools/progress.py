@@ -55,6 +55,8 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "ANONYMOUS_SEEN": "Chat/Receipts.m отсрочка штатной отметки в чате. Другие пути прочтения и эффект на сервере не проверены",
+    "MARK_SEEN_ON_REPLY": "Chat/Receipts.m запрос прочтения при подтверждённом исходящем сообщении в активном чате. Доставка события не проверена",
     "STREAK_KEEPER": "Chat/StreakHub.m локальные напоминания, фильтры и шаблоны за сеанс. Без автоотправки",
     "REMOVE_DRAFT_WATERMARK": "Post/Draft.m экспорт своего локального исходника MP4/MOV без рендера монтажа и добавления знака",
     "REMOVE_WATERMARK": "Post/VideoSource.m выбирает доступный оригинал видео и фото, если TikTok разрешил выгрузку без знака",

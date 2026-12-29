@@ -52,6 +52,7 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/streak_window.m -framework Foundation -o /tmp/ltstreakwindow && /tmp/ltstreakwindow
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/style.m -framework Foundation -o /tmp/ltstyle && /tmp/ltstyle
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/draft.m -framework Foundation -o /tmp/ltdraft && /tmp/ltdraft
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/receipts.m -framework Foundation -o /tmp/ltreceipts && /tmp/ltreceipts
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"

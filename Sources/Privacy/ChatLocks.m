@@ -166,14 +166,21 @@ static BOOL installRoom(void) {
     return YES;
 }
 
-UIViewController *LTVisibleChatPage(NSString *identifier) {
-    if (![identifier isKindOfClass:NSString.class] || !identifier.length) return nil;
+UIViewController *LTCurrentUnlockedChat(void) {
+    UIViewController *found = nil;
     for (LTChatGuard *guard in guards.allObjects) {
         if (guard.away || guard.inactive || !guard.hidden || !guard.window.isKeyWindow ||
-            guard.page.presentedViewController || guard.window.windowScene.activationState != UISceneActivationStateForegroundActive) continue;
-        if ([identifier isEqual:LTChatID(guard.page)]) return guard.page;
+            guard.window.windowScene.activationState != UISceneActivationStateForegroundActive) continue;
+        if (found) return nil;
+        found = guard.page;
     }
-    return nil;
+    return found;
+}
+
+UIViewController *LTVisibleChatPage(NSString *identifier) {
+    if (![identifier isKindOfClass:NSString.class] || !identifier.length) return nil;
+    UIViewController *page = LTCurrentUnlockedChat();
+    return !page.presentedViewController && [identifier isEqual:LTChatID(page)] ? page : nil;
 }
 
 void LTInstallChatLocks(void) {

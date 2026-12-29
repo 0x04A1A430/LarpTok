@@ -47,6 +47,11 @@ enum LTElements {
                     NotificationCenter.default.post(name: Notification.Name("LTVoiceEditor"), object: nil)
                 }
             },
+            LTRow("receipts", t("Отметки о прочтении", "Read receipts")) {
+                Button(t("Отметки о прочтении", "Read receipts")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTReadSettings"), object: nil)
+                }
+            },
             LTRow("streakHub", t("Мои серии", "My streaks")) {
                 Button(t("Мои серии", "My streaks")) {
                     NotificationCenter.default.post(name: Notification.Name("LTStreakHub"), object: nil)
