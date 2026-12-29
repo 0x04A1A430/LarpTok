@@ -3,11 +3,16 @@
 
 @interface ChatFixture : NSObject
 @property(nonatomic, copy) NSString *conversationID;
+@property(nonatomic, copy) NSSet *polymericCids, *reshowCids;
 @property(nonatomic) _Bool visible;
 @end
 @implementation ChatFixture
 - (id)conversation { return self; }
 - (id)chatModel { return self; }
+- (NSString *)displayText { return @"preview"; }
+- (NSString *)displayTextWithEmojiIDToken { return @"emoji"; }
+- (NSString *)innerAppPushDisplayText { return @"banner"; }
+- (NSString *)innerAppPushDisplayTextWithEmojiIDToken { return @"bannerEmoji"; }
 - (_Bool)needShowContent { return self.visible; }
 - (id)message { assert(0); return nil; }
 @end
@@ -17,6 +22,12 @@ int main(void) {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         ChatFixture *item = [ChatFixture new];
         item.visible = 1;
+        assert(!LTChatSessionKey(nil, @"b") && !LTChatSessionKey(@"uid", nil));
+        assert(![LTChatSessionKey(@"uid", @"b") isEqual:LTChatSessionKey(@"other", @"b")]);
+        assert(![LTChatSessionKey(@"uid", @"b") isEqual:LTChatSessionKey(@"uid", @"a")]);
+        assert(!LTMaskChatText(NSObject.class, prefs));
+        assert(LTMaskChatText(ChatFixture.class, prefs));
+        assert([item.displayText isEqual:@"preview"]);
         assert(!LTMaskChatPreview(NSObject.class, prefs));
         assert(LTMaskChatPreview(ChatFixture.class, prefs));
         assert(!LTNeedsChatLock(nil, nil) && [item needShowContent]);
@@ -29,8 +40,21 @@ int main(void) {
         assert(LTNeedsChatLock(selected, nil) && ![item needShowContent]);
         item.conversationID = @"a";
         assert([LTChatID(item) isEqual:@"a"] && ![item needShowContent]);
+        assert([item.displayText isEqual:@"Новое сообщение"]);
+        [prefs setObject:@"en" forKey:@"larptok.selected_language"];
+        assert([item.innerAppPushDisplayText isEqual:@"New message"]);
+        assert([item.innerAppPushDisplayTextWithEmojiIDToken isEqual:@"New message"]);
+        assert([item.displayTextWithEmojiIDToken isEqual:@"New message"]);
         item.conversationID = @"b";
         assert(!LTNeedsChatLock(selected, LTChatID(item)) && [item needShowContent]);
+        assert([item.displayText isEqual:@"preview"] && [item.innerAppPushDisplayText isEqual:@"banner"]);
+        item.polymericCids = [NSSet setWithObjects:@"b", @"a", nil];
+        assert(![item needShowContent]);
+        item.polymericCids = nil;
+        item.reshowCids = [NSSet setWithObject:@"a"];
+        assert(![item needShowContent]);
+        item.reshowCids = [NSSet setWithObject:@"b"];
+        assert([item needShowContent]);
         item.visible = 0;
         assert(![item needShowContent]);
         [prefs setObject:@{@"enabled": @YES} forKey:LTChatKey];
@@ -46,5 +70,7 @@ int main(void) {
         assert(!LTChatGraceValid(@10, 70, 60));
         assert(LTChatGraceValid(@10, 309, 300));
         assert(!LTChatGraceValid(@10, 310, 300));
+        [prefs removeObjectForKey:@"larptok.selected_language"];
+        [prefs removeObjectForKey:LTChatKey];
     }
 }

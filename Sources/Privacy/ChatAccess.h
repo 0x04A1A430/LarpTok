@@ -3,6 +3,16 @@
 
 static NSString *const LTChatKey = @"larptok.privacy.chatLock";
 
+static inline NSString *LTChatAccount(void) {
+    id user = LTObject(NSClassFromString(@"AWEUser"), @"currentUser");
+    id uid = LTObject(user, @"userID");
+    return [uid isKindOfClass:NSString.class] && [uid length] && ![uid isEqual:@"0"] ? [uid copy] : nil;
+}
+
+static inline NSArray *LTChatSessionKey(NSString *account, NSString *chat) {
+    return account.length && chat.length ? @[account, chat] : nil;
+}
+
 static inline NSString *LTChatID(id model) {
     id value = LTObject(LTObject(model, @"conversation"), @"conversationID");
     return [value isKindOfClass:NSString.class] && [value length] && [value length] <= 256 ? [value copy] : nil;
@@ -29,6 +39,39 @@ static inline BOOL LTChatGraceValid(NSNumber *left, NSTimeInterval now, NSIntege
     return left && (delay == 60 || delay == 300) && now >= left.doubleValue && now - left.doubleValue < delay;
 }
 
+static inline BOOL LTMaskChatNotice(NSDictionary *settings, id notice) {
+    if (![settings[@"enabled"] boolValue] || ![settings[@"discreet"] boolValue]) return NO;
+    if (LTNeedsChatLock(settings, LTChatID(LTObject(notice, @"chatModel")))) return YES;
+    // A grouped banner may include a protected chat other than the first one.
+    for (NSString *name in @[@"polymericCids", @"reshowCids"]) {
+        id ids = LTObject(notice, name);
+        if (!ids) continue;
+        if (![ids isKindOfClass:NSSet.class]) return YES;
+        for (id chat in ids)
+            if (![chat isKindOfClass:NSString.class] || LTNeedsChatLock(settings, chat)) return YES;
+    }
+    return NO;
+}
+
+static inline BOOL LTMaskChatText(Class cls, NSUserDefaults *prefs) {
+    BOOL installed = NO;
+    for (NSString *name in @[@"displayText", @"displayTextWithEmojiIDToken",
+                             @"innerAppPushDisplayText", @"innerAppPushDisplayTextWithEmojiIDToken"]) {
+        SEL sel = NSSelectorFromString(name);
+        Method method = LTMethod(cls, sel, "@16@0:8");
+        if (!method) continue;
+        id (*original)(id, SEL) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^id(id model) {
+            NSDictionary *settings = [prefs dictionaryForKey:LTChatKey];
+            if ([settings[@"discreet"] boolValue] && LTNeedsChatLock(settings, LTChatID(model)))
+                return [[prefs stringForKey:@"larptok.selected_language"] isEqual:@"en"] ? @"New message" : @"Новое сообщение";
+            return original(model, sel);
+        }), method_getTypeEncoding(method));
+        installed = YES;
+    }
+    return installed;
+}
+
 static inline BOOL LTMaskChatPreview(Class cls, NSUserDefaults *prefs) {
     SEL sel = NSSelectorFromString(@"needShowContent");
     Method method = LTMethod(cls, sel, "B16@0:8");
@@ -36,8 +79,7 @@ static inline BOOL LTMaskChatPreview(Class cls, NSUserDefaults *prefs) {
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(id notice) {
         NSDictionary *settings = [prefs dictionaryForKey:LTChatKey];
-        if ([settings[@"enabled"] boolValue] && [settings[@"discreet"] boolValue] &&
-            LTNeedsChatLock(settings, LTChatID(LTObject(notice, @"chatModel")))) return 0;
+        if (LTMaskChatNotice(settings, notice)) return 0;
         return ((_Bool (*)(id,SEL))prior)(notice, sel);
     }), method_getTypeEncoding(method));
     return YES;

@@ -7,11 +7,12 @@ extern void LTShowChatSettings(UIViewController *page, BOOL available, BOOL prev
 
 static char coverKey;
 static NSHashTable *guards;
-static NSMutableDictionary<NSString *, NSNumber *> *departures;
+static NSMutableDictionary<NSArray *, NSNumber *> *departures;
 
 @interface LTChatGuard : UIView
 @property(nonatomic, weak) UIViewController *page;
 @property(nonatomic, copy) NSString *chat;
+@property(nonatomic, copy) NSString *account;
 @property(nonatomic, strong) LAContext *attempt;
 @property(nonatomic, strong) UILabel *message;
 @property(nonatomic, strong) UIButton *button;
@@ -54,9 +55,10 @@ static NSMutableDictionary<NSString *, NSNumber *> *departures;
 }
 
 - (void)leave {
-    if (self.granted && self.chat && LTChatDelay([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey])) {
+    NSArray *key = LTChatSessionKey(self.account, self.chat);
+    if (self.granted && key && LTChatDelay([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey])) {
         if (departures.count >= 48) [departures removeAllObjects];
-        departures[self.chat] = @(NSProcessInfo.processInfo.systemUptime);
+        departures[key] = @(NSProcessInfo.processInfo.systemUptime);
     }
     [self reset];
 }
@@ -64,33 +66,38 @@ static NSMutableDictionary<NSString *, NSNumber *> *departures;
 - (void)refresh {
     NSDictionary *settings = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey];
     if (![settings[@"enabled"] boolValue]) {
+        if (self.granted || self.attempt) [self reset];
         self.chat = nil;
+        self.account = nil;
         self.hidden = YES;
         return;
     }
     NSString *chat = LTChatID(self.page);
-    if (!chat || ![chat isEqual:self.chat]) {
+    NSString *account = LTChatAccount();
+    if (!chat || ![chat isEqual:self.chat] || (account != self.account && ![account isEqual:self.account])) {
         [self reset];
         self.chat = chat;
+        self.account = account;
     }
     if (!LTNeedsChatLock(settings, chat)) {
         self.hidden = YES;
         return;
     }
-    if (chat && !self.away && !self.inactive && !self.granted && !self.attempt) {
-        self.granted = LTChatGraceValid(departures[chat], NSProcessInfo.processInfo.systemUptime, LTChatDelay(settings));
-        [departures removeObjectForKey:chat];
+    NSArray *key = LTChatSessionKey(account, chat);
+    if (key && !self.away && !self.inactive && !self.granted && !self.attempt) {
+        self.granted = LTChatGraceValid(departures[key], NSProcessInfo.processInfo.systemUptime, LTChatDelay(settings));
+        [departures removeObjectForKey:key];
     }
-    BOOL wasHidden = self.hidden;
     self.hidden = self.granted && !self.away && !self.inactive;
     if (self.hidden) return;
     if (self.superview.subviews.lastObject != self) [self.superview bringSubviewToFront:self];
-    if (wasHidden) [self.superview endEditing:YES];
+    [self.superview endEditing:YES];
 }
 
 - (void)unlock {
     if (self.attempt || self.inactive || self.away || !self.window.isKeyWindow) return;
     NSString *chat = LTChatID(self.page);
+    NSString *account = LTChatAccount();
     if (!chat || ![chat isEqual:self.chat]) {
         [self refresh];
         self.message.text = LTTitle(@"Чат ещё загружается. Повторите попытку.", @"Chat is loading. Try again.");
@@ -109,7 +116,9 @@ static NSMutableDictionary<NSString *, NSNumber *> *departures;
                 if (guard.attempt != context) return;
                 guard.attempt = nil;
                 guard.button.enabled = YES;
+                NSString *current = LTChatAccount();
                 if (!success || guard.away || !guard.window || ![chat isEqual:LTChatID(guard.page)] ||
+                    (account != current && ![account isEqual:current]) ||
                     guard.window.windowScene.activationState == UISceneActivationStateBackground) {
                     guard.message.text = error.localizedDescription ?: LTTitle(@"Повторите попытку.", @"Try again.");
                     return;
@@ -151,6 +160,7 @@ static BOOL installRoom(void) {
         !LTMethod(NSClassFromString(@"AWEIMMessageConversation"), NSSelectorFromString(@"conversationID"), "@16@0:8")) return NO;
     IMP show = method_getImplementation(start), hide = method_getImplementation(end);
     class_replaceMethod(cls, enter, imp_implementationWithBlock(^(UIViewController *page, BOOL animated) {
+        update(page, YES);
         ((void(*)(id,SEL,BOOL))show)(page, enter, animated);
         update(page, YES);
     }), method_getTypeEncoding(start));
@@ -163,14 +173,18 @@ static BOOL installRoom(void) {
     }), method_getTypeEncoding(end));
     LTAfter(name, @"viewDidLayoutSubviews", ^(id page) { update(page, NO); });
     LTAfter(name, @"conversationDidUpdate", ^(id page) { update(page, NO); });
+    LTAfter(name, @"updatedMockConversationToRealConversation", ^(id page) { update(page, NO); });
     return YES;
 }
 
 UIViewController *LTCurrentUnlockedChat(void) {
+    if (!NSThread.isMainThread) return nil;
     UIViewController *found = nil;
     for (LTChatGuard *guard in guards.allObjects) {
-        if (guard.away || guard.inactive || !guard.hidden || !guard.window.isKeyWindow ||
+        if (guard.away || guard.inactive || !guard.window.isKeyWindow ||
             guard.window.windowScene.activationState != UISceneActivationStateForegroundActive) continue;
+        [guard refresh];
+        if (!guard.hidden) continue;
         if (found) return nil;
         found = guard.page;
     }
@@ -188,6 +202,8 @@ void LTInstallChatLocks(void) {
     departures = [NSMutableDictionary dictionary];
     BOOL rooms = installRoom();
     BOOL previews = LTMaskChatPreview(NSClassFromString(@"AWEIMInAppPushMessageModel"), NSUserDefaults.standardUserDefaults);
+    BOOL text = LTMaskChatText(NSClassFromString(@"AWEIMChatModel"), NSUserDefaults.standardUserDefaults);
+    LTRecord(@"chat.previewText", text ? 0 : -1);
     LTRecord(@"chat.lock", rooms ? 0 : -1);
     LTRecord(@"chat.preview", previews ? 0 : -1);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -198,7 +214,7 @@ void LTInstallChatLocks(void) {
             if (page) { page = nil; break; }
             page = guard.page;
         }
-        LTShowChatSettings(page, rooms, previews);
+        LTShowChatSettings(page, rooms, previews || text);
     }];
     for (NSString *event in @[@"LTChatLocksChanged", UISceneWillDeactivateNotification,
                               UISceneDidEnterBackgroundNotification, UISceneDidActivateNotification]) {

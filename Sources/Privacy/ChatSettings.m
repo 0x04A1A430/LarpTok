@@ -16,6 +16,7 @@ static void notice(NSString *message) {
 
 static void change(NSDictionary *patch, UIViewController *page, NSString *chat) {
     if (pending) return;
+    NSString *account = LTChatAccount();
     LAContext *context = [LAContext new];
     NSString *issue = LTAuthenticationIssue(context);
     if (issue) { notice(issue); return; }
@@ -26,7 +27,9 @@ static void change(NSDictionary *patch, UIViewController *page, NSString *chat) 
                 if (pending != context) return;
                 pending = nil;
                 if (!success || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
-                if (chat && (!page.viewIfLoaded.window || ![chat isEqual:LTChatID(page)])) {
+                NSString *current = LTChatAccount();
+                if ((account != current && ![account isEqual:current]) ||
+                    (chat && (!page.viewIfLoaded.window || ![chat isEqual:LTChatID(page)]))) {
                     notice(LTTitle(@"Чат изменился. Настройки не сохранены.", @"Chat changed. Settings not saved."));
                     return;
                 }
@@ -53,8 +56,8 @@ void LTShowChatSettings(UIViewController *page, BOOL available, BOOL previews) {
         !enabled ? LTTitle(@"Выключено", @"Off") : selected ?
         [NSString stringWithFormat:LTTitle(@"Выбранные чаты (%lu)", @"Selected chats (%lu)"), (unsigned long)entries.count] :
         LTTitle(@"Все чаты", @"All chats");
-    NSString *hint = LTTitle(@"Блокируется только экран чата. Прочтение и системные уведомления не меняются.",
-                             @"Only the chat screen is locked. Read receipts and system notifications are unaffected.");
+    NSString *hint = LTTitle(@"Защита действует в TikTok. Прочтение и системные уведомления не меняются.",
+                             @"Protection applies inside TikTok. Read receipts and system notifications are unaffected.");
     if (!chat) hint = [hint stringByAppendingString:LTTitle(@" Для выбора откройте меню внутри чата.",
                                                             @" To select a chat, open this menu in it.")];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Защита чатов", @"Chat locks")
@@ -91,8 +94,8 @@ void LTShowChatSettings(UIViewController *page, BOOL available, BOOL previews) {
         add([NSString stringWithFormat:LTTitle(@"Повторная блокировка · %@ → %@", @"Relock · %@ → %@"), name, next],
             @{@"delay": @(delay == 0 ? 60 : delay == 60 ? 300 : 0)});
         BOOL discreet = [settings[@"discreet"] boolValue];
-        if (previews) add(discreet ? LTTitle(@"Вернуть превью в приложении", @"Restore in-app previews") :
-            LTTitle(@"Скрыть превью в приложении", @"Hide in-app previews"), @{@"discreet": @(!discreet)});
+        if (previews) add(discreet ? LTTitle(@"Вернуть превью во входящих и баннерах", @"Restore inbox and banner previews") :
+            LTTitle(@"Скрыть превью во входящих и баннерах", @"Hide inbox and banner previews"), @{@"discreet": @(!discreet)});
     }
     if (enabled) add(LTTitle(@"Выключить защиту", @"Disable chat locks"), @{@"enabled": @NO});
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
