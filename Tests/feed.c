@@ -153,6 +153,10 @@ int main(void) {
     assert(LTCommissionDisclosure("creator may earn a commission"));
     assert(LTCommissionDisclosure("автор может получить комиссию"));
     assert(!LTCommissionDisclosure("commission"));
+    assert(LTCommissionDisclosure("автор отримує комісію"));
+    assert(LTCommissionDisclosure("el creador recibe una comisión"));
+    assert(LTCommissionDisclosure("創作者賺取佣金"));
+    assert(!LTCommissionDisclosure("el creador no recibe una comisión"));
     r = (LTFeedRules){.hideCommission = true};
     post = (LTFeedPost){.shopProducts = true, .caption = "creator earns a commission"};
     assert(!LTShouldHide(r, post));

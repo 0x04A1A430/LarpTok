@@ -25,36 +25,6 @@ static BOOL sharedInChat(id item) {
         [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
 }
 
-static BOOL commissionLabel(id value) {
-    NSString *label = normalized(value);
-    if (!label.length || label.length > 200) return NO;
-    NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
-    NSMutableArray *words = [NSMutableArray array];
-    for (NSString *word in [label componentsSeparatedByCharactersInSet:spaces])
-        if (word.length) [words addObject:word];
-    label = [words componentsJoinedByString:@" "];
-    return LTCommissionDisclosure(label.UTF8String);
-}
-
-static BOOL commissionPost(id item) {
-    // Only platform labels qualify. Captions and product links are not disclosures.
-    id extras = LTObject(item, @"i18nAnchorsExtras");
-    id tips = LTObject(extras, @"tips");
-    id disclosure = LTObject(extras, @"panelTopDisclosureLabel");
-    if (commissionLabel(LTObject(LTObject(extras, @"i18nAdLabel"), @"adLabelName")) ||
-        commissionLabel(LTObject(disclosure, @"displayText")) || commissionLabel(LTObject(disclosure, @"truncatableText")) ||
-        [LTObject(tips, @"keyID") isEqual:@"creator_commission_label"] ||
-        commissionLabel(LTObject(tips, @"text"))) return YES;
-    for (NSString *key in @[@"tagLabels", @"topTagLabels", @"hybridLabels"]) {
-        id labels = LTObject(item, key);
-        if (![labels isKindOfClass:NSArray.class]) continue;
-        for (id label in labels) {
-            if (commissionLabel(LTObject(label, @"text")) || commissionLabel(LTObject(label, @"byText"))) return YES;
-        }
-    }
-    return NO;
-}
-
 static BOOL shopAd(id item, BOOL advertised) {
     if (LTFlag(item, @"isVSA") && LTFlag(item, @"hasProductsOfVSA")) return YES;
     if (!advertised) return NO;
@@ -157,7 +127,7 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
             .advertisement = advertised,
             .shopAd = checkShop && shopAd(item, advertised),
             .shopProducts = rules.hideShopVideos && shopProducts(item),
-            .commission = rules.hideCommission && commissionPost(item),
+            .commission = rules.hideCommission && LTCommissionPost(item),
             .movieLink = rules.hideMovieAds && advertised && LTMoviePromotion(item, ad),
             .rewardAd = rules.hideRewards && LTObject(LTObject(item, @"originAdInfo"), @"rewardADData") != nil,
             .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),

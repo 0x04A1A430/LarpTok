@@ -7,6 +7,9 @@
 @property(nonatomic, copy) NSString *recentRepostedUid, *repostedItemId;
 @property(nonatomic, copy) NSString *appID, *appName, *openURL, *deepLink;
 @property(nonatomic, copy) NSArray *i18nAnchors;
+@property(nonatomic, copy) NSArray *hybridLabels;
+@property(nonatomic, strong) LTFeedFixture *i18nAnchorsExtras, *tips, *panelTopDisclosureLabel;
+@property(nonatomic, copy) NSString *keyID, *displayText;
 @property(nonatomic, strong) LTFeedFixture *upvoteReason, *linkModel;
 @property(nonatomic) _Bool isRepost, appStoreEnabled;
 @property(nonatomic) int64_t userId, itemId;
@@ -16,6 +19,18 @@
 static void checkFeedSignals(void) {
     LTFeedFixture *item = [LTFeedFixture new], *author = [LTFeedFixture new];
     author.userID = @"23";
+    item.hybridLabels = @[[[NSAttributedString alloc] initWithString:@"Автор\u00a0получает\nКОМИССИЮ."]];
+    assert(LTCommissionPost(item));
+    item.hybridLabels = @[@"Commission", NSNull.null, @"Creator earns a commission?"];
+    assert(!LTCommissionPost(item));
+    item.i18nAnchorsExtras = [LTFeedFixture new];
+    item.i18nAnchorsExtras.tips = [LTFeedFixture new];
+    item.i18nAnchorsExtras.tips.keyID = @"creator_commission_label";
+    assert(LTCommissionPost(item));
+    item.i18nAnchorsExtras.tips = nil;
+    item.i18nAnchorsExtras.panelTopDisclosureLabel = [LTFeedFixture new];
+    item.i18nAnchorsExtras.panelTopDisclosureLabel.displayText = @"Creator may earn commission";
+    assert(LTCommissionPost(item));
     item.repostFeedRecallUserID = @"23";
     assert(!LTFeedRepost(item, author));
     item.repostFeedRecallUserID = @"24";

@@ -38,6 +38,40 @@ static inline BOOL LTFeedRepost(id item, id author) {
     return userID > 0 && LTRepostByOther(owner, @(userID));
 }
 
+static inline BOOL LTCommissionLabel(id value) {
+    if ([value isKindOfClass:NSAttributedString.class]) value = [value string];
+    if (![value isKindOfClass:NSString.class] || [value length] > 200) return NO;
+    NSString *label = [[value lowercaseString] precomposedStringWithCanonicalMapping];
+    if (!label.length) return NO;
+    NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    NSMutableArray *words = [NSMutableArray array];
+    for (NSString *word in [label componentsSeparatedByCharactersInSet:spaces])
+        if (word.length) [words addObject:word];
+    label = [words componentsJoinedByString:@" "];
+    if ([label hasSuffix:@"."] || [label hasSuffix:@"。"]) label = [label substringToIndex:label.length - 1];
+    const char *utf8 = label.UTF8String;
+    return utf8 && strlen(utf8) == [label lengthOfBytesUsingEncoding:NSUTF8StringEncoding] && LTCommissionDisclosure(utf8);
+}
+
+static inline BOOL LTCommissionPost(id item) {
+    // Only platform labels qualify. Captions and product links are not disclosures.
+    id extras = LTObject(item, @"i18nAnchorsExtras");
+    id tips = LTObject(extras, @"tips");
+    id disclosure = LTObject(extras, @"panelTopDisclosureLabel");
+    if (LTCommissionLabel(LTObject(LTObject(extras, @"i18nAdLabel"), @"adLabelName")) ||
+        LTCommissionLabel(LTObject(disclosure, @"displayText")) || LTCommissionLabel(LTObject(disclosure, @"truncatableText")) ||
+        [LTObject(tips, @"keyID") isEqual:@"creator_commission_label"] ||
+        LTCommissionLabel(LTObject(tips, @"text"))) return YES;
+    for (NSString *key in @[@"tagLabels", @"topTagLabels", @"hybridLabels"]) {
+        id labels = LTObject(item, key);
+        if (![labels isKindOfClass:NSArray.class]) continue;
+        for (id label in labels) {
+            if (LTCommissionLabel(label) || LTCommissionLabel(LTObject(label, @"text")) || LTCommissionLabel(LTObject(label, @"byText"))) return YES;
+        }
+    }
+    return NO;
+}
+
 static inline BOOL LTStoreDestination(id candidate) {
     if (![candidate isKindOfClass:NSString.class] || [candidate length] > 4096) return NO;
     NSURLComponents *url = [NSURLComponents componentsWithString:candidate];

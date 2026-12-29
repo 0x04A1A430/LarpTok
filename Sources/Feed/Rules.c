@@ -23,11 +23,20 @@ static bool matches(const char *list, const char *value, bool exact) {
 }
 
 bool LTCommissionDisclosure(const char *label) {
-    return label && (!strcmp(label, "creator earns a commission") ||
-                     !strcmp(label, "creator earns commission") ||
-                     !strcmp(label, "creator may earn a commission") ||
-                     !strcmp(label, "автор получает комиссию") ||
-                     !strcmp(label, "автор может получить комиссию"));
+    if (!label || !*label) return false;
+    static const char *const phrases[] = {
+        "creator earns a commission", "creator earns commission", "creator may earn a commission",
+        "creator may earn commission", "автор получает комиссию", "автор может получить комиссию",
+        "автор получает комиссионные", "автор отримує комісію", "el creador gana una comisión",
+        "el creador recibe una comisión", "o criador ganha uma comissão", "o criador recebe comissão",
+        "le créateur touche une commission", "le créateur reçoit une commission",
+        "creator erhält eine provision", "il creator riceve una commissione", "twórca otrzymuje prowizję",
+        "kreator mendapat komisi", "kreator mendapatkan komisi", "ผู้สร้างได้รับค่าคอมมิชชัน",
+        "クリエイターはコミッションを獲得します", "创作者赚取佣金", "創作者賺取佣金"
+    };
+    for (size_t i = 0; i < sizeof phrases / sizeof *phrases; ++i)
+        if (!strcmp(label, phrases[i])) return true;
+    return false;
 }
 
 bool LTMovieRoute(const char *route) {

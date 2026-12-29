@@ -20,7 +20,7 @@ IMPLEMENTATIONS = {
     "Privacy/ProfileLocks.m": "LOCKED_SAVED_ENABLE LOCKED_TAB_SAVED LOCKED_TAB_PRIVATE LOCKED_TAB_LIKED",
     "Comments/Expand.m": "AUTO_UNFOLD",
     "Comments/VideoPosition.h": "RAISE_VIDEO",
-    "Feed/PostSignals.h": "BLOCK_TCM",
+    "Feed/PostSignals.h": "BLOCK_TCM HIDE_COMMISSION_POSTS",
     "Player/SpeedPanel.m": "SPEED_3X",
     "Player/PictureInPicture.m": "ALWAYS_PIP AUTO_PIP",
     "Feed/Refresh.m": "CONFIRM_DOUBLE_TAP_HOME_REFRESH",
@@ -101,7 +101,6 @@ PARTIAL = {
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
     "ADD_TRANSLATION": "Comments/Translate.h штатные кнопки и запасной вариант под аватаром через SwiftUI на iOS 17.4+, если есть место",
     "HIDE_REPOSTS": "Feed/PostSignals.h подписки и друзья, проверка источника репоста, идентификаторов поста и автора",
-    "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет ключ комиссии и известные русские и английские надписи",
     "LIQUID_GLASS_TABBAR": "Glass/Glass.m системное стекло или размытие, заполнение фона требует визуальной проверки",
     "AUDIO_ONLY": "Player/PictureInPicture.m учитывает отложенную блокировку экрана, только для поддерживаемых роликов без блокировки приложения",
 }
