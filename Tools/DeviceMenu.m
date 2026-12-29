@@ -26,7 +26,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.title = @"LarpTok · Device";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
-    self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Проверка"];
+    self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
+                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Проверка"];
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
@@ -44,7 +45,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         @[@[@"player.enabled", @"Своя скорость"], @[@"player.rate", @"Скорость", @"rate"],
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить свайп к профилю"]],
-        LTHideOptions, LTConfirmOptions,
+        LTHideOptions, LTConfirmOptions, LTTabsOptions,
+        LTChatOptions, LTCommentsOptions, LTStoryOptions, LTDisplayOptions,
         @[@[@"report", @"Показать диагностику", @"report"]]
     ];
 }

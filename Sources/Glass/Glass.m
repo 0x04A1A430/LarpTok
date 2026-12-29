@@ -4,6 +4,23 @@
 static char glassKey;
 static NSHashTable<UITabBar *> *bars;
 
+static NSInteger tabType(UIButton *button) {
+    SEL selector = NSSelectorFromString(@"type");
+    Method m = LTMethod(button.class, selector, "q16@0:8");
+    return m ? ((NSInteger(*)(id, SEL))method_getImplementation(m))(button, selector) : -1;
+}
+
+static BOOL wantsHidden(NSInteger type) {
+    switch (type) {
+        case 0: return LTEnabled(@"tabs.home");
+        case 6: return LTEnabled(@"tabs.friends");
+        case 2: return LTEnabled(@"tabs.create");
+        case 3: return LTEnabled(@"tabs.inbox");
+        case 4: return LTEnabled(@"tabs.profile");
+        default: return NO;
+    }
+}
+
 @interface LTGlassState : NSObject
 @property(nonatomic, strong) UIVisualEffectView *surface;
 @property(nonatomic, strong) UIView *highlight;
@@ -12,6 +29,7 @@ static NSHashTable<UITabBar *> *bars;
 @property(nonatomic, strong) UIColor *background;
 @property(nonatomic) NSInteger selected;
 @property(nonatomic) BOOL busy;
+@property(nonatomic) BOOL floating;
 @end
 
 @implementation LTGlassState
@@ -52,7 +70,7 @@ static NSHashTable<UITabBar *> *bars;
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) view.hidden = NO;
     for (UIView *view in self.frames) view.frame = [self.frames objectForKey:view].CGRectValue;
-    bar.backgroundColor = self.background;
+    if (self.floating) bar.backgroundColor = self.background;
     objc_setAssociatedObject(bar, &glassKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 @end
@@ -64,20 +82,29 @@ static void layoutGlass(UITabBar *bar) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSArray *allButtons = LTObject(bar, @"buttons");
     CGFloat width = CGRectGetWidth(bar.bounds), height = CGRectGetHeight(bar.bounds);
-    if (![defaults boolForKey:@"larptok.glass.enabled"] || width < 300 || height < 44 ||
+    BOOL floating = [defaults boolForKey:@"larptok.glass.enabled"];
+    if (width < 300 || height < 44 ||
         ![allButtons isKindOfClass:NSArray.class]) {
         [state restore:bar];
         return;
     }
-    NSMutableArray *buttons = [NSMutableArray array];
+    NSMutableArray *buttons = [NSMutableArray array], *excluded = [NSMutableArray array];
+    NSInteger destinations = 0;
     for (UIButton *button in allButtons) {
         if (![button isKindOfClass:UIButton.class] || ![button isDescendantOfView:bar]) {
             [state restore:bar];
             return;
         }
-        if (!button.hidden) [buttons addObject:button];
+        if (button.hidden && ![state.hidden containsObject:button]) continue;
+        NSInteger type = tabType(button);
+        if (wantsHidden(type)) [excluded addObject:button];
+        else {
+            [buttons addObject:button];
+            if (type != 2) destinations++;
+        }
     }
-    if (buttons.count < 2 || buttons.count > 6) {
+    if (destinations < 2 || buttons.count > 6 ||
+        (!floating && !excluded.count && !LTEnabled(@"tabs.labels"))) {
         [state restore:bar];
         return;
     }
@@ -85,10 +112,28 @@ static void layoutGlass(UITabBar *bar) {
         LTRecord(@"glass.attached", 1);
         LTRecord([NSString stringWithFormat:@"glass.buttons.%lu", (unsigned long)buttons.count], 1);
         state = [LTGlassState new];
+        state.floating = floating;
         state.background = bar.backgroundColor;
         objc_setAssociatedObject(bar, &glassKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     state.busy = YES;
+    for (UIButton *button in excluded) [state conceal:button];
+    if (!floating) {
+        CGFloat slot = width / buttons.count;
+        for (NSUInteger i = 0; i < buttons.count; i++) {
+            UIButton *button = buttons[i];
+            if (excluded.count) {
+                CGRect rect = [button.superview convertRect:button.frame toView:bar];
+                rect.origin.x = slot * (bar.effectiveUserInterfaceLayoutDirection ==
+                    UIUserInterfaceLayoutDirectionRightToLeft ? buttons.count - 1 - i : i);
+                rect.size.width = slot;
+                [state place:button frame:[bar convertRect:rect toView:button.superview]];
+            }
+            if (LTEnabled(@"tabs.labels")) [state conceal:LTObject(LTObject(button, @"contentView"), @"textLabel")];
+        }
+        state.busy = NO;
+        return;
+    }
     LTBarLayout g = LTBarGeometry(width, height, bar.window.safeAreaInsets.bottom, (int)buttons.count);
     bar.backgroundColor = UIColor.clearColor;
     for (NSString *key in @[@"backgroundView", @"bgView", @"separatorLine", @"liquidGlassSnapshotHostView"]) {
@@ -117,7 +162,7 @@ static void layoutGlass(UITabBar *bar) {
         [state place:button frame:rect];
         if (button.selected) selected = position;
         UIView *content = LTObject(button, @"contentView");
-        if ([content isKindOfClass:UIView.class]) {
+        if ([content isKindOfClass:UIView.class] && LTEnabled(@"tabs.labels")) {
             [state conceal:LTObject(content, @"textLabel")];
         }
     }
@@ -148,7 +193,7 @@ static void centerIcons(UIView *content) {
         if ([v isKindOfClass:UITabBar.class]) { bar = (UITabBar *)v; break; }
     }
     LTGlassState *state = bar ? objc_getAssociatedObject(bar, &glassKey) : nil;
-    if (!state) return;
+    if (!state || !LTEnabled(@"tabs.labels")) return;
     [state conceal:LTObject(content, @"textLabel")];
     for (NSString *key in @[@"imageView", @"selectedImageView"]) {
         UIView *icon = LTObject(content, key);
@@ -179,13 +224,39 @@ static void extendVideo(void) {
     class_replaceMethod(service, sel, replacement, method_getTypeEncoding(m));
 }
 
+static void installBadges(void) {
+    Class inbox = NSClassFromString(@"TTKTabBarInboxItem");
+    SEL show = NSSelectorFromString(@"p_tryShowBadge:");
+    Method m = LTMethod(inbox, show, "v24@0:8q16");
+    LTRecord(@"tabs.inboxBadge", m ? 0 : -1);
+    if (m) {
+        IMP prior = method_getImplementation(m);
+        class_replaceMethod(inbox, show, imp_implementationWithBlock(^(id owner, NSInteger count) {
+            ((void(*)(id,SEL,NSInteger))prior)(owner, show, LTEnabled(@"tabs.inboxBadge") ? 0 : count);
+            LTRecord(@"tabs.inboxBadge", 1);
+        }), method_getTypeEncoding(m));
+    }
+    Class friends = NSClassFromString(@"TTKTabBarFriendsItem");
+    SEL showFriends = NSSelectorFromString(@"p_tryShowBadge:totalInfo:");
+    m = LTMethod(friends, showFriends, "v32@0:8q16@24");
+    LTRecord(@"tabs.friendsBadge", m ? 0 : -1);
+    if (m) {
+        IMP prior = method_getImplementation(m);
+        class_replaceMethod(friends, showFriends, imp_implementationWithBlock(^(id owner, NSInteger count, id info) {
+            ((void(*)(id,SEL,NSInteger,id))prior)(owner, showFriends, LTEnabled(@"tabs.friendsBadge") ? 0 : count, info);
+            LTRecord(@"tabs.friendsBadge", 1);
+        }), method_getTypeEncoding(m));
+    }
+}
+
 void LTInstallGlass(void) {
     Class cls = NSClassFromString(@"TTKTabBar");
     BOOL available = [cls isSubclassOfClass:UITabBar.class];
     LTRecord(@"glass.attached", available ? 0 : -1);
     if (!available) return;
+    installBadges();
     bars = [NSHashTable weakObjectsHashTable];
-    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.glass.enabled": @YES}];
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.glass.enabled": @YES, @"larptok.tabs.labels": @YES}];
     extendVideo();
     LTAfter(@"TTKTabBar", @"layoutSubviews", ^(id bar) { layoutGlass(bar); });
     LTAfter(@"TTKTabBarButtonDefaultContentView", @"layoutSubviews", ^(id view) { centerIcons(view); });
@@ -193,8 +264,15 @@ void LTInstallGlass(void) {
         UITabBar *bar = LTObject(controller, @"visualTabBar");
         if ([bar isKindOfClass:cls]) layoutGlass(bar);
     });
-    [NSNotificationCenter.defaultCenter addObserverForName:@"LarpTokGlassChanged" object:nil
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            for (UITabBar *bar in bars.allObjects) [bar setNeedsLayout];
-        }];
+    for (NSString *name in @[@"LarpTokGlassChanged", @"LTOptionChanged"]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                if ([name isEqual:@"LTOptionChanged"] && ![note.object hasPrefix:@"tabs."]) return;
+                for (UITabBar *bar in bars.allObjects) {
+                    LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+                    [state restore:bar];
+                    [bar setNeedsLayout];
+                }
+            }];
+    }
 }

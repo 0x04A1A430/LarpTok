@@ -1,0 +1,109 @@
+#import "../Runtime.h"
+
+static char flagKey, colorKey;
+
+static NSString *countryFlag(id author) {
+    static NSSet *codes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ codes = [NSSet setWithArray:NSLocale.ISOCountryCodes]; });
+    for (NSString *name in @[@"region", @"countryCode", @"accountRegion", @"country"]) {
+        NSString *region = LTObject(author, name);
+        if (![region isKindOfClass:NSString.class] || region.length != 2) continue;
+        NSString *code = region.uppercaseString;
+        if (![codes containsObject:code]) continue;
+        uint32_t letters[] = {0x1f1e6 + [code characterAtIndex:0] - 'A',
+                              0x1f1e6 + [code characterAtIndex:1] - 'A'};
+        return [[NSString alloc] initWithBytes:letters length:sizeof(letters)
+                                      encoding:NSUTF32LittleEndianStringEncoding];
+    }
+    return nil;
+}
+
+static void flagForCell(id cell) {
+    UILabel *label = objc_getAssociatedObject(cell, &flagKey);
+    UIView *name = LTObject(cell, @"nameLabel");
+    NSString *flag = LTEnabled(@"comments.flags") ?
+        countryFlag(LTObject(LTObject(cell, @"commentModel"), @"author")) : nil;
+    if (!flag || ![name isKindOfClass:UIView.class] || !name.superview || name.hidden) {
+        label.hidden = YES;
+        return;
+    }
+    if (!label) {
+        label = [UILabel new];
+        label.font = [UIFont systemFontOfSize:13];
+        label.userInteractionEnabled = NO;
+        objc_setAssociatedObject(cell, &flagKey, label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        LTRecord(@"comments.flags", 1);
+    }
+    if (label.superview != name.superview) [name.superview addSubview:label];
+    label.text = flag;
+    CGFloat x = CGRectGetMaxX(name.frame) + 4;
+    label.frame = CGRectMake(x, CGRectGetMidY(name.frame) - 9, 20, 18);
+    label.hidden = x + 20 > CGRectGetWidth(name.superview.bounds);
+}
+
+static void background(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    UIColor *prior = objc_getAssociatedObject(view, &colorKey);
+    if (!LTEnabled(@"comments.transparent")) {
+        if (prior) {
+            view.backgroundColor = prior;
+            objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    if (!prior) {
+        prior = view.backgroundColor;
+        if (!prior || CGColorGetAlpha(prior.CGColor) < 0.6) return;
+        objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIColor *color = [prior colorWithAlphaComponent:0.62];
+    if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
+}
+
+void LTInstallComments(void) {
+    LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) { flagForCell(cell); });
+    LTAfter(@"AWECommentPanelBaseCell", @"prepareForReuse", ^(id cell) {
+        UILabel *label = objc_getAssociatedObject(cell, &flagKey);
+        label.hidden = YES;
+    });
+    LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
+        background(LTObject(controller, @"viewIfLoaded"));
+    });
+    LTAfter(@"TTKCommentAdaptiveContainerViewController", @"viewDidLayoutSubviews", ^(id controller) {
+        background(LTObject(controller, @"contentView"));
+    });
+    Class cls = NSClassFromString(@"AWECommentEmoticonsBarPresenter");
+    SEL sel = NSSelectorFromString(@"shouldShowMultiEmoji");
+    Method method = LTMethod(cls, sel, "B16@0:8");
+    LTRecord(@"comments.multi", method ? 0 : -1);
+    if (method) {
+        IMP prior = method_getImplementation(method);
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
+            if (LTEnabled(@"comments.multi") && !LTEnabled(@"comments.hideEmoji")) {
+                LTRecord(@"comments.multi", 1);
+                return YES;
+            }
+            return ((BOOL(*)(id,SEL))prior)(owner, sel);
+        }), method_getTypeEncoding(method));
+    }
+    cls = NSClassFromString(@"TTKCommentListRowActionCopyHandler");
+    SEL copy = NSSelectorFromString(@"handleAction");
+    method = LTMethod(cls, copy, "v16@0:8");
+    LTRecord(@"comments.copy", method ? 0 : -1);
+    if (!method) return;
+    IMP prior = method_getImplementation(method);
+    class_replaceMethod(cls, copy, imp_implementationWithBlock(^(id owner) {
+        if (LTEnabled(@"comments.copy")) {
+            id context = LTObject(owner, @"context");
+            id comment = LTObject(context, @"selectedComment") ?: LTObject(context, @"comment");
+            NSString *text = LTObject(comment, @"content");
+            if ([text isKindOfClass:NSString.class] && text.length) {
+                UIPasteboard.generalPasteboard.string = text;
+                LTRecord(@"comments.copy", 1);
+                return;
+            }
+        }
+        ((void(*)(id,SEL))prior)(owner, copy);
+    }), method_getTypeEncoding(method));
+}

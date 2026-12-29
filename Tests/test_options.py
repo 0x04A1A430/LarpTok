@@ -1,0 +1,29 @@
+import re
+import unittest
+from pathlib import Path
+
+from Tools.device_build import options
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class OptionsTests(unittest.TestCase):
+    def test_device_controls_cover_swift_options(self):
+        swift = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "Sources").glob("*/*.swift"))
+        ios = (ROOT / "Tools/DeviceMenu.m").read_text(encoding="utf-8")
+        generated = options(swift)
+        keys = re.findall(r'LTOption\("([\w.]+)"', swift)
+        self.assertEqual(len(keys), len(set(keys)))
+        for key in keys:
+            with self.subTest(key=key):
+                self.assertIn(f'@"{key}"', generated + ios)
+        for macro in re.findall(r"#define (\w+)", generated):
+            self.assertIn(macro, ios)
+
+    def test_each_control_has_a_native_consumer(self):
+        sources = ROOT / "Sources"
+        swift = "\n".join(p.read_text(encoding="utf-8") for p in sources.glob("*/*.swift"))
+        native = "\n".join(p.read_text(encoding="utf-8") for p in sources.glob("*/*.m"))
+        for key in re.findall(r'LTOption\("([\w.]+)"', swift):
+            with self.subTest(key=key):
+                self.assertTrue(f'@"{key}"' in native or f'@"larptok.{key}"' in native)

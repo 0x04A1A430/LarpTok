@@ -15,7 +15,7 @@ static void apply(UIView *view, NSString *key) {
 }
 
 static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key) {
-    observed[key] = [NSHashTable weakObjectsHashTable];
+    if (!observed[key]) observed[key] = [NSHashTable weakObjectsHashTable];
     BOOL found = LTMethod(NSClassFromString(cls), NSSelectorFromString(event), "v16@0:8") != NULL;
     LTRecord(key, found ? 0 : -1);
     if (!found) return;
@@ -51,6 +51,12 @@ void LTInstallElements(void) {
     bind(root, @"viewDidLayoutSubviews", @"tabControl", @"hide.tabs");
     bind(@"TTKFeedTakoEntranceButton", @"layoutSubviews", nil, @"hide.tako");
     bind(@"TTKPendantView", @"didMoveToSuperview", nil, @"hide.pendant");
+    for (NSString *key in @[@"voiceCallButton", @"videoCallButton"]) {
+        bind(@"AWEIMChatRoomSingleChatTitleComponent", @"chatRoomDidLayout", key, @"chat.calls");
+    }
+    bind(@"AWEIMChatRoomSingleChatTitleComponent", @"chatRoomDidLayout", @"starredButton", @"chat.star");
+    bind(@"AWEIMChatNoticeSuggestedStickersHandler", @"p_showChatNotice", @"view", @"chat.stickers");
+    bind(@"TTKCommentEmoticonsBar", @"layoutSubviews", nil, @"comments.hideEmoji");
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *key = note.object;

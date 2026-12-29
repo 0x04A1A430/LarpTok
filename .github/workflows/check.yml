@@ -17,7 +17,8 @@ jobs:
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          target=arm64-apple-ios14.5
+          target=arm64-apple-ios15.0
+          export SDKROOT="$sdk"
           mkdir -p build
           for file in Sources/Entry.m Sources/*/*.m Sources/*/*.c; do
             xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks \

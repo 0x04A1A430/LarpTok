@@ -60,6 +60,8 @@ static void install(NSString *name, NSString *action, NSString *key, NSString *r
 }
 
 void LTInstallConfirmations(void) {
+    install(@"TTKStoryLikeButton", @"buttonClicked:", @"story.confirm",
+            @"Поставить лайк истории?", @"Like this story?");
     install(@"TTKPlayInteractionLikeElement", @"triggerButtonClick", @"confirm.like",
             @"Поставить лайк?", @"Like this post?");
     install(@"TTKPlayInteractionFavoriteElement", @"triggerButtonClick", @"confirm.favorite",

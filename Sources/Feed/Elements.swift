@@ -3,6 +3,31 @@ import SwiftUI
 enum LTElements {
     static func section(_ t: LTLabels) -> LTSection {
         LTSection("elements", t("Действия", "Actions"), "hand.tap", rows: [
+            .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
+                LTOption("display.following", t("Открывать «Подписки» при запуске", "Start in Following")),
+                LTOption("display.likes", t("Лайки на миниатюрах", "Likes on thumbnails")),
+                LTOption("display.handle", t("Показывать @имя", "Show @username")),
+                LTOption("display.timestamp", t("Дата публикации", "Publication date")),
+                LTOption("display.duration", t("Длительность видео", "Video duration"))
+            ]),
+            .options("chat", t("Чаты", "Chats"), "message", [
+                LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
+                LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
+                LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions"))
+            ]),
+            .options("comments", t("Комментарии", "Comments"), "text.bubble", [
+                LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
+                LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
+                LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
+                LTOption("comments.flags", t("Флаги стран", "Country flags")),
+                LTOption("comments.copy", t("Копировать без имени", "Copy without username"))
+            ]),
+            .options("story", t("Истории", "Stories"), "circle.dashed", [
+                LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
+                LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),
+                LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
+                LTOption("story.loop", t("Повторять видео", "Loop videos"))
+            ]),
             .options("profile", t("Долгое нажатие в профиле", "Long press in profile"), "person.crop.circle", [
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar"))

@@ -16,7 +16,7 @@ private struct LTOptionSwitch: View {
 
     init(option: LTOption) {
         self.option = option
-        _active = AppStorage(wrappedValue: false, "larptok." + option.id)
+        _active = AppStorage(wrappedValue: option.id == "tabs.labels", "larptok." + option.id)
     }
 
     var body: some View {

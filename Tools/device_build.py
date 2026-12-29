@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def options(source):
     definitions = []
-    for group in ("hide", "confirm"):
-        pairs = re.findall(r'LTOption\("(' + group + r'\.\w+)", t\("([^"]+)"', source)
+    for group in ("hide", "confirm", "tabs", "chat", "comments", "story", "display"):
+        pairs = re.findall(r'LTOption\("(' + group + r'\.\w+)", (?:t|text)\("([^"]+)"', source)
         if not pairs:
             raise ValueError(f"No {group} options")
         items = ", ".join(f'@[@"{key}", @"{title}"]' for key, title in pairs)
@@ -31,10 +31,10 @@ def main():
     # Windows Git checkouts can represent SDK symlinks as plain text files.
     for stub in ("libobjc.A", "libSystem.B"):
         shutil.copyfile(lib / (stub + ".tbd"), out / (stub.split(".")[0] + ".tbd"))
-    source = (ROOT / "Sources/Feed/Elements.swift").read_text(encoding="utf-8")
+    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(ROOT.glob("Sources/*/*.swift")))
     config = out / "Options.h"
     config.write_text(options(source), encoding="utf-8")
-    cc = [args.zig, "cc", "-target", "aarch64-ios.14.5", "-isysroot", sdk,
+    cc = [args.zig, "cc", "-target", "aarch64-ios.15.0", "-isysroot", sdk,
           "-isystem", sdk / "usr/include", "-F", sdk / "System/Library/Frameworks"]
     files = [ROOT / "Tools/DeviceMenu.m", ROOT / "Sources/Entry.m",
              *sorted(ROOT.glob("Sources/*/*.m")), *sorted(ROOT.glob("Sources/*/*.c"))]
