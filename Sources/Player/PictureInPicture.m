@@ -19,7 +19,7 @@ static void prepareForExit(void) {
     UIViewController *feed = LTActiveFeed();
     id player = LTActivePlayer();
     BOOL pip = LTEnabled(@"player.autoPip");
-    BOOL audio = LTEnabled(@"player.background");
+    BOOL audio = LTEnabled(@"player.background") || LTEnabled(@"player.audioOnly");
     if ((!pip && !audio) || !feed.viewIfLoaded.window || feed.presentedViewController ||
         !LTFlag(feed, @"isCurrentFeedVCEqualsSelf") || !LTFlag(feed, @"isPlaying")) return;
     id post = LTObject(feed, @"currentAweme");
@@ -51,8 +51,20 @@ static void enterBackground(void) {
         LTRecord(@"player.pipRequested", 1);
         return;
     }
-    if (audio && LTActivePlayer() == audio && LTEnabled(@"player.background") && LTBackgroundPlay(audio, post))
-        LTRecord(@"player.backgroundRequested", 1);
+    if (!audio || LTActivePlayer() != audio) return;
+    if (LTEnabled(@"player.background")) {
+        if (LTBackgroundPlay(audio, post)) LTRecord(@"player.backgroundRequested", 1);
+        return;
+    }
+    if (!LTEnabled(@"player.audioOnly")) return;
+    // Let TikTok's own background observers update the lock state before checking it.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateBackground ||
+            LTEnabled(@"privacy.appLock") || !LTEnabled(@"player.audioOnly") ||
+            LTActiveFeed() != feed || feed.presentedViewController || LTActivePlayer() != audio ||
+            LTObject(feed, @"currentAweme") != post) return;
+        if (LTScreenOffAudio(cls, audio, post)) LTRecord(@"player.audioOnlyRequested", 1);
+    });
 }
 
 void LTInstallPictureInPicture(void) {

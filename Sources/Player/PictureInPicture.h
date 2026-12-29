@@ -41,3 +41,8 @@ static inline BOOL LTBackgroundPlay(id player, id post) {
     return post && LTObject(player, @"model") == post && LTFlag(player, @"isBackgroundPlayEnabled") &&
         LTPlayerAction(player, @"playInBackground");
 }
+
+static inline BOOL LTScreenOffAudio(id manager, id player, id post) {
+    return LTFlag(manager, @"isScreenLocked") && LTPlayerFlagOff(manager, @"isInPictureInPicture") &&
+        LTBackgroundPlay(player, post);
+}
