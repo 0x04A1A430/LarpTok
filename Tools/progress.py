@@ -9,8 +9,8 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 IMPLEMENTATIONS = {
     "API/Updates.m": "CHECK_FOR_UPDATES",
     "Chat/Streak.m": "STREAK_INFO",
-    "Post/Media.m": "SHOW_NATIVE_PLAYER SHOW_DL_VIDEO SHOW_DL_MUSIC SHOW_DL_PHOTOS SAVE_WITH_AUTHOR_NAME SHARE_SHEET",
-    "Glass/Layouts.m": "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH LIQUID_GLASS_TABBAR_SCROLL_SCALE IPHONE_DUO_ADAPTIVE_FOLD IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS",
+    "Post/Media.m": "SHOW_NATIVE_PLAYER SHOW_DL_VIDEO SHOW_DL_MUSIC SHOW_DL_PHOTOS",
+    "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS",
     "Glass/Glass.m": """HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP PROGRESS_BAR START_FYP_IN_FOLLOWING""",
@@ -34,6 +34,11 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "SHARE_SHEET": "Post/Export.m открывает системное меню всегда, переключателя нет",
+    "SAVE_WITH_AUTHOR_NAME": "Post/Media.m задаёт имя временного файла. Нет отдельного режима для Фото",
+    "IPHONE_DUO_ADAPTIVE_FOLD": "Glass/Layouts.m при выключении возвращает выбор TikTok вместо отключения раскладки",
+    "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
+    "LIQUID_GLASS_TABBAR_SCROLL_SCALE": "Glass/Layouts.m включает флаг TikTok. Масштабирование собственной панели не подтверждено",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
     "CUSTOM_FONT": "Импорт TTF, OTF и TTC для TUXLabel. Не охватывает все надписи",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
@@ -70,7 +75,7 @@ def main():
     counts = collections.Counter()
     groups = collections.defaultdict(list)
     for key, row in by_key.items():
-        status = "Есть код" if key in files else "Частично" if key in PARTIAL else "Нет"
+        status = "Указан файл" if key in files else "Частично" if key in PARTIAL else "Без привязки"
         counts[status] += 1
         detail = files.get(key, PARTIAL.get(key, ""))
         groups[row["group"]].append(
@@ -79,7 +84,8 @@ def main():
     summary = " · ".join(f"{key} — {value}" for key, value in counts.items())
     print(len(by_key), summary)
     report = ["# LarpTok · сверка функций", "", summary, "",
-              "Привязка к исходникам. Приёмка на iPhone не проводилась. "
+              "Ручная карта исходников. Скрипт проверяет идентификаторы и наличие файлов. "
+              "Поведение не проверяется. Приёмка на iPhone не проводилась. "
               "Номера строк относятся к исходным документам.", ""]
     for name, entries in groups.items():
         report.extend(["## " + name, "", "| Функция | Статус | Файл или ограничение | FEATURES.md | TESTS.md |",
