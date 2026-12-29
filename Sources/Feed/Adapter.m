@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <string.h>
+#include <stdatomic.h>
 #import "Rules.h"
 #import "Locations.h"
 #import "PostSignals.h"
@@ -163,6 +164,21 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
 typedef void (*LTListSetter)(id, SEL, NSArray *);
 static LTListSetter original;
 static char cacheKey;
+static atomic_ulong rulesRevision;
+
+static void observeRuleChanges(void) {
+    // Text, thresholds and dates do not fit in the boolean rule mask.
+    // Ignore unrelated preferences, especially our own statistics writes.
+    for (NSString *name in @[@"LTFeedRulesChanged", @"LTOptionChanged"]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+            usingBlock:^(NSNotification *note) {
+                if ([name isEqual:@"LTOptionChanged"] &&
+                    ![note.object isEqual:@"display.keepFriends"] &&
+                    !([note.object isKindOfClass:NSString.class] && [note.object hasPrefix:@"feed."])) return;
+                atomic_fetch_add(&rulesRevision, 1);
+            }];
+    }
+}
 
 static BOOL socialList(id object) {
     id response = LTObject(object, @"response");
@@ -173,13 +189,14 @@ static BOOL socialList(id object) {
 }
 
 static void setList(id object, SEL selector, NSArray *items) {
+    unsigned long revision = atomic_load(&rulesRevision);
     NSUInteger mask = socialList(object) ? 0 : LTFilterLocation(NSUserDefaults.standardUserDefaults, @"feed.forYou");
     NSArray *visible = filtered(items, @"feed.forYou", NULL, mask, YES);
     // Seed the getter cache so reading a freshly assigned page does not
     // count its surviving posts twice. Mutable lists may grow after assignment.
     if (mask && [visible isKindOfClass:NSArray.class]) {
         NSArray *snapshot = [visible copy];
-        objc_setAssociatedObject(object, &cacheKey, @[snapshot, @(mask), snapshot], OBJC_ASSOCIATION_RETAIN);
+        objc_setAssociatedObject(object, &cacheKey, @[snapshot, @(mask), @(revision), snapshot], OBJC_ASSOCIATION_RETAIN);
     } else {
         objc_setAssociatedObject(object, &cacheKey, nil, OBJC_ASSOCIATION_RETAIN);
     }
@@ -211,7 +228,8 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
                     if (snapshot[i] != [items objectAtIndex:i]) { same = NO; break; }
                 }
             }
-            if (!same || [cache[1] unsignedIntegerValue] != mask) {
+            unsigned long revision = atomic_load(&rulesRevision);
+            if (!same || [cache[1] unsignedIntegerValue] != mask || [cache[2] unsignedLongValue] != revision) {
                 snapshot = [items copy];
                 NSArray *visible = [filtered(snapshot, location, NULL, mask, !same) copy];
                 // The For You list also receives late appends through its getter.
@@ -220,7 +238,7 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
                     [items setArray:visible];
                     snapshot = visible;
                 }
-                cache = @[snapshot, @(mask), visible];
+                cache = @[snapshot, @(mask), @(revision), visible];
                 objc_setAssociatedObject(response, &cacheKey, cache, OBJC_ASSOCIATION_RETAIN);
             }
             if (snapshot == cache.lastObject) return items;
@@ -261,6 +279,7 @@ void LTInstallFeed(void) {
     if (![version isEqualToString:@"48.3.0"] || installed || !NSClassFromString(@"AWEAwemeModel")) return;
     installed = YES;
     LTRegisterFeedLocations(NSUserDefaults.standardUserDefaults);
+    observeRuleChanges();
     Class cls = NSClassFromString(@"TTKFeedDataResponseResult");
     SEL setter = NSSelectorFromString(@"setAwemeList:");
     Method method = class_getInstanceMethod(cls, setter);

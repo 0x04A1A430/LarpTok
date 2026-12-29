@@ -7,21 +7,31 @@ struct LTCountries: View {
     @State private var query = ""
 
     private var selected: Set<String> { Set(raw.split(separator: "\n").map(String.init)) }
-    private var names: [String: String] {
-        let locale = Locale(identifier: text.russian ? "ru" : "en")
-        return Dictionary(uniqueKeysWithValues: Locale.isoRegionCodes.map {
-            ($0, locale.localizedString(forRegionCode: $0) ?? $0)
-        })
+    @State private var selectedOnly = false
+    private struct Country: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    private static let russian = localized("ru")
+    private static let english = localized("en")
+
+    private static func localized(_ language: String) -> [Country] {
+        let locale = Locale(identifier: language)
+        return Locale.isoRegionCodes.map {
+            Country(id: $0, name: locale.localizedString(forRegionCode: $0) ?? $0)
+        }.sorted { $0.name.compare($1.name, options: .caseInsensitive, locale: locale) == .orderedAscending }
     }
 
     var body: some View {
-        let titles = names
+        let titles = text.russian ? Self.russian : Self.english
         let codes = selected
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = titles.keys.filter { code in
-            term.isEmpty || code.localizedCaseInsensitiveContains(term) ||
-                titles[code]?.localizedCaseInsensitiveContains(term) == true
-        }.sorted { (titles[$0] ?? $0) < (titles[$1] ?? $1) }
+        let visible = titles.filter { country in
+            (!selectedOnly || codes.contains(country.id)) &&
+            (term.isEmpty || country.id.localizedCaseInsensitiveContains(term) ||
+             country.name.localizedCaseInsensitiveContains(term))
+        }
 
         return Form {
             Section(footer: Text(text("Пустой список отключает фильтр. Посты без кода страны остаются.",
@@ -33,23 +43,33 @@ struct LTCountries: View {
                 TextField(text("Страна или код", "Country or code"), text: $query)
                     .disableAutocorrection(true)
             }
-            Section(header: Text(text("Выбрано", "Selected") + " · " + String(codes.count))) {
-                ForEach(visible, id: \.self) { code in
+            Section(header: LTSectionHeading(title: text("Выбрано", "Selected") + " · " + String(codes.count))) {
+                Toggle(text("Показать выбранные", "Show selected only"), isOn: $selectedOnly)
+                if visible.isEmpty {
+                    Text(text("Ничего не найдено", "No matches")).foregroundColor(.secondary)
+                    Button(text("Показать все страны", "Show all countries")) {
+                        query = ""
+                        selectedOnly = false
+                    }
+                }
+                ForEach(visible) { country in
+                    let code = country.id
                     Button {
                         var updated = codes
                         if !updated.insert(code).inserted { updated.remove(code) }
                         raw = updated.sorted().joined(separator: "\n")
                     } label: {
                         HStack {
-                            Text(titles[code] ?? code).foregroundColor(.primary)
+                            Text(ltLabel: country.name, match: term).foregroundColor(.primary)
                             Spacer()
-                            Text(code).foregroundColor(.secondary)
+                            Text(ltLabel: code, match: term).font(.footnote.monospaced()).foregroundColor(.secondary)
                             if codes.contains(code) { Text(text("Выбрано", "Selected")).font(.caption.bold()) }
                         }
                     }
                 }
             }
         }
+        .onDisappear(perform: ltFeedRulesChanged)
         .navigationTitle(text("Страны", "Countries"))
         .navigationBarTitleDisplayMode(.inline)
     }

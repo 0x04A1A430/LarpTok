@@ -41,7 +41,10 @@ static inline void LTSetSoundBlocked(NSString *track, BOOL blocked) {
     NSString *key = @"larptok.feed.sounds";
     NSString *raw = [prefs stringForKey:key];
     NSString *next = LTUpdateSounds(raw, track, blocked);
-    if (next && ![next isEqual:raw]) [prefs setObject:next forKey:key];
+    if (next && ![next isEqual:raw]) {
+        [prefs setObject:next forKey:key];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTFeedRulesChanged" object:nil];
+    }
 }
 
 void LTInstallSoundBlock(void);

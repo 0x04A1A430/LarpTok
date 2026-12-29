@@ -42,9 +42,20 @@ struct LTMenuLabel: View {
     @AppStorage("larptok.player.rate") private var rate = 1.0
     @Environment(\.dynamicTypeSize) private var size
 
+    private var highlighted: Bool {
+        switch route.id {
+        case "feed.filters": return filtering
+        case "feed.ads": return blockAds
+        case "player.speed": return customRate
+        case "glass.tabbar": return glass
+        case "preferences.appLock": return locked
+        default: return false
+        }
+    }
+
     private var detail: String? {
         switch route.id {
-        case "feed.ads": return blockAds ? text("Фильтр вкл.", "Filter on") : nil
+        case "feed.ads": return blockAds ? text("Фильтр вкл.", "Filter on") : (shortcut ? text("Выкл.", "Off") : nil)
         case "feed.filters": return filtering ? text("Вкл.", "On") : text("Выкл.", "Off")
         case "player.speed": return customRate ? String(format: "%g×", rate) : text("Авто", "Auto")
         case "preferences.selected_language": return text("Русский", "English")
@@ -65,11 +76,9 @@ struct LTMenuLabel: View {
             if shortcut {
                 VStack(alignment: .leading, spacing: 8) {
                     title
-                    if let detail = detail {
-                        let active = route.id == "feed.filters" ? filtering : customRate
-                        Text(detail).font(.subheadline.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    }
+                    Text(detail ?? text("Открыть", "Open"))
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(highlighted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
             } else if size >= .xxLarge {
                 VStack(alignment: .leading, spacing: 4) {

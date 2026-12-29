@@ -26,13 +26,38 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) { (void)examined; hidden
 @end
 @implementation LTFeedFixture @end
 
-@interface AWEAwemeModel : LTFeedFixture @end
+@interface AWEAwemeModel : LTFeedFixture
+@property(nonatomic, copy) NSString *descriptionString;
+@end
 @implementation AWEAwemeModel @end
 
 @interface LTPageFixture : NSObject
 @property(nonatomic, strong) NSMutableArray *awemeList;
 @end
 @implementation LTPageFixture @end
+
+@interface LTFollowingFixture : NSObject
+@property(nonatomic, copy) NSArray *mappedAwemeList;
+@end
+@implementation LTFollowingFixture @end
+
+static void checkRuleChanges(void) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    [prefs registerDefaults:@{@"larptok.feed.enabled":@YES, @"larptok.feed.words":@"first"}];
+    observeRuleChanges();
+    assert(installResponse(@"LTFollowingFixture", @"mappedAwemeList", @"feed.following"));
+    LTFollowingFixture *page = [LTFollowingFixture new];
+    AWEAwemeModel *a = [AWEAwemeModel new], *b = [AWEAwemeModel new];
+    a.descriptionString = @"first";
+    b.descriptionString = @"second";
+    page.mappedAwemeList = @[a, b];
+    assert([page.mappedAwemeList isEqual:@[b]]);
+    NSInteger previous = hiddenCount;
+    [prefs registerDefaults:@{@"larptok.feed.words":@"second"}];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LTFeedRulesChanged" object:nil];
+    assert([page.mappedAwemeList isEqual:@[a]]);
+    assert(hiddenCount == previous);
+}
 
 static void checkAdPage(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -159,6 +184,7 @@ int main(void) {
     @autoreleasepool {
         checkFeedSignals();
         checkAdPage();
+        checkRuleChanges();
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         NSMutableDictionary *counts = [NSMutableDictionary dictionary];
         LTFeedRules rules = {.keywords = "match", .authors = "creator", .hidePhotos = true, .keepChatPosts = true};

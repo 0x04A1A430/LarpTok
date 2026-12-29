@@ -435,6 +435,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
                     return;
                 }
                 [prefs setObject:value forKey:key];
+                if ([key hasPrefix:@"larptok.feed."])
+                    [NSNotificationCenter.defaultCenter postNotificationName:@"LTFeedRulesChanged" object:nil];
                 if ([kind isEqual:@"rate"]) [NSNotificationCenter.defaultCenter postNotificationName:@"LTPlayerChanged" object:nil];
                 [tableView reloadData];
             }]];

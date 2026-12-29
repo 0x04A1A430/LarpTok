@@ -30,29 +30,61 @@ struct LTRemovedPosts: View {
         ]
     }
 
+    @State private var showAll = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         let counts = UserDefaults.standard.dictionary(forKey: "larptok.feed.removed") as? [String: Int] ?? [:]
-        List {
-            Section(footer: Text(text("Счётчики хранятся на устройстве. Один пост может попасть в несколько категорий и учитывается в итоге один раз за скрытие.",
-                                      "Counts stay on this device. A post may match multiple reasons but counts once per removal."))) {
-                row(text("Всего скрыто", "Total hidden"), counts["total", default: 0])
-                row(text("За сеанс", "This session"), stats.hidden)
+        let total = counts["total", default: 0]
+        let ranked = reasons.sorted { counts[$0.key, default: 0] > counts[$1.key, default: 0] }
+        let visible = ranked.filter { showAll || counts[$0.key, default: 0] > 0 }
+        return List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(text("Скрыто за всё время", "Hidden all time")).foregroundColor(.secondary)
+                    Text(total.formatted()).font(.largeTitle.bold()).monospacedDigit()
+                        .foregroundStyle(.tint)
+                    Divider().padding(.vertical, 4)
+                    row(text("Проверено за сеанс", "Checked this session"), stats.checked)
+                    row(text("Скрыто за сеанс", "Hidden this session"), stats.hidden)
+                }.padding(.vertical, 8)
             }
-            Section(header: Text(text("По причинам", "By reason"))) {
-                ForEach(reasons, id: \.key) { reason in
-                    row(reason.title, counts[reason.key, default: 0])
+            Section(header: LTSectionHeading(title: text("Причины скрытия", "Reasons")),
+                    footer: Text(text("Один пост может совпасть с несколькими правилами. В итог он попадает один раз.",
+                                      "A post may match several rules but counts once toward the total."))) {
+                if visible.isEmpty {
+                    Text(text("Здесь появятся причины, когда фильтры скроют первые посты.",
+                              "Reasons appear once the filters hide a post."))
+                        .foregroundColor(.secondary).padding(.vertical, 6)
+                }
+                ForEach(visible, id: \.key) { reason in
+                    let count = counts[reason.key, default: 0]
+                    VStack(alignment: .leading, spacing: 8) {
+                        row(reason.title, count)
+                        if count > 0 && total > 0 {
+                            ProgressView(value: min(1, Double(count) / Double(total)))
+                                .progressViewStyle(.linear).accessibilityHidden(true)
+                        }
+                    }.padding(.vertical, 6)
+                }
+                if ranked.contains(where: { counts[$0.key, default: 0] == 0 }) {
+                    Button(showAll ? text("Только срабатывания", "Only matched rules")
+                                   : text("Все правила", "Show all rules")) { showAll.toggle() }
                 }
             }
         }
-        .navigationTitle(text("Удалённые посты", "Removed posts"))
+        .navigationTitle(text("Скрытые посты", "Hidden posts"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private func row(_ title: String, _ count: Int) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(count.formatted()).monospacedDigit().foregroundColor(.secondary)
-        }
+        let value = Text(count.formatted()).monospacedDigit().font(.body.weight(.medium))
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading) { Text(title); value }
+            } else {
+                HStack { Text(title); Spacer(); value.fixedSize() }
+            }
+        }.accessibilityElement(children: .combine)
     }
 }

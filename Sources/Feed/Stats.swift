@@ -11,8 +11,8 @@ final class LTFeedStats: ObservableObject {
 public func reportFeed(_ checked: Int, _ hidden: Int) {
     DispatchQueue.main.async {
         let stats = LTFeedStats.shared
-        stats.connected = true
-        stats.checked += checked
-        stats.hidden += hidden
+        if !stats.connected { stats.connected = true }
+        if checked > 0 { stats.checked += checked }
+        if hidden > 0 { stats.hidden += hidden }
     }
 }

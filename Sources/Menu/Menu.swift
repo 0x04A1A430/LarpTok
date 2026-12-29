@@ -27,6 +27,7 @@ private final class LarpTokMenuHost: UIHostingController<LarpTokMenu> {}
 private struct LarpTokMenu: View {
     @Environment(\.presentationMode) private var presentation
     @State private var query = ""
+    @AppStorage("larptok.menu.shortcuts") private var shortcuts = "feed.filters,player.speed"
     @AppStorage("larptok.selected_language") private var language = "ru"
     @AppStorage("larptok.show_all_settings") private var showAll = false
     @AppStorage("larptok.accent") private var accent = "default"
@@ -119,22 +120,89 @@ private struct LarpTokMenu: View {
         }
     }
 
+    private func selectedRoutes(_ groups: [LTMenuGroup]) -> [LTMenuRoute] {
+        let routes = groups.flatMap(\.routes)
+        let selected = shortcuts.split(separator: ",").compactMap { key in
+            routes.first { $0.id == String(key) }
+        }
+        guard selected.count == 2, selected[0].id != selected[1].id else {
+            return groups.first?.routes ?? []
+        }
+        return selected
+    }
+
+    private func choose(_ route: LTMenuRoute, slot: Int, in selected: [LTMenuRoute]) {
+        var ids = selected.map(\.id)
+        if let old = ids.firstIndex(of: route.id) {
+            ids.swapAt(old, slot)
+        } else {
+            ids[slot] = route.id
+        }
+        shortcuts = ids.joined(separator: ",")
+    }
+
+    private func quickAccess(_ groups: [LTMenuGroup], selected: [LTMenuRoute],
+                             lookup: [String: LTRow], width: CGFloat) -> some View {
+        let wide = width - 32 >= shortcutWidth * 2 + 10
+        return VStack(spacing: 4) {
+            HStack {
+                LTSectionHeading(title: text("Быстрый доступ", "Quick access"))
+                Spacer()
+                Menu {
+                    ForEach(selected.indices, id: \.self) { slot in
+                        Menu(String(slot + 1) + " · " + selected[slot].title) {
+                            ForEach(groups) { group in
+                                Section(header: Text(group.title)) {
+                                    ForEach(group.routes) { route in
+                                        Button(route.title) { choose(route, slot: slot, in: selected) }
+                                            .disabled(route.id == selected[slot].id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Button(text("Поменять местами", "Swap shortcuts")) {
+                        shortcuts = selected.reversed().map(\.id).joined(separator: ",")
+                    }
+                    Button(text("Вернуть стандартные", "Restore defaults")) {
+                        shortcuts = "feed.filters,player.speed"
+                    }
+                } label: {
+                    Text(text("Изменить", "Edit")).font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+            }.padding(.horizontal, 4)
+            if wide {
+                HStack(spacing: 10) {
+                    ForEach(selected) { route in
+                        link(route, lookup: lookup, shortcut: true).ltSurface()
+                    }
+                }
+            } else {
+                ForEach(selected) { route in
+                    link(route, lookup: lookup).ltSurface()
+                }
+            }
+        }
+    }
+
     private func directory(width: CGFloat) -> some View {
         let lookup = rows
         let groups = LTMenuGroup.sections(text)
+        let selected = selectedRoutes(groups)
+        let pinned = Set(selected.map(\.id))
+        let sections = groups.dropFirst().compactMap { group -> LTMenuGroup? in
+            // The original shortcuts have no second entry in the route table.
+            let extras = group.id == "elements.media" ? groups.first?.routes ?? [] : []
+            let routes = (extras + group.routes).filter { !pinned.contains($0.id) }
+            return routes.isEmpty ? nil : LTMenuGroup(title: group.title, routes: routes)
+        }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: compact ? 12 : 20) {
                 if term.isEmpty {
-                    ForEach(groups) { group in
-                        if group.id == "feed.filters" && width - 32 >= shortcutWidth * 2 + 10 {
-                            HStack(spacing: 10) {
-                                ForEach(group.routes) { route in
-                                    link(route, lookup: lookup, shortcut: true).ltSurface()
-                                }
-                            }.accessibilityElement(children: .contain).accessibilityLabel(group.title)
-                        } else {
-                            section(group, lookup: lookup)
-                        }
+                    quickAccess(groups, selected: selected, lookup: lookup, width: width)
+                    ForEach(sections) { group in
+                        section(group, lookup: lookup)
                     }
                     Text(footer).font(.footnote).foregroundColor(.secondary)
                         .frame(maxWidth: .infinity)

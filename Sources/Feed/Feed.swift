@@ -1,5 +1,9 @@
 import SwiftUI
 
+func ltFeedRulesChanged() {
+    NotificationCenter.default.post(name: Notification.Name("LTFeedRulesChanged"), object: nil)
+}
+
 enum LTFeed {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Фильтры ленты", "Feed filters")
@@ -66,7 +70,7 @@ private struct LTFilterScope: View {
     @AppStorage("larptok.display.keepFriends") private var keepFriends = false
 
     var body: some View {
-        Section(header: Text(text("Где скрывать рекламу и контент", "Apply ads and content rules to")),
+        Section(header: LTSectionHeading(title: text("Где скрывать рекламу и контент", "Apply ads and content rules to")),
                 footer: Text(text("В чатах открытый вручную ролик остаётся. Исключение для личных сообщений важнее фильтра.",
                                   "The video you open in a chat stays visible. The shared post exception takes priority."))) {
             Toggle(text("Рекомендации", "For You"), isOn: $forYou)
@@ -75,6 +79,7 @@ private struct LTFilterScope: View {
             Toggle(text("Публикации в профилях", "Profile posts"), isOn: $profiles)
             Toggle(text("Лента видео в чатах", "Videos in chats"), isOn: $chat).disabled(keepFriends)
         }
+        .onDisappear(perform: ltFeedRulesChanged)
     }
 }
 
@@ -97,7 +102,63 @@ private struct LTFeedSettings: View {
     @AppStorage("larptok.feed.likes") private var likes = 0
     @AppStorage("larptok.feed.views") private var views = 0
     @AppStorage("larptok.feed.countries") private var countries = ""
+    @AppStorage("larptok.feed.onlySelected") private var onlySelected = false
+    @State private var showReset = false
     @ObservedObject private var stats = LTFeedStats.shared
+
+    private func resetContent() {
+        enabled = false
+        photos = false
+        live = false
+        ai = false
+        reposts = false
+        words = ""
+        authors = ""
+        countries = ""
+        onlySelected = false
+        sounds = ""
+        likes = 0
+        views = 0
+        minSeconds = 0
+        maxSeconds = 0
+        from = 0
+        until = 0
+        ltFeedRulesChanged()
+    }
+
+    private func metric(_ label: String, _ count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline).foregroundColor(.secondary)
+            Text(count.formatted()).font(.title2.weight(.semibold)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var summary: some View {
+        Section(footer: Text(text("Правила применяются к новым загрузкам ленты.",
+                                  "Rules apply to newly loaded posts."))) {
+            Toggle(text("Фильтровать контент", "Filter content"), isOn: $enabled)
+            NavigationLink(destination: LTRemovedPosts(text: text)) {
+                if stats.connected {
+                    HStack(spacing: 16) {
+                        metric(text("Проверено", "Checked"), stats.checked)
+                        Divider()
+                        metric(text("Скрыто", "Hidden"), stats.hidden)
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityHint(text("Статистика за сеанс", "Session statistics"))
+                } else {
+                    Text(text("Статистика скрытых постов", "Hidden post statistics"))
+                }
+            }
+            if !stats.connected {
+                Text(text("Лента не подключена. Целевая версия 48.3.0.",
+                          "Feed unavailable. Target version 48.3.0."))
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+        }
+    }
 
     private var additionalFilters: [LTOption] {
         [
@@ -108,23 +169,19 @@ private struct LTFeedSettings: View {
 
     var body: some View {
         Form {
-            Section(footer: Text(text("Правила применяются к новым загрузкам ленты.",
-                                      "Rules apply to newly loaded posts."))) {
-                Toggle(text("Фильтровать контент", "Filter content"), isOn: $enabled)
-                NavigationLink(destination: LTRemovedPosts(text: text)) {
-                    Text(text("Удалённые посты", "Removed posts"))
-                }
-            }
+            summary
             LTFilterScope(text: text)
-            Section(header: Text(text("Исключения и звук", "Exceptions and sound"))) {
+            Section(header: LTSectionHeading(title: text("Исключения и звук", "Exceptions and sound"))) {
                 ForEach(additionalFilters) { option in LTOptionSwitch(option: option) }
             }
-            Section(header: Text(text("Скрывать", "Hide"))) {
+            Section(header: LTSectionHeading(title: text("Скрывать", "Hide"))) {
                 Toggle(text("Фотопосты", "Photo posts"), isOn: $photos)
                 Toggle(text("Прямые эфиры", "Live streams"), isOn: $live)
                 Toggle(text("Видео с пометкой ИИ", "AI-generated videos"), isOn: $ai)
                 Toggle(text("Чужие репосты в подписках и у друзей", "Others’ reposts in Following and Friends"), isOn: $reposts)
                     .disabled(!following && !friends)
+            }.disabled(!enabled)
+            Section(header: LTSectionHeading(title: text("Списки", "Lists"))) {
                 terms(text("ID звуков", "Sound IDs"), $sounds, soundIDs: true)
                 terms(text("Слова в подписи", "Caption keywords"), $words)
                 terms(text("Авторы", "Authors"), $authors, authorsOnly: true)
@@ -134,13 +191,13 @@ private struct LTFeedSettings: View {
                     Text(String(countries.split(separator: "\n").count)).foregroundColor(.secondary)
                 }
             }.disabled(!enabled)
-            Section(header: Text(text("Минимум", "Minimum")),
+            Section(header: LTSectionHeading(title: text("Минимум", "Minimum")),
                     footer: Text(text("0 отключает порог. Посты без статистики остаются.",
                                       "Zero disables a threshold. Missing counts are ignored."))) {
                 threshold(text("Лайки", "Likes"), $likes)
                 threshold(text("Просмотры", "Views"), $views)
             }.disabled(!enabled)
-            Section(header: Text(text("Длительность в секундах", "Duration in seconds"))) {
+            Section(header: LTSectionHeading(title: text("Длительность в секундах", "Duration in seconds"))) {
                 threshold(text("От", "Minimum"), $minSeconds)
                 threshold(text("До", "Maximum"), $maxSeconds)
                 if maxSeconds > 0 && maxSeconds < minSeconds {
@@ -148,7 +205,7 @@ private struct LTFeedSettings: View {
                         .foregroundColor(.red)
                 }
             }.disabled(!enabled)
-            Section(header: Text(text("Дата публикации", "Publication date"))) {
+            Section(header: LTSectionHeading(title: text("Дата публикации", "Publication date"))) {
                 dateRow(text("С", "From"), $from)
                 dateRow(text("По", "Through"), $until)
                 if until > 0 && from > until && !Calendar.current.isDate(
@@ -157,17 +214,21 @@ private struct LTFeedSettings: View {
                         .foregroundColor(.red)
                 }
             }.disabled(!enabled)
-            Section(header: Text(text("За сеанс", "This session"))) {
-                if stats.connected {
-                    Text(text("Проверено", "Checked") + " · " + String(stats.checked))
-                    Text(text("Скрыто", "Hidden") + " · " + String(stats.hidden))
-                } else {
-                    Text(text("Лента не подключена. Целевая версия 48.3.0.",
-                              "Feed unavailable. Target version 48.3.0."))
-                        .foregroundColor(.secondary)
+            Section {
+                Button(text("Сбросить фильтры контента", "Reset content filters"), role: .destructive) {
+                    showReset = true
                 }
             }
         }
+        .confirmationDialog(text("Сбросить фильтры контента?", "Reset content filters?"),
+                            isPresented: $showReset, titleVisibility: .visible) {
+            Button(text("Сбросить", "Reset"), role: .destructive, action: resetContent)
+            Button(text("Отмена", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(text("Списки, пороги и даты будут очищены. Реклама, выбранные ленты и статистика останутся без изменений.",
+                      "Clears lists, thresholds and dates. Ad settings, selected feeds and statistics stay unchanged."))
+        }
+        .onDisappear(perform: ltFeedRulesChanged)
         .navigationTitle(text("Фильтры ленты", "Feed filters"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -221,6 +282,9 @@ private struct LTTerms: View {
     let soundIDs: Bool
     @Binding var raw: String
     @State private var draft = ""
+    @State private var query = ""
+    @State private var editing: String?
+    @FocusState private var inputFocused: Bool
 
     private var entries: [String] { raw.split(separator: "\n").map(String.init) }
     private var candidate: String {
@@ -228,16 +292,40 @@ private struct LTTerms: View {
         if authors && term.hasPrefix("@") { term.removeFirst() }
         return term.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    private var valid: Bool {
-        !candidate.isEmpty && (!soundIDs || UInt64(candidate) != nil) &&
-        !candidate.contains(where: { $0.isNewline }) &&
-        !entries.contains { $0.lowercased() == candidate.lowercased() }
+    private var error: String? {
+        guard !draft.isEmpty else { return nil }
+        if candidate.isEmpty || candidate.contains(where: { $0.isNewline }) {
+            return text("Введите одно значение.", "Enter one value.")
+        }
+        if soundIDs && (candidate.utf8.count > 20 || (UInt64(candidate) ?? 0) == 0 ||
+                        !candidate.utf8.allSatisfy({ (48...57).contains($0) })) {
+            return text("Нужен положительный числовой ID.", "Enter a positive numeric ID.")
+        }
+        if entries.contains(where: { $0 != editing && $0.lowercased() == candidate.lowercased() }) {
+            return text("Уже есть в списке.", "Already in this list.")
+        }
+        return nil
+    }
+
+    private func cancelEditing() {
+        draft = ""
+        editing = nil
+        inputFocused = false
     }
 
     private func add() {
-        guard valid else { return }
-        raw = (entries + [candidate]).joined(separator: "\n")
-        draft = ""
+        guard !candidate.isEmpty, error == nil else { return }
+        var values = entries
+        if let original = editing {
+            guard let index = values.firstIndex(of: original) else { cancelEditing(); return }
+            values[index] = candidate
+        } else {
+            values.append(candidate)
+        }
+        raw = values.joined(separator: "\n")
+        ltFeedRulesChanged()
+        cancelEditing()
+        query = ""
     }
 
     var body: some View {
@@ -250,19 +338,53 @@ private struct LTTerms: View {
                     TextField(soundIDs ? "ID" : authors ? "@username" : text("Слово или фраза", "Word or phrase"),
                               text: $draft, onCommit: add)
                         .autocapitalization(.none).disableAutocorrection(true)
-                    Button(text("Добавить", "Add"), action: add)
-                        .buttonStyle(BorderlessButtonStyle()).disabled(!valid)
-                        .accessibilityLabel(Text(text("Добавить", "Add")))
+                        .focused($inputFocused)
+                    Button(editing == nil ? text("Добавить", "Add") : text("Сохранить", "Save"), action: add)
+                        .buttonStyle(.borderless).disabled(candidate.isEmpty || error != nil)
+                }
+                if let error = error { Text(error).font(.footnote).foregroundColor(.red) }
+                if editing != nil {
+                    Button(text("Отмена", "Cancel"), action: cancelEditing)
                 }
             }
-            ForEach(entries, id: \.self) { entry in Text(entry) }
-                .onDelete { offsets in
-                    var updated = entries
-                    updated.remove(atOffsets: offsets)
-                    raw = updated.joined(separator: "\n")
+            Section(header: LTSectionHeading(title: text("В списке", "Saved") + " · " + String(entries.count))) {
+                if entries.isEmpty {
+                    Text(text("Список пуст", "No entries")).foregroundColor(.secondary)
+                } else {
+                    TextField(text("Найти в списке", "Search this list"), text: $query)
+                        .disableAutocorrection(true).textInputAutocapitalization(.never)
+                    results
                 }
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var results: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = entries.filter { term.isEmpty || $0.localizedCaseInsensitiveContains(term) }
+        if visible.isEmpty {
+            Text(text("Ничего не найдено", "No matches")).foregroundColor(.secondary)
+        }
+        ForEach(visible, id: \.self) { entry in
+            Button {
+                editing = entry
+                draft = entry
+                inputFocused = true
+            } label: {
+                HStack {
+                    Text(ltLabel: entry, match: term).foregroundColor(.primary)
+                    Spacer()
+                    Text(text("Изменить", "Edit")).font(.footnote)
+                }
+            }
+        }
+        .onDelete { offsets in
+            let deleted = Set(offsets.map { visible[$0] })
+            if let original = editing, deleted.contains(original) { cancelEditing() }
+            raw = entries.filter { !deleted.contains($0) }.joined(separator: "\n")
+            ltFeedRulesChanged()
+        }
     }
 }

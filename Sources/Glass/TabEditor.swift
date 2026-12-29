@@ -16,21 +16,23 @@ struct LTTabItems: View {
     let text: LTLabels
     @AppStorage("larptok.glass.order") private var order = LTTabOrder.initial
 
-    private func move(_ indices: [Int], from position: Int, by offset: Int) {
-        let target = position + offset
-        guard indices.indices.contains(target) else { return }
+    private func move(_ indices: [Int], from position: Int, to target: Int) {
+        guard indices.indices.contains(target), position != target else { return }
         var reordered = indices
-        reordered.swapAt(position, target)
+        let item = reordered.remove(at: position)
+        reordered.insert(item, at: target)
         order = reordered.map { LTTabOrder.types[$0] }.joined(separator: ",")
     }
 
     private func row(_ option: LTOption, position: Int, indices: [Int]) -> some View {
         HStack(spacing: 10) {
             Menu {
-                Button(text("Выше", "Move up")) { move(indices, from: position, by: -1) }
-                    .disabled(position == 0)
-                Button(text("Ниже", "Move down")) { move(indices, from: position, by: 1) }
-                    .disabled(position == indices.count - 1)
+                ForEach(indices.indices, id: \.self) { target in
+                    Button(text("Позиция ", "Position ") + String(target + 1)) {
+                        move(indices, from: position, to: target)
+                    }
+                    .disabled(target == position)
+                }
             } label: {
                 Text(String(position + 1)).font(.body.weight(.semibold)).monospacedDigit()
                     .frame(width: 44, height: 44)
@@ -46,8 +48,8 @@ struct LTTabItems: View {
     var body: some View {
         let indices = LTTabOrder.indices(order)
         return Section(header: LTSectionHeading(title: text("Порядок вкладок", "Tab order")),
-                       footer: Text(text("Нажмите номер, чтобы сдвинуть вкладку. Переключатель скрывает её с панели.",
-                                         "Tap a number to move a tab. Turn on its switch to hide it."))) {
+                       footer: Text(text("Нажмите номер и выберите новое место. Скрытые вкладки сохраняют свою позицию.",
+                                         "Tap a number to choose a new position. Hidden tabs keep their place."))) {
             ForEach(indices, id: \.self) { index in
                 if options.indices.contains(index), let position = indices.firstIndex(of: index) {
                     row(options[index], position: position, indices: indices)
@@ -91,6 +93,7 @@ struct LTTabEditor: View {
     @AppStorage("larptok.glass.border") private var border = true
     @AppStorage("larptok.glass.compact") private var compact = true
     @AppStorage("larptok.glass.enabled") private var enabled = true
+    @AppStorage("larptok.glass.color") private var color = 0xffffff
     @Environment(\.verticalSizeClass) private var verticalSize
 
     private var style: LTBarStyle {
@@ -140,7 +143,7 @@ struct LTTabEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             LTBarSample(text: text, style: style)
-                .frame(height: verticalSize == .compact ? 100 : 128)
+                .frame(height: verticalSize == .compact ? 136 : 162)
                 .padding(.horizontal, 16).padding(.top, 8)
             Form {
                 Section(header: LTSectionHeading(title: text("Стиль", "Style"))) {
@@ -169,6 +172,10 @@ struct LTTabEditor: View {
                     Toggle(text("Компактная панель", "Compact bar"), isOn: $compact)
                 }
                 Section(header: LTSectionHeading(title: text("Стекло", "Glass"))) {
+                    ColorPicker(text("Цвет подсветки", "Highlight color"), selection: Binding(
+                        get: { LTPalette.rgb(color) },
+                        set: { if let rgb = LTPalette.components($0) { color = rgb } }
+                    ), supportsOpacity: false)
                     adjustment(text("Затемнение", "Dimming"), $tint, in: 0...0.75, step: 0.01, percent: true)
                     adjustment(text("Подсветка вкладки", "Tab highlight"), $highlight, in: 0...0.5, step: 0.01, percent: true)
                     Toggle(text("Контур", "Outline"), isOn: $border)
@@ -179,6 +186,9 @@ struct LTTabEditor: View {
         .navigationTitle(text("Вид панели", "Bar appearance"))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: style) { _ in
+            NotificationCenter.default.post(name: Notification.Name("LarpTokGlassStyleChanged"), object: nil)
+        }
+        .onChange(of: color) { _ in
             NotificationCenter.default.post(name: Notification.Name("LarpTokGlassStyleChanged"), object: nil)
         }
     }
@@ -199,15 +209,53 @@ private struct LTBarSample: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected = 0
+    @Namespace private var selection
+
+    private var names: [String] {
+        [text("Лента", "Feed"), text("Друзья", "Friends"), text("Пост", "Post"),
+         text("Чаты", "Inbox"), text("Я", "Me")]
+    }
+
+    private var visibility: [Binding<Bool>] {
+        [$hideHome, $hideFriends, $hideCreate, $hideInbox, $hideProfile]
+    }
+
+    private func restore(_ indices: [Int]) {
+        let bindings = visibility
+        for index in indices { bindings[index].wrappedValue = false }
+        NotificationCenter.default.post(name: Notification.Name("LarpTokGlassChanged"), object: nil)
+    }
 
     private var tabs: [Int] {
         let hidden = [hideHome, hideFriends, hideCreate, hideInbox, hideProfile]
         return LTTabOrder.indices(order).filter { !hidden[$0] }
     }
 
-    private var highlightColor: Color {
-        Color(.sRGB, red: Double((color >> 16) & 255) / 255,
-              green: Double((color >> 8) & 255) / 255, blue: Double(color & 255) / 255)
+    private func header(_ indices: [Int]) -> some View {
+        let hidden = LTTabOrder.indices(order).filter { !indices.contains($0) }
+        let titles = names
+        return HStack {
+            Text(text("Вкладки", "Tabs") + "  " + String(indices.count) + " / 5")
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+            Spacer()
+            if !hidden.isEmpty {
+                Menu {
+                    ForEach(hidden, id: \.self) { index in
+                        Button(titles[index]) { restore([index]) }
+                    }
+                    if hidden.count > 1 {
+                        Button(text("Вернуть все", "Restore all")) { restore(hidden) }
+                    }
+                } label: {
+                    Text(text("Вернуть", "Restore")).font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+        .foregroundColor(.white).frame(minHeight: 44).padding(.horizontal, 16).padding(.top, 6)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var lowPower: Bool {
@@ -222,13 +270,13 @@ private struct LTBarSample: View {
         } else {
             let opacity = contrast == .increased ? max(0.58, style.tint) : style.tint
             Capsule().fill(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
                 .overlay(Capsule().fill(Color(white: 0.08).opacity(opacity)))
         }
     }
 
     private func bar(_ indices: [Int], width: CGFloat) -> some View {
-        let names = [text("Лента", "Feed"), text("Друзья", "Friends"), text("Пост", "Post"),
-                     text("Чаты", "Inbox"), text("Я", "Me")]
+        let titles = names
         let active = indices.contains(selected) ? selected : (indices.first ?? 0)
         let highlight = contrast == .increased ? max(0.3, style.highlight) : style.highlight
         return HStack(spacing: 0) {
@@ -236,10 +284,16 @@ private struct LTBarSample: View {
                 Button {
                     withAnimation(reduceMotion || lowPower ? nil : .easeInOut(duration: 0.18)) { selected = index }
                 } label: {
-                    Text(names[index]).font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.65)
+                    Text(titles[index]).font(.system(size: 12, weight: active == index ? .bold : .medium))
+                        .foregroundColor(.white.opacity(active == index ? 1 : 0.88))
+                        .lineLimit(1).minimumScaleFactor(0.72)
                         .frame(maxWidth: 60, maxHeight: .infinity)
-                        .background(highlightColor.opacity(active == index ? highlight : 0), in: Capsule())
+                        .background {
+                            if active == index {
+                                Capsule().fill(LTPalette.rgb(color).opacity(highlight))
+                                    .matchedGeometryEffect(id: "selection", in: selection)
+                            }
+                        }
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -255,20 +309,26 @@ private struct LTBarSample: View {
                                        lineWidth: contrast == .increased ? 1 : 0.8)
             }
         }
-        .padding(.bottom, 49 + CGFloat(style.lift) - CGFloat(style.height) / 2)
+        // Same 83 pt host and 34 pt bottom safe area as the reference layout.
+        .padding(.bottom, CGFloat(min(83 - style.height, 49 + style.lift - style.height / 2)))
     }
 
     var body: some View {
         let indices = tabs
         return GeometryReader { bounds in
             ZStack(alignment: .bottom) {
-                LinearGradient(colors: [Color(red: 0.08, green: 0.46, blue: 0.48),
-                                        Color(red: 0.12, green: 0.11, blue: 0.18),
-                                        Color(red: 0.64, green: 0.18, blue: 0.30)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [Color(red: 0.04, green: 0.25, blue: 0.30),
+                                        Color(red: 0.06, green: 0.07, blue: 0.12),
+                                        Color(red: 0.49, green: 0.09, blue: 0.22)],
+                               startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.black.opacity(0.48), .clear, .black.opacity(0.25)],
+                               startPoint: .top, endPoint: .bottom)
+                header(indices)
                 if indices.isEmpty {
-                    Text(text("Все вкладки скрыты", "All tabs are hidden"))
-                        .font(.subheadline).foregroundColor(.white).frame(maxHeight: .infinity)
+                    Button(text("Показать все вкладки", "Show all tabs")) {
+                        restore(Array(LTTabOrder.types.indices))
+                    }
+                    .buttonStyle(.bordered).tint(.white).padding(.bottom, 26)
                 } else {
                     bar(indices, width: bounds.size.width)
                 }
