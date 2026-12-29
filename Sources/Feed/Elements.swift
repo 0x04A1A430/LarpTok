@@ -8,13 +8,20 @@ enum LTElements {
                     NotificationCenter.default.post(name: Notification.Name("LTMenuEditor"), object: nil)
                 }
             },
+            LTRow("panelEditor", t("Настроить панель «Поделиться»", "Customize share panel")) {
+                Button(t("Настроить панель «Поделиться»", "Customize share panel")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTMenuEditor"), object: "panel")
+                }
+            },
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
+                LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
                 LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
             ]),
             .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
                 LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),
-                LTOption("display.post", t("Кнопка загрузки и действий", "Post actions button")),
+                LTOption("display.post", t("Кнопка загрузки в ленте и историях", "Feed and story download button")),
+                LTOption("display.keepFriends", t("Не фильтровать посты из личных сообщений", "Skip filters for posts shared in chats")),
                 LTOption("display.recommendations", t("Фильтр рекомендаций профилей", "Filter suggested profiles")),
                 LTOption("display.rewards", t("Фильтр рекламы с наградами", "Filter reward ads")),
                 LTOption("display.poi", t("Фильтр рекламы мест", "Filter location ads")),
@@ -48,9 +55,10 @@ enum LTElements {
                 LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
                 LTOption("story.loop", t("Повторять видео", "Loop videos"))
             ]),
-            .options("profile", t("Долгое нажатие в профиле", "Long press in profile"), "person.crop.circle", [
+            .options("profile", t("Действия в профиле", "Profile actions"), "person.crop.circle", [
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
-                LTOption("profile.save", t("Сохранить аватар", "Save avatar"))
+                LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
+                LTOption("profile.background", t("Скачать фон в просмотре профиля", "Download profile background in preview"))
             ]),
             .options("hide", t("Скрыть в ленте", "Hide in feed"), "eye.slash", [
                 LTOption("hide.avatar", t("Аватар и подписку", "Avatar and follow")),

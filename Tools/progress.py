@@ -11,16 +11,19 @@ IMPLEMENTATIONS = {
     "Chat/Streak.m": "STREAK_INFO",
     "Post/Media.m": "SHOW_NATIVE_PLAYER SHOW_DL_VIDEO SHOW_DL_MUSIC SHOW_DL_PHOTOS",
     "Post/Export.m": "SHARE_SHEET",
+    "Post/VideoSource.m": "SHOW_DL_HD_VIDEO",
+    "Post/MenuEditor.m": "CONFIGURE_DOWNLOAD_MENU CONFIGURE_SHARE_PANEL",
+    "Stories/StoryButton.m": "DOWNLOAD_BUTTON",
     "Post/PhotoSave.m": "SAVE_WITH_AUTHOR_NAME",
     "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS",
-    "Glass/Glass.m": """HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
+    "Glass/Glass.m": """LIQUID_GLASS_TABBAR_SCROLL_SCALE HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
-    "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP PROGRESS_BAR START_FYP_IN_FOLLOWING""",
+    "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE PROGRESS_BAR START_FYP_IN_FOLLOWING""",
     "Stories/Stories.m": "DISABLE_STORY_DOUBLE_TAP LOOP_STORY_VIDEOS STOP_STORY_PHOTO_ADVANCE",
     "Comments/Comments.m": "COPY_WITHOUT_USERNAME ENABLE_COMMENT_FLAGS MULTI_EMOJI TRANSPARENT_COMMENTS ENABLE_STICKER_DOWNLOAD",
     "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
     "Profile/Profile.m": "PROFILE_COPY PROFILE_SAVE USER_POST_COUNT",
-    "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL
+    "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL DISABLE_FILTERING_FRIEND_POSTS
         SKIP_RECOMMENDED DISABLE_REWARDS_ADS BLOCK_POI
         DISABLE_LIVE DURATION_FILTER DURATION_MAX DURATION_MIN HIDE_ADS HIDE_PHOTO_POSTS
         MIN_LIKES MIN_VIEWS WORD_BLOCKLIST""",
@@ -38,12 +41,11 @@ IMPLEMENTATIONS = {
 PARTIAL = {
     "IPHONE_DUO_ADAPTIVE_FOLD": "Glass/Layouts.m при выключении возвращает выбор TikTok вместо отключения раскладки",
     "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
-    "LIQUID_GLASS_TABBAR_SCROLL_SCALE": "Glass/Layouts.m включает флаг TikTok. Масштабирование собственной панели не подтверждено",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
     "CUSTOM_FONT": "Импорт TTF, OTF и TTC для TUXLabel. Не охватывает все надписи",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
-    "CONFIGURE_DOWNLOAD_MENU": "Порядок разделов и пунктов, подменю, видимость и быстрый тап. Нет HD и причины рекомендации",
-    "DOWNLOAD_BUTTON": "Только в ленте, без историй",
+    "SHARE_PANEL_ITEMS": "Post/SharePanel.m добавляет кнопку с действиями на панели, без встраивания в штатные ряды",
+    "DOWNLOAD_PROFILE_BACKGROUND": "Profile/Background.m поддерживает фото в просмотре открытого профиля другого пользователя",
     "DISABLE_COMMENT_TOOLTIP": "Только подсказка о двойном касании",
     "HIDE_REPOSTS": "Без разграничения по разделам ленты",
     "ENABLE_SOUND_BLOCKING": "Через меню поста или ID, без кнопки на странице звука",
@@ -54,7 +56,6 @@ PARTIAL = {
     "SPEED_3X": "В меню мода, без системного меню долгого нажатия",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
     "PROFILE_INFO_BUTTON": "Информация через меню мода, сохранение историй отсутствует",
-    "UPLOAD_DATE": "В информации о посте, без подписи поверх видео",
 }
 
 
