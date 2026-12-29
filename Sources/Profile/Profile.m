@@ -3,7 +3,8 @@
 extern void LTInstallBackground(void);
 
 static __weak UIViewController *profile;
-static char gestureKey;
+static char gestureKey, infoKey;
+static void updateInfoButton(UIViewController *page);
 
 static id profileUser(UIViewController *controller) {
     return LTObject(controller, @"user") ?: LTObject(LTObject(controller, @"headerAdaptor"), @"user");
@@ -19,9 +20,13 @@ static void trackProfile(NSString *name) {
     IMP hook = imp_implementationWithBlock(^(UIViewController *controller, BOOL animated) {
         ((void(*)(id, SEL, BOOL))prior)(controller, sel, animated);
         profile = controller;
+        updateInfoButton(controller);
         LTRecord(name, 1);
     });
     class_replaceMethod(cls, sel, hook, method_getTypeEncoding(method));
+    LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) {
+        if (owner == profile) updateInfoButton(owner);
+    });
 }
 
 static NSString *stringField(id object, NSString *field) {
@@ -29,8 +34,7 @@ static NSString *stringField(id object, NSString *field) {
     return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
 }
 
-static void profileInfo(void) {
-    UIViewController *page = profile;
+static void profileInfo(UIViewController *page) {
     UIWindow *window = page.viewIfLoaded.window;
     UIViewController *top = LTTopController(window);
     if (!top || [top isKindOfClass:UIAlertController.class]) return;
@@ -67,6 +71,72 @@ static void profileInfo(void) {
     }
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
     [top presentViewController:sheet animated:YES completion:nil];
+}
+
+static BOOL freeSlot(UIView *host, UIButton *button, CGRect slot) {
+    if (!CGRectContainsRect(host.bounds, slot)) return NO;
+    for (UIView *other in host.subviews) {
+        if (other == button || other.hidden || other.alpha < 0.01) continue;
+        if (CGRectIntersectsRect(other.frame, slot)) return NO;
+    }
+    return YES;
+}
+
+static void updateInfoButton(UIViewController *page) {
+    if (!page) return;
+    UIButton *button = objc_getAssociatedObject(page, &infoKey);
+    if (!LTEnabled(@"profile.info") || !page.viewIfLoaded.window || !profileUser(page)) {
+        [button removeFromSuperview];
+        return;
+    }
+    id model = LTObject(LTObject(page, @"headerAdaptor"), @"storyAvatar");
+    UIView *avatar = LTObject(model, @"avatarImageView") ?: LTObject(page, @"transitionAvatarView");
+    if (![avatar isKindOfClass:UIView.class] || ![avatar isDescendantOfView:page.view] ||
+        avatar.hidden || CGRectGetHeight(avatar.bounds) < 44) {
+        [button removeFromSuperview];
+        return;
+    }
+    // Keep the action inside the scrolling header, never over the posts or navigation bar.
+    UIView *branch = avatar;
+    while (branch.superview && branch.superview != page.view) {
+        UIView *host = branch.superview;
+        if ([host isKindOfClass:UIScrollView.class]) break;
+        CGRect rect = [avatar convertRect:avatar.bounds toView:host];
+        CGRect slot = CGRectMake(CGRectGetMaxX(rect) + 16, CGRectGetMidY(rect) - 22, 68, 44);
+        BOOL fits = freeSlot(host, button, slot);
+        if (!fits) {
+            slot.origin.x = CGRectGetMinX(rect) - slot.size.width - 16;
+            fits = freeSlot(host, button, slot);
+        }
+        if (fits && host.userInteractionEnabled && ![host isKindOfClass:UIControl.class]) {
+            if (!button) {
+                __weak UIViewController *weakPage = page;
+                UIAction *open = [UIAction actionWithHandler:^(UIAction *action) {
+                    UIViewController *current = weakPage;
+                    if (!current || current != profile || !LTEnabled(@"profile.info") ||
+                        !current.viewIfLoaded.window.isKeyWindow || current.presentedViewController) return;
+                    LTRecord(@"profile.info", 1);
+                    profileInfo(current);
+                }];
+                button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:open];
+                button.backgroundColor = UIColor.secondarySystemFillColor;
+                button.layer.cornerRadius = 9;
+                button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+                [button setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+                objc_setAssociatedObject(page, &infoKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            NSString *title = LTTitle(@"Инфо", @"Info");
+            if (![button.currentTitle isEqual:title]) {
+                [button setTitle:title forState:UIControlStateNormal];
+                button.accessibilityLabel = LTTitle(@"Информация о профиле", @"Profile information");
+            }
+            if (button.superview != host) [host addSubview:button];
+            if (!CGRectEqualToRect(button.frame, slot)) button.frame = slot;
+            return;
+        }
+        branch = host;
+    }
+    [button removeFromSuperview];
 }
 
 @interface LTBioGesture : UILongPressGestureRecognizer
@@ -132,5 +202,9 @@ void LTInstallProfile(void) {
             name:@"LTOptionChanged" object:nil];
     });
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTProfileInfo" object:nil
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { profileInfo(); }];
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { profileInfo(profile); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isEqual:@"profile.info"]) updateInfoButton(profile);
+        }];
 }

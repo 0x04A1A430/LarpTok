@@ -3,6 +3,7 @@
 #import "../Runtime/Visibility.h"
 #import "VideoPosition.h"
 #import "Translate.h"
+#import "Input.h"
 #import "CommentPhotos.h"
 #import "../Post/Formats.h"
 
@@ -135,6 +136,22 @@ static void background(UIView *view) {
 void LTInstallComments(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     Class input = NSClassFromString(@"TTKCommentPanelFakeInputBarConfig");
+    Class replies = object_getClass(NSClassFromString(@"TTKCommentABAddAsPost"));
+    LTRecord(@"comments.replyButton", LTReplyButton(replies, prefs) ? 0 : -1);
+    BOOL limit = LTLongCommentLimit(object_getClass(NSClassFromString(@"TTKCommentABCharacterLimit")),
+                                    @"postCommentCharacterLimit", prefs);
+    BOOL editor = LTLongCommentLimit(object_getClass(NSClassFromString(@"TTKCommentInputLongCommentOptConfig")),
+                                     @"maxInputLimit", prefs);
+    LTRecord(@"comments.longInput", limit && editor ? 0 : -1);
+    Class cells = object_getClass(NSClassFromString(@"TTKCommentNewCellABTestConfig"));
+    // Keep the existing renderer for sticker, translation and photo controls.
+    LTOverrideFlag(cells, @"commentPanelEnableNewFont", @"comments.typography", YES, prefs);
+    LTOverrideFlag(cells, @"commentEnableMoreSpaceBetweenParagraph", @"comments.typography", YES, prefs);
+    LTOverrideFlag(cells, @"longCommentShowAllEnable", @"comments.expand", YES, prefs);
+    BOOL post = LTOverrideFlag(replies, @"isAddAsPostOn", @"comments.replyPost", YES, prefs);
+    BOOL story = LTOverrideFlag(replies, @"isAddAsStoryOn", @"comments.replyStory", YES, prefs);
+    LTRecord(@"comments.replyPost", post ? 0 : -1);
+    LTRecord(@"comments.replyStory", story ? 0 : -1);
     // Keep availability checks and submission in TikTok's own input controller.
     LTOverrideFlag(input, @"showPhotoButton", @"comments.photoInput", YES, prefs);
     LTOverrideFlag(NSClassFromString(@"TTKPhotoModeCommentEntranceView"), @"shouldShowPhotoButton", @"comments.photoInput", YES, prefs);

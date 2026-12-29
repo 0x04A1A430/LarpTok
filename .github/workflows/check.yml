@@ -11,6 +11,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/history.m -framework Foundation -o /tmp/lthistory && /tmp/lthistory
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/input.m -framework Foundation -o /tmp/ltinput && /tmp/ltinput
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/region.m -framework Foundation -o /tmp/ltregion && /tmp/ltregion
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/commentphotos.m Sources/Post/VideoSource.m -framework Foundation -o /tmp/ltcommentphotos && /tmp/ltcommentphotos
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/removed.m Sources/Feed/Rules.c -framework Foundation -o /tmp/ltremoved && /tmp/ltremoved
