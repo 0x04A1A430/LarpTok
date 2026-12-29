@@ -3,7 +3,7 @@
 
 static NSString *const lockKey = @"larptok.privacy.appLock";
 
-static NSString *unavailable(LAContext *context) {
+NSString *LTAuthenticationIssue(LAContext *context) {
     id purpose = [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSFaceIDUsageDescription"];
     if (![purpose isKindOfClass:NSString.class] || ![purpose length])
         return LTTitle(@"В приложении нет описания доступа к Face ID.", @"Missing Face ID usage description.");
@@ -71,7 +71,7 @@ static LAContext *settingChange;
     if (!scene || scene.activationState != UISceneActivationStateForegroundActive || self.attempt) return;
     self.prompted = YES;
     LAContext *context = [LAContext new];
-    self.message.text = unavailable(context);
+    self.message.text = LTAuthenticationIssue(context);
     if (self.message.text.length) return;
     self.attempt = context;
     self.retry.enabled = NO;
@@ -114,12 +114,19 @@ static void protect(UIWindowScene *scene, BOOL background) {
     }
 }
 
-static void changeSetting(void) {
+static void changeSetting(NSDictionary *change) {
     if (settingChange) return;
     NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
-    BOOL enable = ![settings boolForKey:lockKey];
+    NSString *key = change[@"key"] ?: lockKey;
+    BOOL tab = ![key isEqual:lockKey];
+    if (tab && ![@[@"larptok.privacy.tabs", @"larptok.privacy.saved", @"larptok.privacy.liked",
+                  @"larptok.privacy.private", @"larptok.privacy.delay"] containsObject:key]) return;
+    NSNumber *value = change[@"value"] ?: @(![settings boolForKey:key]);
+    if (![value isKindOfClass:NSNumber.class]) return;
+    NSArray *allowed = [key isEqual:@"larptok.privacy.delay"] ? @[@0, @60, @300] : @[@0, @1];
+    if (![allowed containsObject:value]) return;
     LAContext *context = [LAContext new];
-    NSString *issue = unavailable(context);
+    NSString *issue = LTAuthenticationIssue(context);
     if (issue) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:issue
             preferredStyle:UIAlertControllerStyleAlert];
@@ -128,13 +135,16 @@ static void changeSetting(void) {
         return;
     }
     settingChange = context;
-    NSString *reason = enable ? LTTitle(@"Включить блокировку TikTok", @"Enable TikTok lock") :
+    NSString *reason = tab ? LTTitle(@"Изменить защиту вкладок профиля", @"Change profile tab protection") :
+                       value.boolValue ? LTTitle(@"Включить блокировку TikTok", @"Enable TikTok lock") :
                                LTTitle(@"Отключить блокировку TikTok", @"Disable TikTok lock");
     [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:reason reply:^(BOOL ok, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (settingChange != context) return;
             settingChange = nil;
-            if (ok) [settings setBool:enable forKey:lockKey];
+            if (!ok) return;
+            [settings setObject:value forKey:key];
+            if (tab) [NSNotificationCenter.defaultCenter postNotificationName:@"LTTabLockChanged" object:nil];
         });
     }];
 }
@@ -149,7 +159,7 @@ void LTInstallAppLock(void) {
             objc_setAssociatedObject(note.object, &screenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }];
     [center addObserverForName:@"LTChangeLock" object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) { changeSetting(); }];
+        usingBlock:^(NSNotification *note) { changeSetting(note.userInfo); }];
     for (NSString *name in @[UISceneWillEnterForegroundNotification, UISceneDidActivateNotification,
                              UISceneDidEnterBackgroundNotification]) {
         [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

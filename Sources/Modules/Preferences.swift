@@ -10,6 +10,11 @@ enum LTPreferences {
             LTRow("appLock", text("Блокировка приложения Face ID код-пароль", "App lock Face ID passcode")) {
                 LTLockOption(text: text)
             },
+            LTRow("tabLocks", text("Защита вкладок избранное понравившиеся только я", "Profile locks saved liked private")) {
+                NavigationLink(destination: LTTabLocks(text: text)) {
+                    Label(text("Защита вкладок профиля", "Profile tab locks"), systemImage: "lock")
+                }
+            },
             LTRow("font", text("Шрифт приложения", "App font")) {
                 Button(text("Шрифт приложения", "App font")) {
                     NotificationCenter.default.post(name: Notification.Name("LTFont"), object: nil)
