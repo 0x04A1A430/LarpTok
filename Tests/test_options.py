@@ -8,6 +8,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OptionsTests(unittest.TestCase):
+    def test_removal_reasons_match_the_statistics_screen(self):
+        feed = ROOT / "Sources/Feed"
+        checks = (feed / "Rules.c").read_text(encoding="utf-8").split("checks[] = {", 1)[1]
+        screen = (feed / "Removed.swift").read_text(encoding="utf-8")
+        reasons = re.findall(r'\{"(\w+)",', checks)
+        labels = re.findall(r'\("(\w+)", text\(', screen)
+        self.assertIn("words", reasons)
+        self.assertEqual(len(reasons), len(set(reasons)))
+        self.assertCountEqual(reasons, labels)
+
     def test_native_installers_have_one_definition_and_call(self):
         native = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "Sources").rglob("*.m"))
         definitions = re.findall(r"\bvoid (LTInstall\w+)\(void\)\s*\{", native)

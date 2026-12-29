@@ -25,8 +25,8 @@ enum LTFeed {
                     Label(text("Дневной лимит", "Daily limit"), systemImage: "hourglass")
                 }
             },
-            LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ TikTok Shop сообщения",
-                                          " words authors countries likes views photos live date duration sound ads reposts AI TikTok Shop chats")) {
+            LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ TikTok Shop сообщения удалённые посты",
+                                          " words authors countries likes views photos live date duration sound ads reposts AI TikTok Shop chats removed posts")) {
                 LTFeedSettings(text: text)
             }
         ])
@@ -36,6 +36,12 @@ enum LTFeed {
 private struct LTFeedSettings: View {
     let text: LTLabels
     @AppStorage("larptok.feed.enabled") private var enabled = false
+    @AppStorage("larptok.feed.forYou") private var forYou = true
+    @AppStorage("larptok.feed.following") private var following = true
+    @AppStorage("larptok.feed.friends") private var friends = true
+    @AppStorage("larptok.feed.profiles") private var profiles = false
+    @AppStorage("larptok.feed.chat") private var chat = false
+    @AppStorage("larptok.display.keepFriends") private var keepFriends = false
     @AppStorage("larptok.feed.photos") private var photos = false
     @AppStorage("larptok.feed.live") private var live = false
     @AppStorage("larptok.feed.ai") private var ai = false
@@ -73,7 +79,19 @@ private struct LTFeedSettings: View {
             Section(footer: Text(text("Правила применяются к новым загрузкам ленты.",
                                       "Rules apply to newly loaded posts."))) {
                 Toggle(text("Включить фильтры", "Enable filters"), isOn: $enabled)
+                NavigationLink(destination: LTRemovedPosts(text: text)) {
+                    Label(text("Удалённые посты", "Removed posts"), systemImage: "chart.bar")
+                }
             }
+            Section(header: Text(text("Где фильтровать", "Apply filters to")),
+                    footer: Text(text("В чатах открытый вручную ролик остаётся. Исключение для личных сообщений важнее фильтра.",
+                                      "The video you open in a chat stays visible. The shared post exception takes priority."))) {
+                Toggle(text("Рекомендации", "For You"), isOn: $forYou)
+                Toggle(text("Подписки", "Following"), isOn: $following)
+                Toggle(text("Друзья", "Friends"), isOn: $friends)
+                Toggle(text("Публикации в профилях", "Profile posts"), isOn: $profiles)
+                Toggle(text("Лента видео в чатах", "Videos in chats"), isOn: $chat).disabled(keepFriends)
+            }.disabled(!enabled)
             Section(header: Text(text("Реклама и исключения", "Ads and exceptions"))) {
                 ForEach(additionalFilters) { option in LTOptionSwitch(option: option) }
             }.disabled(!enabled)
@@ -82,7 +100,8 @@ private struct LTFeedSettings: View {
                 Toggle(text("Прямые эфиры", "Live streams"), isOn: $live)
                 Toggle(text("Видео с пометкой ИИ", "AI-generated videos"), isOn: $ai)
                 Toggle(text("Рекламные посты", "Sponsored posts"), isOn: $ads)
-                Toggle(text("Репосты", "Reposts"), isOn: $reposts)
+                Toggle(text("Чужие репосты в подписках и у друзей", "Others’ reposts in Following and Friends"), isOn: $reposts)
+                    .disabled(!following && !friends)
                 terms(text("ID звуков", "Sound IDs"), $sounds, soundIDs: true)
                 terms(text("Слова в подписи", "Caption keywords"), $words)
                 terms(text("Авторы", "Authors"), $authors, authorsOnly: true)

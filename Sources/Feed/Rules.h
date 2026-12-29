@@ -45,4 +45,6 @@ typedef struct {
 
 bool LTCommissionDisclosure(const char *normalizedLabel);
 bool LTMovieRoute(const char *route);
+typedef void (*LTReasonHandler)(void *context, const char *reason);
+bool LTFeedMatches(LTFeedRules rules, LTFeedPost post, LTReasonHandler notify, void *context);
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post);

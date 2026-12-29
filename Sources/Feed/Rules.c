@@ -39,38 +39,49 @@ bool LTMovieRoute(const char *route) {
     return !*end || *end == '?' || *end == '#';
 }
 
-bool LTShouldHide(LTFeedRules rules, LTFeedPost post) {
+bool LTFeedMatches(LTFeedRules rules, LTFeedPost post, LTReasonHandler notify, void *context) {
     if (rules.keepChatPosts && post.sharedInChat) return false;
-    if (rules.hideCommission && post.commission) return true;
-    if (rules.hideMovieAds && post.advertisement && post.movieLink) return true;
-    if (!post.live && !post.photo) {
-        if (rules.hideShopAds && post.shopAd) return true;
-        if (rules.hideShopVideos && post.shopProducts && !post.advertisement && !post.shopAd) return true;
-    }
-    if (post.published > 0 && (!rules.before || rules.before > rules.after)) {
-        if (post.published < rules.after || (rules.before && post.published >= rules.before)) return true;
-    }
-    if (post.seconds > 0 && (!rules.maxSeconds || rules.maxSeconds >= rules.minSeconds)) {
-        if (post.seconds < rules.minSeconds || (rules.maxSeconds && post.seconds > rules.maxSeconds)) return true;
-    }
-    if (matches(rules.sounds, post.soundID, true)) return true;
+    bool video = !post.live && !post.photo;
+    bool country = false;
     if (rules.countries && *rules.countries && post.country &&
         strlen(post.country) == 2 && strspn(post.country, "abcdefghijklmnopqrstuvwxyz") == 2) {
-        bool selected = matches(rules.countries, post.country, true);
-        if (selected != rules.onlySelected) return true;
+        country = matches(rules.countries, post.country, true) != rules.onlySelected;
     }
-    return (rules.hidePhotos && post.photo)
-        || (rules.hideRewards && post.rewardAd)
-        || (rules.hideRecommendations && post.recommendation)
-        || (rules.hideTCM && post.tcm)
-        || (rules.hidePOI && post.location && post.advertisement)
-        || (rules.hideAI && post.generated)
-        || (rules.hideAds && post.advertisement)
-        || (rules.hideReposts && post.repost)
-        || (rules.hideLive && post.live)
-        || (post.likes >= 0 && post.likes < rules.minimumLikes)
-        || (post.views >= 0 && post.views < rules.minimumViews)
-        || matches(rules.authors, post.username, true)
-        || matches(rules.authors, post.displayName, true)
-        || matches(rules.keywords, post.caption, false);
+    // Stable keys describe rules, never the values that matched.
+    const struct { const char *reason; bool hit; } checks[] = {
+        {"commission", rules.hideCommission && post.commission},
+        {"movieAds", rules.hideMovieAds && post.advertisement && post.movieLink},
+        {"shopAds", video && rules.hideShopAds && post.shopAd},
+        {"shopVideos", video && rules.hideShopVideos && post.shopProducts && !post.advertisement && !post.shopAd},
+        {"date", post.published > 0 && (!rules.before || rules.before > rules.after) &&
+            (post.published < rules.after || (rules.before && post.published >= rules.before))},
+        {"duration", post.seconds > 0 && (!rules.maxSeconds || rules.maxSeconds >= rules.minSeconds) &&
+            (post.seconds < rules.minSeconds || (rules.maxSeconds && post.seconds > rules.maxSeconds))},
+        {"sounds", matches(rules.sounds, post.soundID, true)},
+        {"countries", country},
+        {"photos", rules.hidePhotos && post.photo},
+        {"rewards", rules.hideRewards && post.rewardAd},
+        {"recommendations", rules.hideRecommendations && post.recommendation},
+        {"tcm", rules.hideTCM && post.tcm},
+        {"poi", rules.hidePOI && post.location && post.advertisement},
+        {"ai", rules.hideAI && post.generated},
+        {"ads", rules.hideAds && post.advertisement},
+        {"reposts", rules.hideReposts && post.repost},
+        {"live", rules.hideLive && post.live},
+        {"likes", post.likes >= 0 && post.likes < rules.minimumLikes},
+        {"views", post.views >= 0 && post.views < rules.minimumViews},
+        {"authors", matches(rules.authors, post.username, true) || matches(rules.authors, post.displayName, true)},
+        {"words", matches(rules.keywords, post.caption, false)}
+    };
+    bool hidden = false;
+    for (size_t i = 0; i < sizeof(checks) / sizeof(*checks); ++i) {
+        if (!checks[i].hit) continue;
+        hidden = true;
+        if (notify) notify(context, checks[i].reason);
+    }
+    return hidden;
+}
+
+bool LTShouldHide(LTFeedRules rules, LTFeedPost post) {
+    return LTFeedMatches(rules, post, NULL, NULL);
 }
