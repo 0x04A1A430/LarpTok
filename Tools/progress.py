@@ -39,6 +39,7 @@ IMPLEMENTATIONS = {
     "Player/Playback.swift": "PLAYBACK_SPEED_SCREEN",
     "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
     "Profile/Profile.m": "PROFILE_COPY PROFILE_SAVE USER_POST_COUNT",
+    "Profile/Background.m": "DOWNLOAD_PROFILE_BACKGROUND",
     "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL DISABLE_FILTERING_FRIEND_POSTS
         BLOCK_SHOP_ADS BLOCK_SHOP_VIDEOS FILTER_LOCATIONS
         SKIP_RECOMMENDED DISABLE_REWARDS_ADS BLOCK_POI
@@ -100,7 +101,6 @@ PARTIAL = {
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
     "CUSTOM_FONT": "Appearance/Font.m импорт и замена в восьми классах UILabel, включая форматированный текст. Остальные компоненты не охвачены",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
-    "DOWNLOAD_PROFILE_BACKGROUND": "Profile/Background.m поддерживает фото в просмотре открытого профиля другого пользователя",
     "ADD_TRANSLATION": "Comments/Translate.h текст и расшифровки голосовых комментариев, для которых доступен штатный перевод",
     "HIDE_REPOSTS": "Feed/Adapter.m подписки и друзья, только при наличии разных ID автора и источника репоста",
     "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",

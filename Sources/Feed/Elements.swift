@@ -165,7 +165,7 @@ enum LTElements {
                 LTOption("profile.followSearch", t("Поиск по подписчикам и подпискам", "Search followers and following"),
                          note: t("По имени и нику среди загруженных профилей.", "Search loaded profiles by name or username.")),
                 LTOption("profile.enableBackground", t("Включить фон профиля", "Enable profile background")),
-                LTOption("profile.background", t("Скачать фон в просмотре профиля", "Download profile background in preview"))
+                LTOption("profile.background", t("Сохранять фото и видео фона профиля", "Save profile background photos and videos"))
             ]),
             .options("hide", t("Скрыть в ленте", "Hide in feed"), [
                 LTOption("hide.avatar", t("Аватар и подписку", "Avatar and follow")),
