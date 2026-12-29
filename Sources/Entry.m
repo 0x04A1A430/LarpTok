@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "Runtime.h"
 
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallFeed(void);
@@ -12,6 +12,8 @@ extern void LTInstallProfile(void);
 extern void LTInstallComments(void);
 extern void LTInstallStories(void);
 extern void LTInstallDisplay(void);
+extern void LTInstallUpdates(void);
+extern void LTInstallStreak(void);
 
 @interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
 @end
@@ -47,6 +49,7 @@ __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         LTInstallFeed();
+        LTInstallUpdates();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
             LTInstallGlass();
             LTInstallElements();
@@ -58,6 +61,17 @@ static void LTStart(void) {
             LTInstallComments();
             LTInstallStories();
             LTInstallDisplay();
+            LTInstallStreak();
+            LTAfter(@"TTKSettingsViewController", @"viewDidLoad", ^(id owner) {
+                UIViewController *page = owner;
+                __weak UIViewController *weakPage = page;
+                UIAction *open = [UIAction actionWithTitle:@"LarpTok" image:nil identifier:nil handler:^(UIAction *action) {
+                    if (weakPage.viewIfLoaded.window) LTPresentMenu(weakPage.view.window);
+                }];
+                UIBarButtonItem *button = [[UIBarButtonItem alloc] initWithPrimaryAction:open];
+                NSArray *existing = page.navigationItem.rightBarButtonItems ?: @[];
+                page.navigationItem.rightBarButtonItems = [existing arrayByAddingObject:button];
+            });
         }
         [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

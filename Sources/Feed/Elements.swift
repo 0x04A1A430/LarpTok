@@ -3,7 +3,16 @@ import SwiftUI
 enum LTElements {
     static func section(_ t: LTLabels) -> LTSection {
         LTSection("elements", t("Действия", "Actions"), "hand.tap", rows: [
+            .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
+                LTOption("media.author", t("Автор и подпись в имени файла", "Author and caption in filename")),
+                LTOption("media.hidePlayer", t("Скрыть плеер iOS", "Hide native player")),
+                LTOption("media.hideSave", t("Скрыть сохранение видео", "Hide video download")),
+                LTOption("media.hideCaption", t("Скрыть копирование описания", "Hide copy caption")),
+                LTOption("media.hideMusic", t("Скрыть копирование ссылки на звук", "Hide copy sound link"))
+            ]),
             .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
+                LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),
+                LTOption("display.post", t("Кнопка загрузки и действий", "Post actions button")),
                 LTOption("display.following", t("Открывать «Подписки» при запуске", "Start in Following")),
                 LTOption("display.likes", t("Лайки на миниатюрах", "Likes on thumbnails")),
                 LTOption("display.handle", t("Показывать @имя", "Show @username")),
@@ -13,14 +22,18 @@ enum LTElements {
             .options("chat", t("Чаты", "Chats"), "message", [
                 LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
                 LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
-                LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions"))
+                LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions")),
+                LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active")),
+                LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
+                LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
             .options("comments", t("Комментарии", "Comments"), "text.bubble", [
                 LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
                 LTOption("comments.flags", t("Флаги стран", "Country flags")),
-                LTOption("comments.copy", t("Копировать без имени", "Copy without username"))
+                LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
+                LTOption("comments.tooltip", t("Скрыть подсказку двойного тапа", "Hide double-tap tip"))
             ]),
             .options("story", t("Истории", "Stories"), "circle.dashed", [
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
@@ -47,7 +60,8 @@ enum LTElements {
                 LTOption("hide.tabs", t("Верхние вкладки", "Top tabs")),
                 LTOption("hide.pause", t("Значок паузы", "Pause icon")),
                 LTOption("hide.tako", t("Кнопка Tako", "Tako button")),
-                LTOption("hide.pendant", t("Баннер в углу", "Corner banner"))
+                LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
+                LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused"))
             ]),
             .options("confirm", t("Запросить подтверждение", "Ask before"), "checkmark.shield", [
                 LTOption("confirm.like", t("Лайк поста", "Like post")),

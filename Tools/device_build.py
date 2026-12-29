@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def options(source):
     definitions = []
-    for group in ("hide", "confirm", "tabs", "chat", "comments", "story", "display"):
+    for group in ("hide", "confirm", "tabs", "chat", "comments", "story", "display", "media"):
         pairs = re.findall(r'LTOption\("(' + group + r'\.\w+)", (?:t|text)\("([^"]+)"', source)
         if not pairs:
             raise ValueError(f"No {group} options")
@@ -49,7 +49,7 @@ def main():
         objects.append(obj)
     subprocess.run([*cc, "-dynamiclib", "-L", out, "-L", lib, "-lobjc", "-framework", "Foundation",
                     "-framework", "UIKit", "-framework", "QuartzCore", "-framework", "CoreGraphics",
-                    "-Wl,-install_name,@rpath/LarpTok.dylib",
+                    "-framework", "AVKit", "-framework", "AVFoundation", "-Wl,-install_name,@rpath/LarpTok.dylib",
                     *objects, "-o", out / "LarpTok.dylib"], check=True)
 
 

@@ -62,6 +62,17 @@ static void background(UIView *view) {
 }
 
 void LTInstallComments(void) {
+    Class guide = NSClassFromString(@"TTKCommentGuideComponent");
+    SEL shouldShow = NSSelectorFromString(@"shouldShowDoubleTapGestureGuide");
+    Method tip = LTMethod(guide, shouldShow, "B16@0:8");
+    LTRecord(@"comments.tooltip", tip ? 0 : -1);
+    if (tip) {
+        IMP old = method_getImplementation(tip);
+        class_replaceMethod(guide, shouldShow, imp_implementationWithBlock(^BOOL(id owner) {
+            LTRecord(@"comments.tooltip", 1);
+            return !LTEnabled(@"comments.tooltip") && ((BOOL(*)(id,SEL))old)(owner, shouldShow);
+        }), method_getTypeEncoding(tip));
+    }
     LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) { flagForCell(cell); });
     LTAfter(@"AWECommentPanelBaseCell", @"prepareForReuse", ^(id cell) {
         UILabel *label = objc_getAssociatedObject(cell, &flagKey);

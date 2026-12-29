@@ -1,5 +1,7 @@
 #import "../Runtime.h"
 
+extern void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id post);
+
 static NSString *textValue(id model, NSString *field) {
     id value = LTObject(model, field);
     if ([value isKindOfClass:NSString.class] && [value length]) return value;
@@ -54,9 +56,10 @@ static void showPost(UIViewController *presenter, id post) {
     if (!post) [details addObject:en ? @"Open a post in the feed first." : @"Откройте ролик в ленте."];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:en ? @"Current post" : @"Текущий пост"
         message:[details componentsJoinedByString:@"\n"] preferredStyle:UIAlertControllerStyleActionSheet];
-    copyAction(sheet, en ? @"Copy caption" : @"Скопировать описание", caption);
+    if (post) LTAddMediaActions(sheet, presenter, post);
+    if (!LTEnabled(@"media.hideCaption")) copyAction(sheet, en ? @"Copy caption" : @"Скопировать описание", caption);
     copyAction(sheet, en ? @"Copy video link" : @"Скопировать ссылку на пост", videoURL);
-    copyAction(sheet, en ? @"Copy sound link" : @"Скопировать ссылку на звук", linkValue(music));
+    if (!LTEnabled(@"media.hideMusic")) copyAction(sheet, en ? @"Copy sound link" : @"Скопировать ссылку на звук", linkValue(music));
     copyAction(sheet, en ? @"Copy sound ID" : @"Скопировать ID звука", track);
     copyAction(sheet, en ? @"Copy bio" : @"Скопировать био", textValue(author, @"signature"));
     if (track.length && [track rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound) {

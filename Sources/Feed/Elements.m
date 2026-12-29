@@ -2,10 +2,13 @@
 
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *observed;
 static char savedAlpha;
+static BOOL collapsed;
+static __weak UIViewController *page;
+static char stripKey;
 
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
-    if (LTEnabled(key)) {
+    if (LTEnabled(key) || (collapsed && [key hasPrefix:@"hide."])) {
         if (!prior) objc_setAssociatedObject(view, &savedAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (view.alpha != 0) view.alpha = 0;
     } else if (prior) {
@@ -30,6 +33,61 @@ static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key
     });
 }
 
+static void toggleOverlay(BOOL hidden) {
+    collapsed = hidden;
+    for (NSString *key in observed) {
+        if (![key hasPrefix:@"hide."]) continue;
+        for (UIView *view in observed[key].allObjects) apply(view, key);
+    }
+}
+
+static void configureStrip(UIViewController *controller) {
+    UIView *view = controller.viewIfLoaded;
+    if (!view) return;
+    UIStackView *strip = objc_getAssociatedObject(controller, &stripKey);
+    BOOL eye = LTEnabled(@"display.eye"), post = LTEnabled(@"display.post");
+    if (!eye && collapsed) toggleOverlay(NO);
+    if (!strip && (eye || post)) {
+        strip = [UIStackView new];
+        strip.axis = UILayoutConstraintAxisVertical;
+        strip.spacing = 4;
+        strip.translatesAutoresizingMaskIntoConstraints = NO;
+        [view addSubview:strip];
+        [NSLayoutConstraint activateConstraints:@[
+            [strip.trailingAnchor constraintEqualToAnchor:view.safeAreaLayoutGuide.trailingAnchor constant:-6],
+            [strip.topAnchor constraintEqualToAnchor:view.safeAreaLayoutGuide.topAnchor constant:54]
+        ]];
+        for (int i = 0; i < 2; i++) {
+            UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+            button.tintColor = UIColor.whiteColor;
+            button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
+            button.layer.cornerRadius = 22;
+            button.accessibilityLabel = i ? LTTitle(@"Действия с постом", @"Post actions")
+                                          : LTTitle(@"Видимость интерфейса", @"Show or hide interface");
+            [button setImage:[UIImage systemImageNamed:i ? @"arrow.down" : @"eye.slash"] forState:UIControlStateNormal];
+            if (!i) [button setImage:[UIImage systemImageNamed:@"eye"] forState:UIControlStateSelected];
+            [button addAction:[UIAction actionWithHandler:^(UIAction *action) {
+                if (i) [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:nil];
+                else {
+                    toggleOverlay(!collapsed);
+                    [(UIButton *)action.sender setSelected:collapsed];
+                }
+            }] forControlEvents:UIControlEventTouchUpInside];
+            [strip addArrangedSubview:button];
+            [button.widthAnchor constraintEqualToConstant:44].active = YES;
+            NSLayoutConstraint *height = [button.heightAnchor constraintEqualToConstant:44];
+            height.priority = UILayoutPriorityDefaultHigh;
+            height.active = YES;
+        }
+        objc_setAssociatedObject(controller, &stripKey, strip, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!strip) return;
+    strip.arrangedSubviews.firstObject.hidden = !eye;
+    [(UIButton *)strip.arrangedSubviews.firstObject setSelected:collapsed];
+    strip.arrangedSubviews.lastObject.hidden = !post;
+    strip.hidden = !eye && !post;
+}
+
 void LTInstallElements(void) {
     observed = [NSMutableDictionary dictionary];
     NSDictionary *elements = @{
@@ -46,6 +104,10 @@ void LTInstallElements(void) {
     for (NSString *key in elements) bind(elements[key], @"containerWillDisplay", @"viewIfLoaded", key);
     bind(@"TTKFeedInteractionPlayerContainerElement", @"containerWillDisplay", @"pauseIcon", @"hide.pause");
     NSString *root = @"AWEFeedContainerViewController";
+    LTAfter(root, @"viewDidLayoutSubviews", ^(id owner) {
+        page = owner;
+        configureStrip(page);
+    });
     bind(root, @"viewDidLayoutSubviews", @"searchEntranceView", @"hide.search");
     bind(root, @"viewDidLayoutSubviews", @"MTLiveEntranceView", @"hide.live");
     bind(root, @"viewDidLayoutSubviews", @"tabControl", @"hide.tabs");
@@ -57,9 +119,15 @@ void LTInstallElements(void) {
     bind(@"AWEIMChatRoomSingleChatTitleComponent", @"chatRoomDidLayout", @"starredButton", @"chat.star");
     bind(@"AWEIMChatNoticeSuggestedStickersHandler", @"p_showChatNotice", @"view", @"chat.stickers");
     bind(@"TTKCommentEmoticonsBar", @"layoutSubviews", nil, @"comments.hideEmoji");
+    bind(@"TTKVisualSearchTagView", @"layoutSubviews", nil, @"hide.visual");
+    bind(@"AWEIMStreakFloatingWidgetView", @"show", @"widgetView", @"chat.pet");
+    bind(@"AWEIMActivityStatusView", @"p_updateDot", @"dotView", @"chat.status");
+    bind(@"AWEIMRecentActivityStatusView", @"p_updateLayout", @"labelBgView", @"chat.status");
+    bind(@"AWEIMRecentActivityStatusView", @"p_updateLayout", @"timeLabel", @"chat.status");
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *key = note.object;
+            if ([key hasPrefix:@"display."]) configureStrip(page);
             for (UIView *view in observed[key].allObjects) apply(view, key);
         }];
 }

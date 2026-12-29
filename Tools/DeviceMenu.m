@@ -27,7 +27,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
-                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Проверка"];
+                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Проверка"];
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
@@ -46,8 +46,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить свайп к профилю"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
-        LTChatOptions, LTCommentsOptions, LTStoryOptions, LTDisplayOptions,
-        @[@[@"report", @"Показать диагностику", @"report"]]
+        LTChatOptions, LTCommentsOptions, LTStoryOptions, LTDisplayOptions, LTMediaOptions,
+        @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]]
     ];
 }
 
@@ -105,6 +105,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if (row.count == 2) return;
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if ([kind isEqual:@"updates"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTUpdates" object:nil];
+        return;
+    }
     if ([kind isEqual:@"profile"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTProfileInfo" object:nil];
         return;
