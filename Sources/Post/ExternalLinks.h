@@ -1,6 +1,8 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
+static inline BOOL LTOrdinaryPage(NSURL *url, BOOL destination);
+
 // Accept only canonical public profile routes. Never forward cookies, URL parameters or redirects.
 static inline NSURL *LTExternalProfileURL(id candidate) {
     NSString *raw;
@@ -32,7 +34,8 @@ static inline NSURL *LTExternalProfileURL(id candidate) {
            @"token", @"authorize", @"auth", @"callback", @"intent", @"redirect", @"private", @"messages", @"direct",
            @"settings", @"checkout", @"payment", @"payments", @"pay", @"billing", @"wallet", @"shop", @"subscriptions"]
             containsObject:name.lowercaseString]) return nil;
-    return [NSURL URLWithString:raw];
+    NSURL *url = [NSURL URLWithString:raw];
+    return LTOrdinaryPage(url, YES) ? url : nil;
 }
 
 // Restrict both sides of a tap. Login and purchase flows must stay in their original browser.
@@ -52,19 +55,39 @@ static inline BOOL LTOrdinaryPage(NSURL *url, BOOL destination) {
     for (NSString *suffix in @[@"local", @"localhost", @"internal", @"lan", @"home", @"arpa", @"onion",
             @"apple.com", @"apple.co", @"icloud.com", @"paypal.com", @"stripe.com", @"adyen.com", @"klarna.com",
             @"bytedance.com", @"byteoversea.com", @"tiktokv.com", @"tiktokcdn.com", @"musical.ly", @"douyin.com",
-            @"bit.ly", @"t.co", @"tinyurl.com"]) {
+            @"bit.ly", @"t.co", @"tinyurl.com", @"onelink.me", @"app.link", @"page.link", @"linktr.ee",
+            @"lnk.bio", @"cutt.ly", @"goo.gl", @"l.instagram.com", @"l.facebook.com", @"linkprotect.cudasvc.com"]) {
         if ([host isEqual:suffix] || [host hasSuffix:[@"." stringByAppendingString:suffix]]) return NO;
     }
     if (destination && ([host isEqual:@"tiktok.com"] || [host hasSuffix:@".tiktok.com"])) return NO;
-    if ([raw containsString:@".."] || [url.path containsString:@"/./"]) return NO;
+    if ([raw containsString:@".."] || [url.path containsString:@"/./"] ||
+        [url.path containsString:@"//"] || [url.path hasSuffix:@"/."]) return NO;
     NSString *route = [host stringByAppendingString:url.path.lowercaseString ?: @""];
     NSString *privateRoute = @"(^|[./_~-])(accounts?|auth[a-z]*|oauth[0-9]*|log[_-]?(in|out)|sign[_-]?(in|out|up)|"
-        @"sso|register|verify|verification|identity|password|passkey|consent|callback|return|redirect|redirector|"
+        @"sso|register|verify|verification|identity|password|passkey|consent|callback|return|redirects?|redirector|"
+        @"go|out|jump|forward|linkout|deeplink|continue|relay|invite|recover|reset|captcha|challenge|mfa|2fa|"
         @"session|token|connect|intent|private|messages|direct|settings|admin|api|checkout|purchases?|cart|orders?|"
-        @"book(ings?)?|reservations?|reserve|tickets?|confirmation|payments?|pay|billing|wallet|shop|subscriptions?|"
-        @"bank|donate|donation|cashier|recharge|download|install)([./_~-]|$)";
+        @"book(ings?)?|reservations?|reserve|tickets?|confirmation|payments?|pay|billing|wallet|shops?|subscriptions?|"
+        @"bank|donate|donation|cashier|recharge|download|install|invoices?|payout|paywall|basket|"
+        @"stores?|buynow|buy|shipping|coupons?|redeem|transfer|withdraw)([./_~-]|$)";
     if ([route rangeOfString:privateRoute options:NSRegularExpressionSearch].location != NSNotFound) return NO;
     return YES;
+}
+
+static inline NSURL *LTDirectWebLink(id value) {
+    NSURL *url = nil;
+    if ([value isKindOfClass:NSURL.class]) url = value;
+    else if ([value isKindOfClass:NSString.class] && [value length] && [value length] <= 1024)
+        url = [NSURL URLWithString:value];
+    return LTOrdinaryPage(url, YES) ? url : nil;
+}
+
+static inline NSURL *LTStickerDestination(id deepLink, id webURL) {
+    // Never choose a web fallback in place of a separate app route.
+    NSURL *url = LTDirectWebLink(webURL);
+    if (!url) return nil;
+    if (!deepLink || ([deepLink isKindOfClass:NSString.class] && ![deepLink length])) return url;
+    return [LTDirectWebLink(deepLink) isEqual:url] ? url : nil;
 }
 
 static inline BOOL LTExternalFrames(BOOL mainSource, BOOL hasTarget, BOOL mainTarget) {
@@ -78,8 +101,10 @@ static inline NSURL *LTExternalWebURL(NSURLRequest *source, NSURLRequest *target
             request.HTTPBody || request.HTTPBodyStream || [request valueForHTTPHeaderField:@"Authorization"] ||
             [request valueForHTTPHeaderField:@"Proxy-Authorization"]) return nil;
     }
-    if (!LTOrdinaryPage(source.URL, NO) || !LTOrdinaryPage(target.URL, YES) ||
-        [source.URL isEqual:target.URL]) return nil;
+    if (!LTOrdinaryPage(source.URL, NO) || !LTOrdinaryPage(target.URL, YES)) return nil;
+    if ([source.URL.host.lowercaseString isEqual:target.URL.host.lowercaseString] &&
+        [(source.URL.path.length ? source.URL.path : @"/") isEqual:(target.URL.path.length ? target.URL.path : @"/")])
+        return nil;
     return target.URL;
 }
 

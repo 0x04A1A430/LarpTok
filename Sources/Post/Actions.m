@@ -6,6 +6,7 @@
 #import "PostContext.h"
 #import "../Feed/UploadDate.h"
 extern void LTInstallSharePanel(void);
+extern void LTInstallEmbedLinks(void);
 extern void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post);
 
 static NSString *textValue(id model, NSString *field) {
@@ -70,9 +71,16 @@ static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDi
     LTCommands *commands = [NSMutableDictionary dictionary];
     if (post) LTAddMediaActions(commands, titles, presenter, post);
     copyAction(commands, @"hideCaption", caption);
-    NSString *embed = LTEnabled(@"media.embedLinks") ? LTPlayerLink(videoURL, textValue(post, @"itemID")) : nil;
-    if (embed) titles[@"hideLink"] = LTTitle(@"Скопировать ссылку на плеер", @"Copy player link");
-    copyAction(commands, @"hideLink", embed ?: videoURL);
+    NSDictionary *embed = LTEnabled(@"media.embedLinks") ? LTPlayerItem(videoURL, textValue(post, @"itemID")) : nil;
+    if (embed) {
+        titles[@"hideLink"] = LTTitle(@"Скопировать ссылку на плеер", @"Copy player link");
+        commands[@"hideLink"] = ^{
+            if (LTEnabled(@"media.embedLinks")) {
+                UIPasteboard.generalPasteboard.items = @[embed];
+                LTRecord(@"media.embedCopied", 1);
+            } else UIPasteboard.generalPasteboard.string = videoURL;
+        };
+    } else copyAction(commands, @"hideLink", videoURL);
     copyAction(commands, @"hideMusic", linkValue(music));
     copyAction(commands, @"hideTrack", track);
     copyAction(commands, @"hideBio", textValue(author, @"signature"));
@@ -173,6 +181,7 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
 }
 
 void LTInstallPost(void) {
+    LTInstallEmbedLinks();
     LTInstallSharePanel();
     LTInstallSoundBlock();
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];

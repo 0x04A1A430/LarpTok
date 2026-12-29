@@ -7,7 +7,7 @@ static inline NSString *LTEventKind(NSString *key) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSDictionary *groups = @{
-            @"ok": @"menu.shown media.photos media.files media.shared media.hdVerified media.previewShown player.pipStarted chat.readAll.confirmedLocally voice.exported voice.imported",
+            @"ok": @"menu.shown media.photos media.files media.shared media.embedCopied media.hdVerified media.previewShown player.pipStarted chat.readAll.confirmedLocally voice.exported voice.imported",
             @"error": @"media.failed media.photosError media.shareError media.hdRejected media.cleanupError media.http403 media.http404 media.http429 media.http5xx media.timeout media.offline media.invalidData player.pipFailed chat.readAll.error comments.expandUnavailable voice.exportError voice.importError voice.restoreError voice.cleanupError batches.cleanupError",
             @"cancel": @"media.cancelled media.shareCancelled media.filesCancelled chat.readAll.contextChanged",
             @"call": @"menu.account menu.accountTap player.pipPrepared player.pipRequested player.backgroundRequested player.audioOnlyRequested player.end player.speed player.display media.export media.downloaded profile.info profile.background chat.readAll chat.saveMedia chat.lock chat.preview comments.translate comments.keepVideo comments.expandAll comments.hideAI comments.style comments.longInput glass.attached glass.deferred story.ring story.actions voice.render profile.followPage chat.replyReadRequested chat.readNowRequested feed.checked feed.hidden confirm.refreshFeed confirm.refreshInbox"

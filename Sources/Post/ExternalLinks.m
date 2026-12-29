@@ -30,9 +30,18 @@ static BOOL optedIn(void) {
 }
 
 static void openExternal(NSURL *url, void (^completion)(BOOL)) {
+    // Both profile delegates can resolve the same tap. A failed external
+    // launch must fall back locally, without another attempt by the caller.
+    static NSMutableSet *opening;
+    if (!opening) opening = [NSMutableSet set];
+    if ([opening containsObject:url]) { completion(NO); return; }
+    [opening addObject:url];
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
         LTRecord(success ? @"media.externalBrowser" : @"media.externalFailed", 1);
         completion(success);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            [opening removeObject:url];
+        });
     }];
 }
 
@@ -54,9 +63,40 @@ static void installSocialLinks(void) {
 
 typedef void (^LTPolicy)(WKNavigationActionPolicy);
 
-static void installNavigation(NSString *name, NSString *counter) {
+static void installStickerLinks(void) {
+    Class ownerClass = NSClassFromString(@"TTKAttributionLinkStickerDisplayHandler");
+    SEL tap = NSSelectorFromString(@"p_openURLWithUniversalLinkOrIAB:linkName:");
+    Method handler = LTMethod(ownerClass, tap, "v32@0:8@16@24");
+    if (handler) {
+        void (*original)(id, SEL, id, id) = (void *)method_getImplementation(handler);
+        class_replaceMethod(ownerClass, tap, imp_implementationWithBlock(^(id owner, id value, id name) {
+            NSURL *url = optedIn() ? LTDirectWebLink(value) : nil;
+            if (!url) { original(owner, tap, value, name); return; }
+            openExternal(url, ^(BOOL success) {
+                if (!success) original(owner, tap, value, name);
+            });
+        }), method_getTypeEncoding(handler));
+    }
+    Class header = NSClassFromString(@"AWEStickerDetailHeaderView");
+    SEL select = NSSelectorFromString(@"didSelectLinkWithOpenURL:webUrl:webTitle:");
+    Method detail = LTMethod(header, select, "v40@0:8@16@24@32");
+    if (detail) {
+        void (*original)(id, SEL, id, id, id) = (void *)method_getImplementation(detail);
+        class_replaceMethod(header, select, imp_implementationWithBlock(^(id owner, id route, id web, id title) {
+            NSURL *url = optedIn() ? LTStickerDestination(route, web) : nil;
+            if (!url) { original(owner, select, route, web, title); return; }
+            openExternal(url, ^(BOOL success) {
+                if (!success) original(owner, select, route, web, title);
+            });
+        }), method_getTypeEncoding(detail));
+    }
+    LTRecord(@"media.stickerNavigation", handler || detail ? 0 : -1);
+}
+
+static void installNavigation(NSString *name, NSString *counter, BOOL alternate) {
     Class cls = NSClassFromString(name);
-    SEL sel = NSSelectorFromString(@"webView:decidePolicyForNavigationAction:decisionHandler:");
+    SEL sel = NSSelectorFromString(alternate ? @"webView:decidePolicyForNaviAction:decisionHandler:" :
+                                             @"webView:decidePolicyForNavigationAction:decisionHandler:");
     Method method = LTMethod(cls, sel, "v40@0:8@16@24@?32");
     LTRecord(counter, method ? 0 : -1);
     if (!method) return;
@@ -75,7 +115,8 @@ static void installNavigation(NSString *name, NSString *counter) {
         LTPolicy resolve = ^(WKNavigationActionPolicy policy) {
             if (handled) return;
             handled = YES;
-            if (policy != WKNavigationActionPolicyAllow || !optedIn() || LTFlag(owner, @"pendingLinkSafety")) {
+            if (policy != WKNavigationActionPolicyAllow || !optedIn() || LTFlag(owner, @"pendingLinkSafety") ||
+                LTFlag(owner, @"p_shouldShowLinkSafety") || LTObject(owner, @"redirectionUrl")) {
                 decide(policy);
                 return;
             }
@@ -90,8 +131,10 @@ static void installNavigation(NSString *name, NSString *counter) {
 
 void LTInstallExternalLinks(void) {
     installSocialLinks();
-    installNavigation(@"TTKProfileSparkManager", @"media.profileNavigation");
-    installNavigation(@"TTKSearchSparkNavigationBar", @"media.searchNavigation");
-    installNavigation(@"TTKMusicThirdPartyAnchorSparkNavigationBar", @"media.musicNavigation");
-    installNavigation(@"TTKPOIThirdPartyWebSparkViewController", @"media.placeNavigation");
+    installStickerLinks();
+    installNavigation(@"TTKProfileSparkManager", @"media.profileNavigation", NO);
+    installNavigation(@"TTKProfileSparkManager", @"media.profileAlternateNavigation", YES);
+    installNavigation(@"TTKSearchSparkNavigationBar", @"media.searchNavigation", NO);
+    installNavigation(@"TTKMusicThirdPartyAnchorSparkNavigationBar", @"media.musicNavigation", NO);
+    installNavigation(@"TTKPOIThirdPartyWebSparkViewController", @"media.placeNavigation", NO);
 }
