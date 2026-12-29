@@ -11,6 +11,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/voice.m -framework Foundation -framework UniformTypeIdentifiers -o /tmp/ltvoice && /tmp/ltvoice
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/history.m -framework Foundation -o /tmp/lthistory && /tmp/lthistory
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/input.m -framework Foundation -o /tmp/ltinput && /tmp/ltinput
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/region.m -framework Foundation -o /tmp/ltregion && /tmp/ltregion
@@ -23,7 +24,7 @@ jobs:
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/filenames.m -framework Foundation -o /tmp/ltnames && /tmp/ltnames
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/Menu.m Tests/menu.m -framework Foundation -o /tmp/ltmenu && /tmp/ltmenu
       - run: clang -fobjc-arc -Wall -Wextra -Werror Sources/Post/VideoSource.m Sources/Post/PostContext.m Tests/post.m -framework Foundation -o /tmp/ltpost && /tmp/ltpost
-      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/story.m -framework Foundation -o /tmp/ltstory && /tmp/ltstory
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/story.m -framework Foundation -o /tmp/ltstory && /tmp/ltstory
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/date.m -framework Foundation -o /tmp/ltdate && /tmp/ltdate
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/raise.m -framework Foundation -o /tmp/ltraise && /tmp/ltraise
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/duo.m -framework Foundation -o /tmp/ltduo && /tmp/ltduo

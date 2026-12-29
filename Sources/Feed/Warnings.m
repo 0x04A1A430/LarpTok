@@ -3,6 +3,13 @@
 
 static char originalAlpha;
 static NSHashTable<UIView *> *notices;
+static BOOL hideAll, hideSensitive, hideStunt;
+
+static void readNoticeOptions(void) {
+    hideAll = LTEnabled(@"hide.feedWarnings");
+    hideSensitive = LTEnabled(@"hide.sensitiveNotice");
+    hideStunt = LTEnabled(@"hide.stuntNotice");
+}
 
 static void restoreNotice(UIView *view) {
     NSNumber *prior = objc_getAssociatedObject(view, &originalAlpha);
@@ -22,25 +29,28 @@ static BOOL interactiveNotice(UIView *view) {
 // Only the passive text and icon container. Don't touch interstitials, consent or playback.
 static void refreshNotice(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
+    if (!(hideAll || hideSensitive || hideStunt)) {
+        restoreNotice(view);
+        return;
+    }
     UILabel *label = LTObject(view, @"warningLabel");
-    BOOL all = LTEnabled(@"hide.feedWarnings");
-    BOOL sensitive = LTEnabled(@"hide.sensitiveNotice"), stunt = LTEnabled(@"hide.stuntNotice");
-    if (!(all || sensitive || stunt) || ![label isKindOfClass:UILabel.class] ||
+    if (![label isKindOfClass:UILabel.class] ||
         ![label isDescendantOfView:view] || interactiveNotice(view) ||
         !LTHidePassiveNotice(label.text.length ? label.text : label.attributedText.string,
             label.accessibilityIdentifier.length ? label.accessibilityIdentifier : view.accessibilityIdentifier,
-            all, sensitive, stunt)) {
+            hideAll, hideSensitive, hideStunt)) {
         restoreNotice(view);
         return;
     }
     if (objc_getAssociatedObject(view, &originalAlpha) && view.alpha == 0) return;
     objc_setAssociatedObject(view, &originalAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     view.alpha = 0;
-    LTRecord(all ? @"hide.feedWarnings" : sensitive && !stunt ? @"hide.sensitiveNotice" :
-        stunt && !sensitive ? @"hide.stuntNotice" : @"hide.noticeFiltered", 1);
+    LTRecord(hideAll ? @"hide.feedWarnings" : hideSensitive && !hideStunt ? @"hide.sensitiveNotice" :
+        hideStunt && !hideSensitive ? @"hide.stuntNotice" : @"hide.noticeFiltered", 1);
 }
 
 void LTInstallFeedNotices(void) {
+    readNoticeOptions();
     notices = NSHashTable.weakObjectsHashTable;
     Class legacy = NSClassFromString(@"AWEPlayInteractionWarningElementView");
     SEL update = NSSelectorFromString(@"updateContent:");
@@ -91,6 +101,7 @@ void LTInstallFeedNotices(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) {
             if (![@[@"hide.feedWarnings", @"hide.sensitiveNotice", @"hide.stuntNotice"] containsObject:note.object]) return;
+            readNoticeOptions();
             for (UIView *view in notices.allObjects) refreshNotice(view);
         }];
 }

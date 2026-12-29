@@ -4,6 +4,7 @@
 @interface EmojiFixture : NSObject
 @end
 @implementation EmojiFixture
++ (id)bigEmojiFont { return @"large"; }
 + (id)textFontForBigEmoji:(_Bool)large { return large ? @"large" : @"body"; }
 + (_Bool)shouldShowBigEmojisWithoutBubbleForMessage:(id)message { return [message boolValue]; }
 + (id)awe_isBigEmojiCandidate:(id)message { return message; }
@@ -19,7 +20,7 @@ int main(void) {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
         assert(!LTInstallEmojiTraits(NSObject.class, prefs));
         assert(LTInstallEmojiTraits(EmojiFixture.class, prefs));
-        assert(!LTInstallEmojiLayout(EmojiFixture.class, NSObject.class, prefs));
+        assert(!LTInstallEmojiLayout(NSObject.class, NSObject.class, prefs));
         assert(LTInstallEmojiLayout(EmojiFixture.class, EmojiFixture.class, prefs));
         NSMutableArray *events = [NSMutableArray array];
         for (int i = 0; i < 24; i++) {
@@ -27,6 +28,7 @@ int main(void) {
             [prefs setBool:enabled forKey:@"larptok.chat.smallEmoji"];
             assert([[EmojiFixture textFontForBigEmoji:YES] isEqual:(enabled ? @"body" : @"large")]);
             assert([[EmojiFixture textFontForBigEmoji:NO] isEqual:@"body"]);
+            assert([[EmojiFixture bigEmojiFont] isEqual:(enabled ? @"body" : @"large")]);
             assert([EmojiFixture shouldShowBigEmojisWithoutBubbleForMessage:@YES] == !enabled);
             assert(![EmojiFixture shouldShowBigEmojisWithoutBubbleForMessage:@NO]);
             assert([[EmojiFixture awe_isBigEmojiCandidate:@YES] boolValue] == !enabled);

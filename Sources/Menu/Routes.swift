@@ -37,7 +37,7 @@ struct LTMenuGroup: Identifiable {
             Self(title: t("Общение", "Social"), routes: [
                 LTMenuRoute(title: t("Сообщения", "Messages"),
                             keys: ["elements.chat", "elements.chatLocks", "elements.receipts", "elements.streakHub",
-                                   "elements.voiceEditor", "elements.batches"]),
+                                   "elements.voiceEditor"]),
                 LTMenuRoute(title: t("Комментарии", "Comments"),
                             keys: ["elements.comments", "elements.expandLoaded", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
                 LTMenuRoute(title: t("Подтверждения", "Confirmations"), keys: ["elements.confirm"]),
@@ -46,7 +46,7 @@ struct LTMenuGroup: Identifiable {
             ]),
             Self(title: t("Приложение", "App"), routes: [
                 LTMenuRoute(title: t("Оформление", "Appearance"),
-                            keys: ["preferences.theme", "preferences.font", "palette.accent", "preferences.keyboard"]),
+                            keys: ["preferences.theme", "preferences.font", "palette.accent"]),
                 LTMenuRoute(title: t("Liquid Glass и вкладки", "Liquid Glass and tabs"),
                             keys: ["glass.tabbar", "glass.items", "glass.tabs", "glass.areas"]),
                 LTMenuRoute(title: t("Блокировка", "App and profile locks"),

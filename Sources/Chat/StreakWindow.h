@@ -4,8 +4,11 @@
 #include <math.h>
 
 static inline NSString *LTStreakAccount(void) {
-    id account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
-    return [account isKindOfClass:NSString.class] && [account length] && ![account isEqual:@"0"] ? account : nil;
+    return LTChatAccount();
+}
+
+static inline NSString *LTStreakText(NSString *text) {
+    return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 static inline NSArray *LTActiveStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now, NSTimeInterval limit) {
@@ -28,13 +31,17 @@ static inline NSTimeInterval LTStreakTime(id model, NSString *field) {
 }
 
 // Only the app's own reminder interval is eligible. Ignore stale or inconsistent models.
-static inline NSTimeInterval LTStreakDeadline(id model, NSTimeInterval now) {
+static inline NSTimeInterval LTStreakDeadline(id model, NSTimeInterval now, NSTimeInterval *scheduled) {
+    if (scheduled) *scheduled = 0;
     NSTimeInterval reminder = LTStreakTime(model, @"remindAtTime");
     NSTimeInterval end = LTStreakTime(model, @"endAtTime");
-    if (!reminder || reminder > now || end <= now || end - reminder > 86400 ||
+    if (!isfinite(now) || !reminder || reminder >= end || end <= now || end - reminder > 86400 ||
         LTFlag(model, @"isFakeModel") || LTFlag(model, @"isEmptyModel")) return 0;
     NSTimeInterval mine = LTStreakTime(model, @"selfTimestamp");
-    return mine >= reminder ? 0 : end;
+    if (mine >= reminder) return 0;
+    if (reminder <= now) return end;
+    if (scheduled && reminder <= now + 86400) *scheduled = reminder;
+    return 0;
 }
 
 static inline NSMutableDictionary *LTStreakLedger(NSUserDefaults *prefs, NSString *key, NSTimeInterval now) {

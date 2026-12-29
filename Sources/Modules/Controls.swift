@@ -37,7 +37,8 @@ struct LTOptionSwitch: View {
     }
 
     var body: some View {
-        Toggle(isOn: Binding(get: { active }, set: { value in
+        let available = option.id != "story.noReport" || UserDefaults.standard.bool(forKey: "larptok.story.reportAvailable")
+        Toggle(isOn: Binding(get: { available && active }, set: { value in
             active = value
             NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
         })) {
@@ -51,6 +52,7 @@ struct LTOptionSwitch: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
         }
+        .disabled(!available)
         .padding(.vertical, option.note == nil ? 4 : 7)
     }
 }

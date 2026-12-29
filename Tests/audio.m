@@ -22,12 +22,11 @@ int main(void) {
         LTAudioFixture *player = [LTAudioFixture new];
         id post = [NSObject new], next = [NSObject new];
         player.model = post;
-        assert(!LTWantsBackgroundAudio(NO, NO, YES, NO, NO));
-        assert(!LTWantsBackgroundAudio(NO, YES, NO, NO, NO));
-        assert(LTWantsBackgroundAudio(NO, YES, YES, NO, NO));
-        assert(LTWantsBackgroundAudio(YES, NO, NO, NO, NO));
-        assert(!LTWantsBackgroundAudio(YES, YES, YES, YES, NO));
-        assert(!LTWantsBackgroundAudio(YES, YES, YES, NO, YES));
+        assert(!LTWantsBackgroundAudio(NO, NO, NO, NO));
+        assert(LTWantsBackgroundAudio(YES, NO, NO, NO));
+        assert(!LTWantsBackgroundAudio(YES, YES, NO, NO));
+        assert(!LTWantsBackgroundAudio(YES, NO, YES, NO));
+        assert(!LTWantsBackgroundAudio(YES, NO, NO, YES));
         assert(!LTBackgroundPlay(player, next));
         player.pauseBySingleClick = 1;
         assert(!LTBackgroundPlay(player, post));

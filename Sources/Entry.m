@@ -24,7 +24,6 @@ extern void LTInstallRing(void);
 extern void LTInstallReadAll(void);
 extern void LTInstallFolders(void);
 extern void LTInstallChatMedia(void);
-extern void LTInstallBatches(void);
 extern void LTInstallLimit(void);
 extern void LTInstallProfile(void);
 extern void LTInstallVisitSettings(void);
@@ -41,7 +40,6 @@ extern void LTInstallVoiceEditor(void);
 extern void LTInstallLayouts(void);
 extern void LTInstallAccent(void);
 extern void LTInstallFont(void);
-extern void LTInstallKeyboard(void);
 extern void LTInstallSearchHistory(void);
 extern void LTInstallRegion(void);
 
@@ -115,11 +113,9 @@ static void LTStart(void) {
             LTInstallReadAll();
             LTInstallFolders();
             LTInstallChatMedia();
-            LTInstallBatches();
             LTInstallLayouts();
             LTInstallAccent();
             LTInstallFont();
-            LTInstallKeyboard();
             LTInstallSearchHistory();
             LTInstallAccountRow();
         }

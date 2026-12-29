@@ -22,6 +22,10 @@ NSURL *LTMediaURL(id source) {
     return firstPublicURL(LTObject(source, @"URLList"));
 }
 
+static NSURL *videoAddress(id address) {
+    return LTMediaURL(address) ?: firstPublicURL(LTObject(address, @"originURLList"));
+}
+
 NSURL *LTOriginalMedia(id post, id photo) {
     if (!LTFlag(post, @"allowDownloadWithoutWatermark")) return nil;
     for (NSString *flag in @[@"disableDownload", @"preventDownload", @"shouldAddCreatorTTSWatermarkWhenDownloading"]) {
@@ -29,7 +33,7 @@ NSURL *LTOriginalMedia(id post, id photo) {
     }
     id address = photo ? LTObject(photo, @"originPhotoURL") :
         LTObject(LTObject(post, @"video"), @"downloadNoWatermarkURL");
-    return LTMediaURL(address) ?: firstPublicURL(LTObject(address, @"originURLList"));
+    return videoAddress(address);
 }
 
 static NSInteger dimension(id model, NSString *field) {
@@ -46,12 +50,6 @@ static NSInteger pixels(id number) {
     return value > 0 && value <= 16384 ? value : 0;
 }
 
-NSInteger LTOriginalVideoResolution(id post) {
-    if (!LTOriginalMedia(post, nil)) return 0;
-    id address = LTObject(LTObject(post, @"video"), @"downloadNoWatermarkURL");
-    return MIN(dimension(address, @"imageWidth"), dimension(address, @"imageHeight"));
-}
-
 static NSInteger quality(id address, id variant) {
     NSInteger width = dimension(address, @"imageWidth"), height = dimension(address, @"imageHeight");
     if (width && height) return MIN(width, height);
@@ -59,16 +57,49 @@ static NSInteger quality(id address, id variant) {
     if (![gear isKindOfClass:NSString.class]) return 0;
     for (NSString *part in [gear.lowercaseString componentsSeparatedByCharactersInSet:
                            NSCharacterSet.alphanumericCharacterSet.invertedSet]) {
-        if ([@[@"720p", @"1080p", @"1440p", @"2160p", @"4320p"] containsObject:part]) return part.integerValue;
+        if ([@[@"720p", @"1080p", @"1440p", @"2160p", @"4320p"] containsObject:part]) {
+            NSInteger size = part.integerValue;
+            if ((width && width < size) || (height && height < size)) return 0;
+            return size;
+        }
     }
     return 0;
 }
 
+static NSInteger primarySize(id video, id primary) {
+    NSInteger width = dimension(primary, @"imageWidth"), height = dimension(primary, @"imageHeight");
+    if (!width) width = pixels(LTObject(video, @"width"));
+    if (!height) height = pixels(LTObject(video, @"height"));
+    return MIN(width, height);
+}
+
+NSInteger LTOriginalVideoResolution(id post) {
+    NSURL *url = LTOriginalMedia(post, nil);
+    if (!url) return 0;
+    id video = LTObject(post, @"video"), address = LTObject(video, @"downloadNoWatermarkURL");
+    NSInteger size = quality(address, nil);
+    if (size) return size;
+    // Missing dimensions on the download model are common. Never attribute
+    // a different rendition's dimensions to the original.
+    id primary = LTObject(video, @"playURL");
+    if ([url isEqual:videoAddress(primary)]) size = primarySize(video, primary);
+    id variants = LTObject(video, @"bitrateModels");
+    if (!size && [variants isKindOfClass:NSArray.class]) {
+        for (id variant in variants) {
+            id candidate = LTObject(variant, @"playAddr");
+            if (![url isEqual:videoAddress(candidate)]) continue;
+            size = quality(candidate, variant);
+            if (size) break;
+        }
+    }
+    NSInteger width = dimension(address, @"imageWidth"), height = dimension(address, @"imageHeight");
+    return (width && width < size) || (height && height < size) ? 0 : size;
+}
+
 NSURL *LTHDVideo(id video, NSInteger *resolution) {
     id primary = LTObject(video, @"playURL");
-    NSURL *best = LTMediaURL(primary);
-    NSInteger size = quality(primary, nil);
-    if (!size) size = MIN(pixels(LTObject(video, @"width")), pixels(LTObject(video, @"height")));
+    NSURL *best = videoAddress(primary);
+    NSInteger size = primarySize(video, primary);
     if (!best || size < 720) { best = nil; size = 0; }
     NSInteger rate = 0;
     id variants = LTObject(video, @"bitrateModels");
@@ -80,10 +111,10 @@ NSURL *LTHDVideo(id video, NSInteger *resolution) {
             id bitrate = LTObject(variant, @"bitrate");
             NSInteger bps = [bitrate isKindOfClass:NSNumber.class] ? [bitrate integerValue] : 0;
             if (candidate == size && bps <= rate) continue;
-            NSURL *url = LTMediaURL(address);
+            NSURL *url = videoAddress(address);
             if (url) { best = url; rate = bps; size = candidate; }
         }
     }
-    *resolution = size;
+    if (resolution) *resolution = size;
     return best;
 }

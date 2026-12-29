@@ -1,6 +1,7 @@
 #import "../Sources/Stories/StoryModel.h"
 #import "../Sources/Stories/Seen.h"
 #import "../Sources/Stories/Ring.h"
+#import "../Sources/Stories/Report.h"
 #include <assert.h>
 
 // Use the arm64 iOS "B" getter encoding even on Intel macOS.
@@ -23,6 +24,45 @@
 @end
 @implementation AWEAwemeModel
 @end
+
+@interface LTReportFixture : NSObject
+@property(nonatomic) NSInteger sent, local, retries;
+@property(nonatomic, strong) id item, author, unlocked;
+@end
+@implementation LTReportFixture
+- (void)reportMarkRead:(id)item { self.sent++; self.item = item; }
+- (void)retryReportMarkReadIfNeeded:(id)item { self.sent++; self.item = item; }
+- (void)markStoryReaded:(id)item { self.local++; self.item = item; }
+- (void)_reportStoryRead:(id)item authorID:(id)author unlocked:(id)flag retryCnt:(NSInteger)count {
+    self.sent++;
+    self.item = item;
+    self.author = author;
+    self.unlocked = flag;
+    self.retries = count;
+}
+@end
+
+static void checkReports(void) {
+    __block BOOL blocked = YES;
+    assert(!LTBindStoryReports(NSObject.class, ^BOOL{ return YES; }));
+    assert(LTBindStoryReports(LTReportFixture.class, ^BOOL{ return blocked; }));
+    LTReportFixture *fixture = [LTReportFixture new];
+    id item = [NSObject new], author = [NSObject new], flag = [NSObject new];
+    [fixture reportMarkRead:item];
+    [fixture retryReportMarkReadIfNeeded:item];
+    [fixture _reportStoryRead:item authorID:author unlocked:flag retryCnt:2];
+    [fixture markStoryReaded:item];
+    assert(fixture.sent == 0 && fixture.local == 1);
+    blocked = NO;
+    [fixture reportMarkRead:item];
+    [fixture retryReportMarkReadIfNeeded:item];
+    [fixture _reportStoryRead:item authorID:author unlocked:flag retryCnt:2];
+    assert(fixture.sent == 3 && fixture.item == item && fixture.author == author);
+    assert(fixture.unlocked == flag && fixture.retries == 2);
+    blocked = YES;
+    [fixture retryReportMarkReadIfNeeded:item];
+    assert(fixture.sent == 3);
+}
 
 int main(void) {
     @autoreleasepool {
@@ -93,8 +133,12 @@ int main(void) {
         second.isStory = YES;
         second.itemID = @"second";
         post.currentPlayingStory = second;
+        assert(!LTCurrentPublicStory(controller));
+        second.status = flags;
+        assert(LTCurrentPublicStory(controller) == second);
         assert([LTDisplayedStoryIdentifier(controller) isEqual:@"second"]);
         second.isExpiredNow = YES;
+        assert(!LTCurrentPublicStory(controller));
         assert(!LTDisplayedStoryIdentifier(controller));
         second.isExpiredNow = NO;
         LTStoryFixture *avatar = [LTStoryFixture new], *model = [LTStoryFixture new], *author = [LTStoryFixture new];
@@ -124,5 +168,6 @@ int main(void) {
         assert(!LTCurrentPublicStory(controller));
         data.currentDisplayingAweme = nil;
         assert(!LTCurrentPublicStory(controller));
+        checkReports();
     }
 }

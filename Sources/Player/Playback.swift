@@ -13,7 +13,6 @@ struct LTPlayback: View {
     @AppStorage("larptok.player.alwaysPip") private var alwaysPip = false
     @AppStorage("larptok.player.autoPip") private var autoPip = false
     @AppStorage("larptok.player.background") private var backgroundAudio = false
-    @AppStorage("larptok.player.audioOnly") private var audioOnly = false
 
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Воспроизведение", "Playback")
@@ -51,10 +50,7 @@ struct LTPlayback: View {
                                    "Automatic playback requires a supported feed video and TikTok lock turned off."))) {
                 Toggle(t("Сохранять включённый PiP", "Keep picture in picture enabled"), isOn: $alwaysPip)
                 Toggle(t("Авто-PiP при сворачивании", "Start PiP automatically"), isOn: $autoPip)
-                Toggle(t("Звук при блокировке экрана", "Audio when screen locks"),
-                       isOn: backgroundAudio ? .constant(true) : $audioOnly)
-                    .disabled(backgroundAudio)
-                Toggle(t("Звук в фоне и при блокировке", "Audio in background and on lock"), isOn: $backgroundAudio)
+                Toggle(t("Звук при сворачивании", "Play audio when minimized"), isOn: $backgroundAudio)
             }
             Section(header: LTSectionHeading(title: t("Жесты", "Gestures"))) {
                 Toggle(t("Отключить лайк двойным тапом", "Disable double-tap likes"), isOn: $doubleTap)

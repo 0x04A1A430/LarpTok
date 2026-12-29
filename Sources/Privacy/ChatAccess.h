@@ -13,6 +13,10 @@ static inline NSArray *LTChatSessionKey(NSString *account, NSString *chat) {
     return account.length && chat.length ? @[account, chat] : nil;
 }
 
+static inline BOOL LTChatSessionMatches(NSString *account, NSString *chat, NSString *current, NSString *visible) {
+    return account.length && chat.length && [account isEqual:current] && [chat isEqual:visible];
+}
+
 static inline NSString *LTChatID(id model) {
     id value = LTObject(LTObject(model, @"conversation"), @"conversationID");
     return [value isKindOfClass:NSString.class] && [value length] && [value length] <= 256 ? [value copy] : nil;
@@ -56,18 +60,34 @@ static inline BOOL LTMaskChatNotice(NSDictionary *settings, id notice) {
 static inline BOOL LTMaskChatText(Class cls, NSUserDefaults *prefs) {
     BOOL installed = NO;
     for (NSString *name in @[@"displayText", @"displayTextWithEmojiIDToken",
-                             @"innerAppPushDisplayText", @"innerAppPushDisplayTextWithEmojiIDToken"]) {
+                             @"innerAppPushDisplayText", @"innerAppPushDisplayTextWithEmojiIDToken",
+                             @"innerPushDistinguishPreviewText"]) {
         SEL sel = NSSelectorFromString(name);
         Method method = LTMethod(cls, sel, "@16@0:8");
         if (!method) continue;
         id (*original)(id, SEL) = (void *)method_getImplementation(method);
+        BOOL custom = [name isEqual:@"innerPushDistinguishPreviewText"];
         class_replaceMethod(cls, sel, imp_implementationWithBlock(^id(id model) {
             NSDictionary *settings = [prefs dictionaryForKey:LTChatKey];
-            if ([settings[@"discreet"] boolValue] && LTNeedsChatLock(settings, LTChatID(model)))
+            if ([settings[@"discreet"] boolValue] && LTNeedsChatLock(settings, LTChatID(model))) {
+                // Custom previews have no guaranteed string type. Suppress the
+                // optional payload instead of returning a mismatched object.
+                if (custom) return nil;
                 return [[prefs stringForKey:@"larptok.selected_language"] isEqual:@"en"] ? @"New message" : @"Новое сообщение";
+            }
             return original(model, sel);
         }), method_getTypeEncoding(method));
         installed = YES;
+    }
+    SEL custom = NSSelectorFromString(@"shouldShowCustomPushPreviewText");
+    Method flag = LTMethod(cls, custom, "B16@0:8");
+    if (flag) {
+        _Bool (*original)(id, SEL) = (void *)method_getImplementation(flag);
+        class_replaceMethod(cls, custom, imp_implementationWithBlock(^_Bool(id model) {
+            NSDictionary *settings = [prefs dictionaryForKey:LTChatKey];
+            if ([settings[@"discreet"] boolValue] && LTNeedsChatLock(settings, LTChatID(model))) return 0;
+            return original(model, custom);
+        }), method_getTypeEncoding(flag));
     }
     return installed;
 }

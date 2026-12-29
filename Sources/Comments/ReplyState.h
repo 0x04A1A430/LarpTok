@@ -14,6 +14,11 @@ static inline bool LTReplySkipEmpty(double height, size_t retries, bool position
 
 enum { LTReplyScanLimit = 12 };
 
+// A successful tap can precede both the loading flag and the new rows.
+static inline bool LTReplyPending(size_t previous, size_t current, double sent, double now) {
+    return current == previous && sent > 0 && now >= sent && now - sent < 3.0;
+}
+
 // UIKit can temporarily remove a footer while inserting the next page. Count
 // consecutive missing views separately from scroll and network waits.
 static inline LTReplyResult LTReplyMissingFooter(size_t *missing) {

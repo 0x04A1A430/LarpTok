@@ -12,6 +12,14 @@ extern NSURL *LTStickerURL(id comment);
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
 static char stickerKey;
+static CGRect mediaRect(UIView *cell, NSString *getter) {
+    UIView *view = LTObject(cell, getter);
+    if (![view isKindOfClass:UIView.class] || ![view isDescendantOfView:cell]) return CGRectZero;
+    for (UIView *node = view; node && node != cell; node = node.superview)
+        if (node.hidden || node.alpha < 0.01) return CGRectZero;
+    return CGRectIntersection(cell.bounds, [view convertRect:view.bounds toView:cell]);
+}
+
 static void stickerButton(UIView *cell) {
     UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
     if (!LTEnabled(@"comments.sticker") || !LTStickerURL(LTObject(cell, @"commentModel"))) {
@@ -23,8 +31,10 @@ static void stickerButton(UIView *cell) {
         UIAction *save = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"square.and.arrow.down"]
             identifier:nil handler:^(UIAction *action) {
                 UIView *source = weakCell;
+                if (!source.window.isKeyWindow || !LTEnabled(@"comments.sticker")) return;
                 NSURL *url = LTStickerURL(LTObject(source, @"commentModel"));
-                if (!url || !source.window) return;
+                if (!url) { [source setNeedsLayout]; return; }
+                LTRecord(@"comments.sticker", 1);
                 LTExportFiles(LTTopController(source.window), @[url], @"Sticker", LTImage);
             }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
@@ -32,8 +42,14 @@ static void stickerButton(UIView *cell) {
         [cell addSubview:button];
         objc_setAssociatedObject(cell, &stickerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    button.frame = CGRectMake(CGRectGetWidth(cell.bounds) - 96, CGRectGetHeight(cell.bounds) - 44, 44, 44);
-    button.hidden = CGRectGetHeight(cell.bounds) < 70;
+    CGRect preview = mediaRect(cell, @"stickerPreview");
+    if (CGRectGetWidth(preview) >= 44 && CGRectGetHeight(preview) >= 44) {
+        button.frame = CGRectMake(CGRectGetMaxX(preview) - 44, CGRectGetMinY(preview), 44, 44);
+        button.hidden = NO;
+    } else {
+        button.frame = CGRectMake(CGRectGetWidth(cell.bounds) - 96, CGRectGetHeight(cell.bounds) - 44, 44, 44);
+        button.hidden = CGRectGetHeight(cell.bounds) < 70 || CGRectGetWidth(cell.bounds) < 96;
+    }
 }
 
 static char photoKey;
@@ -86,9 +102,7 @@ static void photoButton(UIView *cell) {
     if (!photos.count) { button.hidden = YES; return; }
     CGRect preview = CGRectZero;
     for (NSString *name in @[@"multiPhotoPanelView", @"photoPreview"]) {
-        UIView *view = LTObject(cell, name);
-        if (![view isKindOfClass:UIView.class] || view.hidden || view.alpha < 0.01 || ![view isDescendantOfView:cell]) continue;
-        preview = CGRectIntersection(cell.bounds, [view convertRect:view.bounds toView:cell]);
+        preview = mediaRect(cell, name);
         if (CGRectGetWidth(preview) >= 44 && CGRectGetHeight(preview) >= 44) break;
     }
     if (CGRectGetWidth(preview) < 44 || CGRectGetHeight(preview) < 44) { button.hidden = YES; return; }
@@ -118,7 +132,7 @@ static void photoButton(UIView *cell) {
     button.hidden = NO;
 }
 
-static char flagKey, colorKey;
+static char flagKey, colorKey, appliedColorKey;
 
 static NSString *countryFlag(id author) {
     for (NSString *name in @[@"region", @"countryCode", @"accountRegion", @"country"]) {
@@ -156,10 +170,20 @@ static void background(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
     [panels addObject:view];
     UIColor *prior = objc_getAssociatedObject(view, &colorKey);
+    UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
+    // A renderer or theme change can replace the panel's native color while
+    // transparency is active. Never restore the previous theme over it.
+    if (prior && ![applied isEqual:view.backgroundColor]) {
+        objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        prior = nil;
+        applied = nil;
+    }
     if (!LTEnabled(@"comments.transparent")) {
         if (prior) {
             view.backgroundColor = prior;
             objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         return;
     }
@@ -169,8 +193,27 @@ static void background(UIView *view) {
         objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
-    UIColor *color = [prior colorWithAlphaComponent:1 - MIN(100, MAX(0, percent)) / 100.0];
+    CGFloat alpha = CGColorGetAlpha(prior.CGColor) * (1 - MIN(100, MAX(0, percent)) / 100.0);
+    UIColor *color = [prior colorWithAlphaComponent:alpha];
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
+    if (![applied isEqual:color])
+        objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void installCommentCell(NSString *name) {
+    LTAfter(name, @"layoutSubviews", ^(UIView *cell) {
+        [commentCells addObject:cell];
+        styleCell(cell, LTEnabled(@"comments.typography"));
+        flagForCell(cell);
+        stickerButton(cell);
+        photoButton(cell);
+    });
+    LTAfter(name, @"prepareForReuse", ^(UIView *cell) {
+        styleCell(cell, NO);
+        [(UIView *)objc_getAssociatedObject(cell, &flagKey) setHidden:YES];
+        [(UIView *)objc_getAssociatedObject(cell, &stickerKey) setHidden:YES];
+        [(UIView *)objc_getAssociatedObject(cell, &photoKey) setHidden:YES];
+    });
 }
 
 void LTInstallComments(void) {
@@ -199,8 +242,10 @@ void LTInstallComments(void) {
     LTRecord(@"comments.replyPost", post ? 0 : -1);
     LTRecord(@"comments.replyStory", story ? 0 : -1);
     // Keep availability checks and submission in TikTok's own input controller.
-    LTOverrideFlag(input, @"showPhotoButton", @"comments.photoInput", YES, prefs);
-    LTOverrideFlag(input, @"showAudioButton", @"comments.voice", YES, prefs);
+    BOOL photoInput = LTOverrideFlag(input, @"showPhotoButton", @"comments.photoInput", YES, prefs);
+    BOOL voice = LTOverrideFlag(input, @"showAudioButton", @"comments.voice", YES, prefs);
+    LTRecord(@"comments.voice", voice ? 0 : -1);
+    LTRecord(@"comments.photoInput", photoInput ? 0 : -1);
     LTOverrideFlag(NSClassFromString(@"TTKPhotoModeCommentEntranceView"), @"shouldShowPhotoButton", @"comments.photoInput", YES, prefs);
     LTOverrideFlag(input, @"showStickerIcon", @"comments.stickerInput", YES, prefs);
     LTOverrideFlag(input, @"showEmojiOrStickerButton", @"comments.stickerInput", YES, prefs);
@@ -220,9 +265,27 @@ void LTInstallComments(void) {
     LTOverrideFlag(NSClassFromString(@"ABTestCodeGen"), @"enableCommentTakoPrompt", @"comments.hideAI", NO, prefs);
     panels = NSHashTable.weakObjectsHashTable;
     commentCells = NSHashTable.weakObjectsHashTable;
+    NSHashTable<UIView *> *inputBars = NSHashTable.weakObjectsHashTable;
+    LTAfter(@"TTKCommentPanelFakeInputBarView", @"didMoveToWindow", ^(UIView *bar) {
+        if (bar.window) [inputBars addObject:bar];
+        else [inputBars removeObject:bar];
+    });
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.comments.transparency": @38}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isEqual:@"comments.voice"] || [note.object isEqual:@"comments.photoInput"] ||
+                [note.object isEqual:@"comments.stickerInput"]) {
+                SEL refresh = NSSelectorFromString(@"updateWithConfig:");
+                for (UIView *bar in inputBars.allObjects) {
+                    if (!bar.window) continue;
+                    id config = LTObject(bar, @"currentConfig");
+                    Method update = LTMethod(object_getClass(bar), refresh, "v24@0:8@16");
+                    if (!update || ![config isKindOfClass:input]) continue;
+                    ((void (*)(id, SEL, id))method_getImplementation(update))(bar, refresh, config);
+                    [bar setNeedsLayout];
+                }
+                return;
+            }
             if ([note.object isEqual:@"comments.typography"]) {
                 BOOL enabled = LTEnabled(@"comments.typography");
                 for (UIView *cell in commentCells.allObjects) {
@@ -231,7 +294,8 @@ void LTInstallComments(void) {
                 }
                 return;
             }
-            if ([note.object isEqual:@"comments.photo"] || [note.object isEqual:@"comments.sticker"]) {
+            if ([note.object isEqual:@"comments.photo"] || [note.object isEqual:@"comments.sticker"] ||
+                [note.object isEqual:@"comments.flags"]) {
                 for (UIView *cell in commentCells.allObjects) [cell setNeedsLayout];
                 return;
             }
@@ -264,28 +328,9 @@ void LTInstallComments(void) {
     if ([swift isSubclassOfClass:UITableViewCell.class] &&
         ![swift isSubclassOfClass:NSClassFromString(@"AWECommentPanelBaseCell")] &&
         LTMethod(swift, NSSelectorFromString(@"commentModel"), "@16@0:8")) {
-        LTAfter(swiftCell, @"layoutSubviews", ^(id cell) {
-            [commentCells addObject:cell];
-            styleCell(cell, LTEnabled(@"comments.typography"));
-        });
-        LTAfter(swiftCell, @"prepareForReuse", ^(id cell) { styleCell(cell, NO); });
+        installCommentCell(swiftCell);
     }
-    LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) {
-        [commentCells addObject:cell];
-        styleCell(cell, LTEnabled(@"comments.typography"));
-        flagForCell(cell);
-        stickerButton(cell);
-        photoButton(cell);
-    });
-    LTAfter(@"AWECommentPanelBaseCell", @"prepareForReuse", ^(id cell) {
-        styleCell(cell, NO);
-        UILabel *label = objc_getAssociatedObject(cell, &flagKey);
-        label.hidden = YES;
-        UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
-        button.hidden = YES;
-        UIButton *photo = objc_getAssociatedObject(cell, &photoKey);
-        photo.hidden = YES;
-    });
+    installCommentCell(@"AWECommentPanelBaseCell");
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
         background(LTObject(controller, @"viewIfLoaded"));
     });

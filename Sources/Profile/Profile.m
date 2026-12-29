@@ -65,6 +65,8 @@ static void selectStory(UIViewController *page, UIViewController *top, NSString 
     NSString *account = [viewerAccount() copy];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     BOOL mark = LTEnabled(@"story.localSeen");
+    NSDictionary *saved = mark && LTStoryIdentifier(account) ? [prefs dictionaryForKey:LTSeenKey(account)] : nil;
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     NSString *heading = preview ? LTTitle(@"Просмотр в iOS", @"Preview in iOS") : LTTitle(@"Сохранить историю", @"Save story");
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:heading
         message:stories.count ? nil : LTTitle(@"Нет доступных историй.", @"No available stories.")
@@ -74,11 +76,13 @@ static void selectStory(UIViewController *page, UIViewController *top, NSString 
         NSString *kind = LTFlag(post, @"isStoryPhoto") ? LTTitle(@"Фото", @"Photo") : LTTitle(@"Видео", @"Video");
         NSString *date = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
         NSString *title = [NSString stringWithFormat:@"%@ · %@", kind, date];
-        if (mark && LTStoryRemainingForItem(prefs, account, identifier, NSDate.date.timeIntervalSince1970))
+        if (LTStoryRemaining(saved[identifier], now))
             title = [title stringByAppendingString:LTTitle(@" · Просмотрено", @" · Seen")];
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             // A profile may refresh while the chooser is open. Never export from a stale URL.
-            for (id current in storiesForPage(page, owner)) {
+            NSString *viewer = viewerAccount();
+            BOOL sameViewer = (!account && !viewer) || [account isEqual:viewer];
+            for (id current in sameViewer ? storiesForPage(page, owner) : @[]) {
                 if (![identifier isEqual:stringField(current, @"itemID")]) continue;
                 NSArray *urls = LTProfileStoryURLs(current, owner);
                 if (!urls.count) break;

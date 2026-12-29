@@ -1,6 +1,7 @@
 #pragma once
 #import "../ModelAccess.h"
 #import "Seen.h"
+#import "StoryModel.h"
 
 static inline unsigned LTRingRGB(NSInteger choice) {
     static const unsigned palette[] = {0, 0xFF397E, 0x00CDBF, 0x995BFF, 0xFF871F, 0x25C86A};
@@ -40,7 +41,7 @@ static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *pref
     id source = LTObject(owner, @"aweme");
     if (source && source != post) return 0;
     id group = LTObject(post, @"userStory");
-    NSArray *stories = LTObject(group, @"stories") ?: LTObject(group, @"immutableStories");
+    NSArray *stories = LTObject(group, @"stories") ?: LTObject(group, @"immutableStories") ?: LTObject(group, @"items");
     if (!stories && (LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory"))) stories = @[post];
     if (![stories isKindOfClass:NSArray.class] || stories.count < count || stories.count > 512) return 0;
     NSDictionary *saved = [prefs dictionaryForKey:LTSeenKey(account)];
@@ -48,8 +49,7 @@ static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *pref
     NSTimeInterval remaining = 86400;
     NSMutableSet *identifiers = [NSMutableSet set];
     for (id story in stories) {
-        if (LTFlag(story, @"isExpiredNow") || LTFlag(story, @"isExpired") ||
-            LTFlag(LTObject(story, @"status"), @"deleted")) continue;
+        if (LTStoryUnavailable(story)) continue;
         NSString *item = LTObject(story, @"itemID");
         if (!LTStoryIdentifier(item) || !(LTFlag(story, @"isStory") || LTFlag(story, @"isTikTokStory")) ||
             ![user isEqual:LTObject(LTObject(story, @"author"), @"userID")]) return 0;

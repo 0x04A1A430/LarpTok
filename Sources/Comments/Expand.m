@@ -1,7 +1,7 @@
 #import "../Runtime.h"
 #import "Expand.h"
 
-static char lastCountKey, scheduledKey, collapsedKey;
+static char lastCountKey, scheduledKey, collapsedKey, sentKey;
 static LTReplyBudget budget;
 
 static BOOL visibleFooter(UIView *view) {
@@ -23,11 +23,17 @@ LTReplyResult LTStepReply(id footer) {
     id model = LTObject(footer, @"subCommentInfo");
     if (!model || objc_getAssociatedObject(model, &collapsedKey) || !visibleFooter(footer)) return LTReplyFinished;
     if (LTRepliesLoading(footer, model)) return LTReplyWaiting;
-    if (!LTCanExpandReplies(footer, model, objc_getAssociatedObject(model, &lastCountKey))) return LTReplyFinished;
-    if (LTReplyWait(&budget, NSProcessInfo.processInfo.systemUptime) > 0) return LTReplyLimited;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSNumber *last = objc_getAssociatedObject(model, &lastCountKey);
     NSArray *comments = LTObject(model, @"subComments");
+    if (comments && ![comments isKindOfClass:NSArray.class]) return LTReplyFinished;
+    if (last && LTReplyPending(last.unsignedIntegerValue, comments.count,
+        [objc_getAssociatedObject(model, &sentKey) doubleValue], now)) return LTReplyWaiting;
+    if (!LTCanExpandReplies(footer, model, last)) return LTReplyFinished;
+    if (LTReplyWait(&budget, now) > 0) return LTReplyLimited;
     objc_setAssociatedObject(model, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if ([footer accessibilityActivate]) {
+        objc_setAssociatedObject(model, &sentKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         LTRecord(@"comments.expandAll", 1);
         return LTReplySent;
     }
@@ -111,8 +117,11 @@ void LTInstallExpand(void) {
             if (info && (LTEnabled(@"comments.expandAll") || LTBatchRunning(view) || objc_getAssociatedObject(info, &collapsedKey))) {
                 objc_setAssociatedObject(info, &collapsedKey, hide ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 NSArray *comments = LTObject(info, @"subComments");
-                if (!hide && [comments isKindOfClass:NSArray.class])
+                if (!hide && [comments isKindOfClass:NSArray.class]) {
                     objc_setAssociatedObject(info, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    objc_setAssociatedObject(info, &sentKey, @(NSProcessInfo.processInfo.systemUptime),
+                                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
             }
             original(view, tap, sender);
         }), method_getTypeEncoding(handler));

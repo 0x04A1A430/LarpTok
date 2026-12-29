@@ -1,5 +1,5 @@
-#import "../Runtime.h"
-#import "Batches.h"
+#import "../Sources/Runtime.h"
+#import "../Sources/Chat/Batches.h"
 #import <PhotosUI/PhotosUI.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>

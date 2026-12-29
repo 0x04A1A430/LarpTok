@@ -25,6 +25,20 @@ int main(void) {
         assert(!LTDraftSingleClip(@{@"clips":@[original, original]}));
         assert(!LTDraftSingleClip(@{@"clips":@[original], @"render":original}));
         assert(!LTDraftSingleClip(@{@"clips":@[[NSURL fileURLWithPath:@"/photo.heic"]]}));
+        assert(LTDraftSingleClip(@{@"videoFile":original, @"clips":@[]}) == original);
+        assert(!LTDraftSingleClip(@{@"videoFile":original, @"render":original}));
+        assert(!LTDraftSingleClip(@{@"videoFile":original, @"clips":@[original, original]}));
+        assert(!LTDraftSingleClip(@{@"videoFile":NSNull.null}));
+        NSURL *voice = [NSURL fileURLWithPath:[folder stringByAppendingPathComponent:@"voice.M4A"]];
+        assert(LTDraftAudio(voice) && !LTDraftVideo(voice) && !LTDraftImage(voice));
+        assert(LTDraftFile(home, folder, voice.path));
+        assert(!LTDraftFile(home, folder, [folder stringByAppendingPathComponent:@"../other/voice.M4A"]));
+        assert(LTDraftImage([NSURL fileURLWithPath:@"/cover.JPG"]) && !LTDraftAudio(original));
+        NSDictionary *timeline = @{@"clips":@[original, original], @"ranges":@[@[@1, @3], @[@2, @5]]};
+        NSDictionary *full = LTDraftFullTimeline(timeline);
+        assert([full[@"clips"] isEqual:timeline[@"clips"]]);
+        assert([timeline[@"ranges"] count] == 2 && ![full[@"ranges"] count]);
+        assert(LTDraftFullTimeline(full) == full);
         DraftFixture *draft = [DraftFixture new];
         assert(!LTDraftRemix(draft));
         draft.duetSourceAwemeJSON = [@"{}" dataUsingEncoding:NSUTF8StringEncoding];
@@ -39,6 +53,8 @@ int main(void) {
         NSArray *cuts = LTDraftRanges(data, 1);
         assert(cuts.count == 1 && [cuts[0][0] doubleValue] == 0.25 && [cuts[0][1] doubleValue] == 2);
         for (id part in @[@{@"startSeconds":@(-1), @"durationSeconds":@1},
+                          @{@"startSeconds":@NO, @"durationSeconds":@1},
+                          @{@"startSeconds":@1, @"durationSeconds":@YES},
                           @{@"startSeconds":@1, @"durationSeconds":@0},
                           @{@"startSeconds":@1, @"durationSeconds":@"3"}, NSNull.null]) {
             NSData *invalid = [NSJSONSerialization dataWithJSONObject:@[part] options:0 error:NULL];

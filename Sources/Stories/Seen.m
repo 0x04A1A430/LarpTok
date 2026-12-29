@@ -7,6 +7,7 @@
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, copy) NSString *account, *item;
 @property(nonatomic) NSTimeInterval expiration;
+@property(nonatomic) BOOL enabled;
 @end
 
 @implementation LTStorySeen
@@ -26,8 +27,7 @@
     if (!window.isKeyWindow || window.windowScene.activationState != UISceneActivationStateForegroundActive ||
         !page || page.presentedViewController || view.hidden || view.alpha < 0.01 ||
         (page.navigationController && page.navigationController.visibleViewController != page) ||
-        !CGRectIntersectsRect(window.bounds, [view convertRect:view.bounds toView:window]) ||
-        !LTEnabled(@"story.localSeen")) {
+        !CGRectIntersectsRect(window.bounds, [view convertRect:view.bounds toView:window]) || !self.enabled) {
         if (!self.hidden) self.hidden = YES;
         return;
     }
@@ -55,18 +55,25 @@
     if (self.hidden != hidden) self.hidden = hidden;
 }
 
-- (void)didMoveToWindow {
-    [super didMoveToWindow];
+- (void)updateTimer:(NSNotification *)note {
+    if ([note.name isEqual:@"LTOptionChanged"] && ![note.object isEqual:@"story.localSeen"]) return;
+    self.enabled = LTEnabled(@"story.localSeen");
     [self.timer invalidate];
     self.timer = nil;
     self.hidden = YES;
-    self.item = nil;
-    if (!self.window) return;
+    if (!self.enabled || !self.window || [note.name isEqual:UIApplicationWillResignActiveNotification] ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     __weak LTStorySeen *weak = self;
     self.timer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:YES block:^(NSTimer *timer) {
         [weak tick];
     }];
     self.timer.tolerance = 0.1;
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    self.item = nil;
+    [self updateTimer:nil];
 }
 @end
 
@@ -85,6 +92,10 @@ void LTUpdateStorySeen(UIViewController *page) {
         seen = [LTStorySeen new];
         [NSNotificationCenter.defaultCenter addObserver:seen selector:@selector(historyReset:)
             name:@"LTStoryHistoryReset" object:nil];
+        for (NSString *name in @[@"LTOptionChanged", UIApplicationWillResignActiveNotification,
+                                 UIApplicationDidBecomeActiveNotification]) {
+            [NSNotificationCenter.defaultCenter addObserver:seen selector:@selector(updateTimer:) name:name object:nil];
+        }
         seen.hidden = YES;
         seen.page = page;
         seen.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];

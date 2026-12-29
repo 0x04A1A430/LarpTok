@@ -6,6 +6,8 @@ extern UIViewController *LTVisibleChatPage(NSString *identifier);
 extern void LTShowStreakHub(void);
 extern void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTimeInterval end);
 
+static NSTimer *pending;
+
 static void checkReminder(id component, id updatedModel) {
     if (!LTEnabled(@"chat.streakReminder")) return;
     if (!NSThread.isMainThread) return;
@@ -18,14 +20,31 @@ static void checkReminder(id component, id updatedModel) {
         id model = updatedModel ?: LTObject(owner, @"streakModel");
         NSTimeInterval now = NSDate.date.timeIntervalSince1970;
         BOOL valid = updatedModel ? LTFlag(model, @"validityPeriod") : LTFlag(owner, @"hasValidStreak");
-        NSTimeInterval end = valid ? LTStreakDeadline(model, now) : 0;
         NSString *chat = LTObject(model, @"conversationID");
-        if (updatedModel && (![chat isKindOfClass:NSString.class] || ![chat isEqual:LTChatID(owner)] || !valid)) return;
+        if (updatedModel && (![chat isKindOfClass:NSString.class] || ![chat isEqual:LTChatID(owner)])) return;
+        if (!valid && !chat) chat = LTChatID(owner);
         UIViewController *page = LTVisibleChatPage(chat);
         if (!page) return;
-        if (LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) return;
+        [pending invalidate];
+        pending = nil;
+        NSTimeInterval scheduled = 0;
+        NSTimeInterval end = valid ? LTStreakDeadline(model, now, &scheduled) : 0;
         NSString *title = page.navigationItem.title ?: page.title;
         LTUpdateStreakHub(account, chat, title, end);
+        if (LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) return;
+        // A chat can remain open across the reminder boundary without another model update.
+        if (scheduled) {
+            __weak id weakModel = updatedModel;
+            BOOL explicitModel = updatedModel != nil;
+            pending = [NSTimer scheduledTimerWithTimeInterval:scheduled - now repeats:NO block:^(NSTimer *timer) {
+                if (timer != pending) return;
+                pending = nil;
+                id current = weak, snapshot = weakModel;
+                if (!current || (explicitModel && !snapshot) || ![account isEqual:LTStreakAccount()] ||
+                    !LTVisibleChatPage(chat)) return;
+                checkReminder(current, snapshot);
+            }];
+        }
         if (!end) return;
         if (!LTClaimStreakReminder(NSUserDefaults.standardUserDefaults, account, chat, now, end)) return;
         NSString *time = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:end]
@@ -65,6 +84,13 @@ static NSString *metric(id model, NSString *getter, NSString *label) {
 }
 
 void LTInstallStreak(void) {
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) {
+            if ([note.object isEqual:@"chat.streakReminder"] && !LTEnabled(@"chat.streakReminder")) {
+                [pending invalidate];
+                pending = nil;
+            }
+        }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTStreakHub" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { LTShowStreakHub(); }];
     Class cls = NSClassFromString(@"AWEIMChatRoomStreakComponent");

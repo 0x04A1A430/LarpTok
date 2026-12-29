@@ -1,9 +1,17 @@
 #import "../Runtime.h"
+#import "Report.h"
 
 extern void LTInstallStoryButton(void);
 
 void LTInstallStories(void) {
     LTInstallStoryButton();
+    BOOL available = LTBindStoryReports(NSClassFromString(@"TTKStoryManager"), ^BOOL{
+        if (!LTEnabled(@"story.noReport")) return NO;
+        LTRecord(@"story.noReport", 1);
+        return YES;
+    });
+    LTRecord(@"story.noReport", available ? 0 : -1);
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.story.reportAvailable": @(available)}];
     Class gestures = NSClassFromString(@"TTKStoryFeedGestureManager");
     SEL tap = NSSelectorFromString(@"onDoubleTap:");
     Method m = LTMethod(gestures, tap, "v24@0:8@16");

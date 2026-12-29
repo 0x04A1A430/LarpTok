@@ -13,6 +13,8 @@
 - (NSString *)displayTextWithEmojiIDToken { return @"emoji"; }
 - (NSString *)innerAppPushDisplayText { return @"banner"; }
 - (NSString *)innerAppPushDisplayTextWithEmojiIDToken { return @"bannerEmoji"; }
+- (NSString *)innerPushDistinguishPreviewText { return @"custom"; }
+- (_Bool)shouldShowCustomPushPreviewText { return self.visible; }
 - (_Bool)needShowContent { return self.visible; }
 - (id)message { assert(0); return nil; }
 @end
@@ -23,6 +25,10 @@ int main(void) {
         ChatFixture *item = [ChatFixture new];
         item.visible = 1;
         assert(!LTChatSessionKey(nil, @"b") && !LTChatSessionKey(@"uid", nil));
+        assert(!LTChatSessionMatches(nil, @"a", nil, @"a"));
+        assert(!LTChatSessionMatches(@"uid", @"a", @"other", @"a"));
+        assert(!LTChatSessionMatches(@"uid", @"a", @"uid", @"b"));
+        assert(LTChatSessionMatches(@"uid", @"a", @"uid", @"a"));
         assert(![LTChatSessionKey(@"uid", @"b") isEqual:LTChatSessionKey(@"other", @"b")]);
         assert(![LTChatSessionKey(@"uid", @"b") isEqual:LTChatSessionKey(@"uid", @"a")]);
         assert(!LTMaskChatText(NSObject.class, prefs));
@@ -41,6 +47,11 @@ int main(void) {
         item.conversationID = @"a";
         assert([LTChatID(item) isEqual:@"a"] && ![item needShowContent]);
         assert([item.displayText isEqual:@"Новое сообщение"]);
+        assert(!item.shouldShowCustomPushPreviewText && !item.innerPushDistinguishPreviewText);
+        [prefs setObject:@{@"enabled": @YES, @"discreet": @NO} forKey:LTChatKey];
+        assert(item.shouldShowCustomPushPreviewText && [item.innerPushDistinguishPreviewText isEqual:@"custom"]);
+        [prefs setObject:selected forKey:LTChatKey];
+        assert(!item.shouldShowCustomPushPreviewText && !item.innerPushDistinguishPreviewText);
         [prefs setObject:@"en" forKey:@"larptok.selected_language"];
         assert([item.innerAppPushDisplayText isEqual:@"New message"]);
         assert([item.innerAppPushDisplayTextWithEmojiIDToken isEqual:@"New message"]);
@@ -48,6 +59,7 @@ int main(void) {
         item.conversationID = @"b";
         assert(!LTNeedsChatLock(selected, LTChatID(item)) && [item needShowContent]);
         assert([item.displayText isEqual:@"preview"] && [item.innerAppPushDisplayText isEqual:@"banner"]);
+        assert(item.shouldShowCustomPushPreviewText && [item.innerPushDistinguishPreviewText isEqual:@"custom"]);
         item.polymericCids = [NSSet setWithObjects:@"b", @"a", nil];
         assert(![item needShowContent]);
         item.polymericCids = nil;
@@ -56,6 +68,7 @@ int main(void) {
         item.reshowCids = [NSSet setWithObject:@"b"];
         assert([item needShowContent]);
         item.visible = 0;
+        assert(!item.shouldShowCustomPushPreviewText);
         assert(![item needShowContent]);
         [prefs setObject:@{@"enabled": @YES} forKey:LTChatKey];
         assert(![item needShowContent]);

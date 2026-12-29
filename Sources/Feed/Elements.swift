@@ -2,8 +2,8 @@ import SwiftUI
 
 enum LTElements {
     private static func voiceFileHint(_ t: LTLabels) -> String {
-        t("Нажмите «Аудио» или коснитесь поля двумя пальцами. M4A можно скопировать на 2 минуты или отправить через меню iOS.",
-          "Tap Audio or tap the field with two fingers. Copy M4A for 2 minutes or share through iOS.")
+        t("Нажмите «Аудио» или коснитесь поля двумя пальцами. Если поле принимает M4A, доступна вставка. Иначе сохраните файл или поделитесь им через iOS.",
+          "Tap Audio or tap the field with two fingers. Insert M4A into compatible fields, or save and share the file via iOS.")
     }
 
     static func section(_ t: LTLabels) -> LTSection {
@@ -48,11 +48,6 @@ enum LTElements {
                 LTOption("display.timestamp", t("Дата публикации", "Publication date")),
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
-            LTRow("batches", t("Медиа по частям", "Media batches")) {
-                Button(t("Медиа по частям", "Media batches")) {
-                    NotificationCenter.default.post(name: Notification.Name("LTMediaBatches"), object: nil)
-                }
-            },
             LTRow("voiceEditor", t("Редактор голоса", "Voice editor")) {
                 Button(t("Редактор голоса", "Voice editor")) {
                     NotificationCenter.default.post(name: Notification.Name("LTVoiceEditor"), object: nil)
@@ -154,12 +149,17 @@ enum LTElements {
             },
             .options("story", t("Истории", "Stories"), [
                 LTOption("story.localSeen", t("Отмечать повторные просмотры на устройстве", "Mark repeat views on this device"),
-                         note: t("Отметки на этом устройстве до 24 часов. TikTok по-прежнему видит просмотр.", "Local marks last up to 24 hours. TikTok still sees views.")),
+                         note: t("Отметки хранятся на устройстве до 24 часов. Отправка отчёта настраивается отдельно.", "Local marks last up to 24 hours. View reporting is a separate setting.")),
                 LTOption("story.customRing", t("Своё кольцо историй", "Custom story ring")),
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),
                 LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
-                LTOption("story.loop", t("Повторять видео", "Loop videos"))
+                LTOption("story.loop", t("Повторять видео", "Loop videos")),
+                LTOption("story.noReport", t("Не отправлять отчёт о просмотре", "Suppress story view reports"),
+                         note: UserDefaults.standard.bool(forKey: "larptok.story.reportAvailable")
+                            ? t("Блокирует известные отчёты TikTok. Анонимность не гарантирована.",
+                                "Blocks known TikTok reports. Anonymity is not guaranteed.")
+                            : t("Недоступно в этой версии TikTok.", "Unavailable on this TikTok version."))
             ]),
             LTRow("visitSettings", t("История просмотров профиля", "Profile view history")) {
                 Button(t("История просмотров профиля", "Profile view history")) {

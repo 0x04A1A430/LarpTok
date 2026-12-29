@@ -35,12 +35,13 @@ static void openExternal(NSURL *url, void (^completion)(BOOL)) {
     // launch must fall back locally, without another attempt by the caller.
     static NSMutableDictionary *opening;
     if (!opening) opening = [NSMutableDictionary dictionary];
-    if (!LTBeginLink(opening, url, completion)) return;
+    NSURL *identity = LTBrowserIdentity(url);
+    if (!LTBeginLink(opening, identity, completion)) return;
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
         LTRecord(success ? @"media.externalBrowser" : @"media.externalFailed", 1);
-        LTFinishLink(opening, url, success);
+        LTFinishLink(opening, identity, success);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            [opening removeObjectForKey:url];
+            [opening removeObjectForKey:identity];
         });
     }];
 }

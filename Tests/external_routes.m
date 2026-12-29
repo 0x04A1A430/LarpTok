@@ -30,6 +30,16 @@ int main(void) {
         assert([LTStickerDestination(nil, url) isEqual:url]);
         assert([LTStickerDestination(@"", article) isEqual:url]);
         assert([LTStickerDestination(article, url) isEqual:url]);
+        NSURL *mixed = LTDirectWebLink(@"HTTPS://JOURNAL.Example.ORG/articles/123");
+        assert(mixed && [LTBrowserIdentity(mixed) isEqual:url]);
+        assert([LTStickerDestination(mixed, url) isEqual:url]);
+        assert(!LTStickerDestination(@"https://journal.example.org/Articles/123", url));
+        assert(!LTStickerDestination(@"https://journal.example.org/articles/123/", url));
+        assert(LTExternalProfileURL(@"HtTpS://X.COM/Test_User"));
+        assert(!LTExternalProfileURL(@"HTTPS://X.COM/Login"));
+        assert(!LTDirectWebLink(@"HTTPS://JOURNAL.Example.ORG/REDIRECT/123"));
+        assert(!LTDirectWebLink(@"HTTPS://JOURNAL.Example.ORG/CHECKOUT"));
+        assert(!LTDirectWebLink(@"HTTPS://JOURNAL.Example.ORG/Article?value=x"));
         assert(!LTStickerDestination(@"app://article/1", article));
         assert(!LTStickerDestination(@"https://other.example.org/articles/1", article));
         assert(!LTStickerDestination(article, nil));
@@ -52,6 +62,10 @@ int main(void) {
         NSURLRequest *source = [NSURLRequest requestWithURL:[NSURL URLWithString:@"https://journal.example.org"]];
         NSURLRequest *same = [NSURLRequest requestWithURL:[NSURL URLWithString:@"https://JOURNAL.example.org/"]];
         assert(!LTExternalWebURL(source, same));
+        NSURLRequest *current = [NSURLRequest requestWithURL:url];
+        assert(!LTExternalWebURL(current, [NSURLRequest requestWithURL:mixed]));
+        NSURL *folder = [NSURL URLWithString:[article stringByAppendingString:@"/"]];
+        assert([LTExternalWebURL(current, [NSURLRequest requestWithURL:folder]) isEqual:folder]);
         assert([LTExternalWebURL(source, [NSURLRequest requestWithURL:url]) isEqual:url]);
     }
 }

@@ -98,7 +98,7 @@ static NSMutableDictionary<NSArray *, NSNumber *> *departures;
     if (self.attempt || self.inactive || self.away || !self.window.isKeyWindow) return;
     NSString *chat = LTChatID(self.page);
     NSString *account = LTChatAccount();
-    if (!chat || ![chat isEqual:self.chat]) {
+    if (!LTChatSessionMatches(account, chat, self.account, self.chat)) {
         [self refresh];
         self.message.text = LTTitle(@"Чат ещё загружается. Повторите попытку.", @"Chat is loading. Try again.");
         return;
@@ -117,8 +117,8 @@ static NSMutableDictionary<NSArray *, NSNumber *> *departures;
                 guard.attempt = nil;
                 guard.button.enabled = YES;
                 NSString *current = LTChatAccount();
-                if (!success || guard.away || !guard.window || ![chat isEqual:LTChatID(guard.page)] ||
-                    (account != current && ![account isEqual:current]) ||
+                if (!success || guard.away || !guard.window ||
+                    !LTChatSessionMatches(account, chat, current, LTChatID(guard.page)) ||
                     guard.window.windowScene.activationState == UISceneActivationStateBackground) {
                     guard.message.text = error.localizedDescription ?: LTTitle(@"Повторите попытку.", @"Try again.");
                     return;
@@ -197,6 +197,14 @@ UIViewController *LTVisibleChatPage(NSString *identifier) {
     return !page.presentedViewController && [identifier isEqual:LTChatID(page)] ? page : nil;
 }
 
+static void resetSessions(void) {
+    [departures removeAllObjects];
+    for (LTChatGuard *guard in guards.allObjects) {
+        [guard reset];
+        [guard refresh];
+    }
+}
+
 void LTInstallChatLocks(void) {
     guards = NSHashTable.weakObjectsHashTable;
     departures = [NSMutableDictionary dictionary];
@@ -207,6 +215,14 @@ void LTInstallChatLocks(void) {
     LTRecord(@"chat.lock", rooms ? 0 : -1);
     LTRecord(@"chat.preview", previews ? 0 : -1);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    // Login/logout can reuse the same controller and account id before another
+    // layout pass. Invalidate the grace window and pending authentication now.
+    for (NSString *event in @[@"didFinishLogin", @"didFinishLogout"]) {
+        LTAfter(@"TTKInboxWidgetViewController", event, ^(id owner) {
+            if (NSThread.isMainThread) resetSessions();
+            else dispatch_async(dispatch_get_main_queue(), ^{ resetSessions(); });
+        });
+    }
     [center addObserverForName:@"LTChangeChatLocks" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         UIViewController *page = nil;
         for (LTChatGuard *guard in guards.allObjects) {
@@ -216,18 +232,15 @@ void LTInstallChatLocks(void) {
         }
         LTShowChatSettings(page, rooms, previews || text);
     }];
-    for (NSString *event in @[@"LTChatLocksChanged", UISceneWillDeactivateNotification,
+    [center addObserverForName:@"LTChatLocksChanged" object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { resetSessions(); }];
+    for (NSString *event in @[UISceneWillDeactivateNotification,
                               UISceneDidEnterBackgroundNotification, UISceneDidActivateNotification]) {
         [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            BOOL changed = [event isEqual:@"LTChatLocksChanged"];
-            if (changed) [departures removeAllObjects];
             for (LTChatGuard *guard in guards.allObjects) {
-                if (changed) [guard reset];
-                else if (guard.window.windowScene != note.object) continue;
-                else {
-                    guard.inactive = ![event isEqual:UISceneDidActivateNotification];
-                    if ([event isEqual:UISceneDidEnterBackgroundNotification]) [guard leave];
-                }
+                if (guard.window.windowScene != note.object) continue;
+                guard.inactive = ![event isEqual:UISceneDidActivateNotification];
+                if ([event isEqual:UISceneDidEnterBackgroundNotification]) [guard leave];
                 [guard refresh];
             }
         }];

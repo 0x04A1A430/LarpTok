@@ -70,14 +70,12 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     __weak UIAlertController *weakSheet = sheet;
     UIAlertAction *save = [UIAlertAction actionWithTitle:LTTitle(@"Сохранить", @"Save")
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            NSString *value = [weakSheet.textFields.firstObject.text stringByTrimmingCharactersInSet:
-                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSString *value = LTStreakText(weakSheet.textFields.firstObject.text);
             if (value.length && [account isEqual:LTStreakAccount()]) [prefs setObject:value forKey:key];
         }];
-    save.enabled = prior.length > 0;
+    save.enabled = LTStreakText(prior).length > 0;
     [sheet.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action) {
-        save.enabled = [weakSheet.textFields.firstObject.text stringByTrimmingCharactersInSet:
-            NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+        save.enabled = LTStreakText(weakSheet.textFields.firstObject.text).length > 0;
     }] forControlEvents:UIControlEventEditingChanged];
     [sheet addAction:save];
     if (prior.length) {
@@ -235,13 +233,17 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
         field.text = [NSUserDefaults.standardUserDefaults stringForKey:self.templateKey];
     }];
     __weak UIAlertController *weakSheet = sheet;
-    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Скопировать свой текст", @"Copy my message")
+    UIAlertAction *copy = [UIAlertAction actionWithTitle:LTTitle(@"Скопировать свой текст", @"Copy my message")
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            NSString *text = [weakSheet.textFields.firstObject.text stringByTrimmingCharactersInSet:
-                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSString *text = LTStreakText(weakSheet.textFields.firstObject.text);
             if (!text.length || ![account isEqual:LTStreakAccount()]) return;
             [self copyText:text entry:entry account:account];
-        }]];
+        }];
+    copy.enabled = LTStreakText(sheet.textFields.firstObject.text).length > 0;
+    [sheet.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action) {
+        copy.enabled = LTStreakText(weakSheet.textFields.firstObject.text).length > 0;
+    }] forControlEvents:UIControlEventEditingChanged];
+    [sheet addAction:copy];
     for (NSString *text in @[LTTitle(@"Привет! Как дела?", @"Hey! How are you?"),
                             LTTitle(@"Продлим серию?", @"Keep our streak going?"),
                             LTTitle(@"Не забудь про нашу серию!", @"Remember our streak!")]) {

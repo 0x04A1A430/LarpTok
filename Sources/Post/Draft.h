@@ -5,6 +5,18 @@ static inline BOOL LTDraftText(id value) {
     return [value isKindOfClass:NSString.class] && [value length] && ![value isEqual:@"0"];
 }
 
+static inline BOOL LTDraftVideo(NSURL *url) {
+    return url && [@[@"mp4", @"mov", @"m4v"] containsObject:url.pathExtension.lowercaseString];
+}
+
+static inline BOOL LTDraftAudio(NSURL *url) {
+    return url && [@[@"m4a", @"wav", @"aac", @"caf", @"mp3"] containsObject:url.pathExtension.lowercaseString];
+}
+
+static inline BOOL LTDraftImage(NSURL *url) {
+    return url && [@[@"jpg", @"jpeg", @"png", @"heic", @"heif"] containsObject:url.pathExtension.lowercaseString];
+}
+
 static inline NSString *LTDraftFile(NSString *home, NSString *folder, NSString *path) {
     if (!LTDraftText(home) || !LTDraftText(folder) || !LTDraftText(path) ||
         !home.isAbsolutePath || !folder.isAbsolutePath || !path.isAbsolutePath) return nil;
@@ -13,9 +25,9 @@ static inline NSString *LTDraftFile(NSString *home, NSString *folder, NSString *
     NSString *directory = folder.stringByResolvingSymlinksInPath;
     NSString *file = path.stringByResolvingSymlinksInPath;
     if (![directory hasPrefix:[root stringByAppendingString:@"/"]] ||
-        ![file hasPrefix:[directory stringByAppendingString:@"/"]] ||
-        ![@[@"mp4", @"mov", @"m4v", @"jpg", @"jpeg", @"png", @"heic", @"heif"] containsObject:file.pathExtension.lowercaseString]) return nil;
-    return file;
+        ![file hasPrefix:[directory stringByAppendingString:@"/"]]) return nil;
+    NSURL *url = [NSURL fileURLWithPath:file isDirectory:NO];
+    return LTDraftVideo(url) || LTDraftImage(url) || LTDraftAudio(url) ? file : nil;
 }
 
 static inline NSString *LTDraftPath(id candidate) {
@@ -43,14 +55,18 @@ static inline BOOL LTDraftRemix(id draft) {
     return NO;
 }
 
-static inline BOOL LTDraftVideo(NSURL *url) {
-    return url && [@[@"mp4", @"mov", @"m4v"] containsObject:url.pathExtension.lowercaseString];
-}
-
 static inline NSURL *LTDraftSingleClip(NSDictionary *snapshot) {
     NSArray<NSURL *> *clips = snapshot[@"clips"];
-    NSURL *url = clips.count == 1 ? clips.firstObject : nil;
-    return url.isFileURL && LTDraftVideo(url) && ![url isEqual:snapshot[@"render"]] ? url : nil;
+    NSURL *url = clips.count == 1 ? clips.firstObject : (!clips.count ? snapshot[@"videoFile"] : nil);
+    return [url isKindOfClass:NSURL.class] && url.isFileURL && LTDraftVideo(url) &&
+        ![url isEqual:snapshot[@"render"]] ? url : nil;
+}
+
+static inline NSDictionary *LTDraftFullTimeline(NSDictionary *snapshot) {
+    if (![snapshot[@"ranges"] count]) return snapshot;
+    NSMutableDictionary *full = snapshot.mutableCopy;
+    full[@"ranges"] = @[];
+    return full.copy;
 }
 
 static inline NSURL *LTDraftLocalFile(id candidate, NSString *task, NSString *directory) {
@@ -61,7 +77,7 @@ static inline NSURL *LTDraftLocalFile(id candidate, NSString *task, NSString *di
         SEL resolve = NSSelectorFromString(@"absolutePathFrom:taskID:");
         Method full = LTMethod(object_getClass(utils), resolve, "@32@0:8@16@24");
         if (!full) return nil;
-        path = ((id (*)(id, SEL, id, id))method_getImplementation(full))(utils, resolve, path, task);
+        path = LTDraftPath(((id (*)(id, SEL, id, id))method_getImplementation(full))(utils, resolve, path, task));
     }
     NSString *file = LTDraftFile(NSHomeDirectory(), directory, path);
     if (!file) return nil;
@@ -86,7 +102,9 @@ static inline NSArray *LTDraftRanges(id data, NSUInteger count) {
     for (id part in ranges) {
         if (![part isKindOfClass:NSDictionary.class]) return nil;
         NSNumber *start = part[@"startSeconds"], *duration = part[@"durationSeconds"];
+        // JSON booleans are NSNumber instances too (encoded as char or BOOL).
         if (![start isKindOfClass:NSNumber.class] || ![duration isKindOfClass:NSNumber.class] ||
+            strchr("Bc", start.objCType[0]) || strchr("Bc", duration.objCType[0]) ||
             !isfinite(start.doubleValue) || !isfinite(duration.doubleValue) ||
             start.doubleValue < 0 || duration.doubleValue <= 0 ||
             start.doubleValue + duration.doubleValue > 86400) return nil;
@@ -106,9 +124,23 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
     NSString *directory = ((id (*)(id, SEL, id))method_getImplementation(get))(utils, folder, task);
     if (!LTDraftText(directory)) return nil;
     NSMutableOrderedSet *sources = [NSMutableOrderedSet orderedSet];
-    for (NSString *key in @[@"videoFilePath", @"layoutVideoURL", @"livePhotoImageSourceUrl", @"livePhotoVideoSourceUrl"]) {
+    NSURL *videoFile = LTDraftLocalFile(LTObject(draft, @"videoFilePath"), task, directory);
+    if (LTDraftVideo(videoFile)) [sources addObject:videoFile];
+    for (NSString *key in @[@"layoutVideoURL", @"livePhotoImageSourceUrl", @"livePhotoVideoSourceUrl"]) {
         NSURL *url = LTDraftLocalFile(LTObject(draft, key), task, directory);
-        if (url) [sources addObject:url];
+        if (LTDraftVideo(url) || LTDraftImage(url)) [sources addObject:url];
+    }
+    NSMutableOrderedSet *extras = [NSMutableOrderedSet orderedSet];
+    for (NSString *key in @[@"customCoverImagePath", @"coverImageFromUploadPath", @"originVideoFrameImagePath"]) {
+        NSURL *url = LTDraftLocalFile(LTObject(draft, key), task, directory);
+        if (LTDraftImage(url)) [extras addObject:url];
+    }
+    id voices = LTObject(draft, @"dubAssetURLs");
+    if ([voices isKindOfClass:NSArray.class]) {
+        for (id part in voices) {
+            NSURL *url = LTDraftLocalFile(part, task, directory);
+            if (LTDraftAudio(url)) [extras addObject:url];
+        }
     }
     NSMutableArray *clips = [NSMutableArray array];
     SEL assets = NSSelectorFromString(@"videoAssestUrlsWithTaskID:");
@@ -118,7 +150,7 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
         if ([media isKindOfClass:NSArray.class]) {
             for (id clip in media) {
                 NSURL *url = LTDraftLocalFile(clip, task, directory);
-                if (url) [sources addObject:url];
+                if (LTDraftVideo(url) || LTDraftImage(url)) [sources addObject:url];
                 // Preserve repeated timeline clips, but export each source file once.
                 if (LTDraftVideo(url)) [clips addObject:url];
             }
@@ -133,16 +165,18 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
         id saved = ((id (*)(id, SEL, id))method_getImplementation(read))(product, restore, task);
         render = LTDraftProduct(saved, task, directory);
     }
-    if (!render && !sources.count) return nil;
+    if (!render && !sources.count && !extras.count) return nil;
     NSMutableDictionary *versions = [NSMutableDictionary dictionary];
-    for (NSURL *url in render ? [sources.array arrayByAddingObject:render] : sources.array) {
+    NSArray *files = [sources.array arrayByAddingObjectsFromArray:extras.array];
+    for (NSURL *url in render ? [files arrayByAddingObject:render] : files) {
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
         if (!attrs.fileModificationDate || !attrs.fileSize) return nil;
         versions[url.path] = @[attrs.fileModificationDate, @(attrs.fileSize), @(attrs.fileSystemFileNumber)];
     }
     NSArray *ranges = LTDraftRanges(LTObject(draft, @"recordVideoClipRangeJson"), clips.count);
-    NSMutableDictionary *state = [@{@"sources":sources.array, @"clips":clips.copy, @"task":task.copy,
+    NSMutableDictionary *state = [@{@"sources":sources.array, @"extras":extras.array, @"clips":clips.copy, @"task":task.copy,
                                     @"versions":versions, @"ranges":ranges ?: @[]} mutableCopy];
+    if (LTDraftVideo(videoFile)) state[@"videoFile"] = videoFile;
     if (render) state[@"render"] = render;
     return state.copy;
 }

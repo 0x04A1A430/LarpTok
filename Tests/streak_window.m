@@ -12,17 +12,22 @@ int main(void) {
     @autoreleasepool {
         StreakFixture *model = [StreakFixture new];
         NSInteger now = 1700000000;
-        assert(!LTStreakDeadline(model, now));
+        NSTimeInterval scheduled = 42;
+        assert(!LTStreakDeadline(model, now, &scheduled) && !scheduled);
         model.remindAtTime = now;
         model.endAtTime = (now + 3600) * 1000;
-        assert(!LTStreakDeadline(model, now - 1));
-        assert(LTStreakDeadline(model, now) == now + 3600);
-        assert(!LTStreakDeadline(model, now + 3600));
+        assert(!LTStreakDeadline(model, now - 1, &scheduled) && scheduled == now);
+        assert(LTStreakDeadline(model, now, &scheduled) == now + 3600 && !scheduled);
+        assert(!LTStreakDeadline(model, now + 3600, &scheduled) && !scheduled);
+        assert(!LTStreakDeadline(model, now - 86401, &scheduled) && !scheduled);
+        assert(!LTStreakDeadline(model, NAN, &scheduled) && !scheduled);
+        assert(!LTStreakText(@" \t\n").length);
+        assert([LTStreakText(@"  Hello!\n") isEqual:@"Hello!"]);
         model.isFakeModel = 1;
-        assert(!LTStreakDeadline(model, now));
+        assert(!LTStreakDeadline(model, now - 1, &scheduled) && !scheduled);
         model.isFakeModel = 0;
         model.selfTimestamp = now;
-        assert(!LTStreakDeadline(model, now));
+        assert(!LTStreakDeadline(model, now, &scheduled) && !scheduled);
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         NSArray *rows = @[@{@"chat": @"one", @"end": @(now + 30)}, @{@"chat": @"two", @"end": @(now + 60)}];
         LTStreakMute(prefs, @"a", rows, YES, now);

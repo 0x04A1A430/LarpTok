@@ -1,20 +1,17 @@
 #pragma once
 #import "../Stories/StoryModel.h"
+#import "../Stories/Seen.h"
 #import "../Post/VideoSource.h"
 #import "../Feed/UploadDate.h"
 
 static inline NSArray<NSURL *> *LTProfileStoryURLs(id post, NSString *owner) {
-    if (![owner isKindOfClass:NSString.class] || !owner.length || [owner isEqual:@"0"] ||
-        ![post isKindOfClass:NSClassFromString(@"AWEAwemeModel")] ||
+    if (!LTStoryIdentifier(owner) || !LTStoryIsPublic(post) || !LTStoryIdentifier(LTObject(post, @"itemID")) ||
         ![owner isEqual:LTObject(LTObject(post, @"author"), @"userID")] ||
-        !LTFlag(post, @"isStory") || !LTStoryFlagIsOff(post, NSSelectorFromString(@"disableDownload")) ||
+        !(LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory")) ||
+        !LTStoryFlagIsOff(post, NSSelectorFromString(@"disableDownload")) ||
         !LTStoryFlagIsOff(post, NSSelectorFromString(@"preventDownload"))) return nil;
     NSDate *created = LTUploadDate(LTObject(post, @"createTime"));
     if (!created || created.timeIntervalSinceNow > 0 || created.timeIntervalSinceNow <= -86400) return nil;
-    id status = LTObject(post, @"status");
-    for (NSString *flag in @[@"isPrivate", @"isNotPublic", @"isFriendVisible", @"deleted"]) {
-        if (!LTStoryFlagIsOff(status, NSSelectorFromString(flag))) return nil;
-    }
     BOOL preferOriginal = [NSUserDefaults.standardUserDefaults boolForKey:@"larptok.media.original"];
     if (!LTFlag(post, @"isStoryPhoto")) {
         NSURL *url = (preferOriginal ? LTOriginalMedia(post, nil) : nil) ?:
@@ -34,16 +31,17 @@ static inline NSArray<NSURL *> *LTProfileStoryURLs(id post, NSString *owner) {
 }
 
 static inline NSArray *LTProfileStories(id avatar, NSString *owner) {
-    id root = LTObject(avatar, @"aweme");
+    id root = LTObject(avatar, @"aweme") ?: LTObject(LTObject(avatar, @"avatarViewModel"), @"aweme");
     id collection = LTObject(root, @"userStory");
     NSMutableArray *stories = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
-    for (id list in @[LTObject(collection, @"stories") ?: @[], LTObject(collection, @"items") ?: @[],
+    for (id list in @[LTObject(collection, @"stories") ?: LTObject(collection, @"immutableStories") ?: @[],
+                      LTObject(collection, @"items") ?: @[],
                       root ? @[root] : @[]]) {
         if (![list isKindOfClass:NSArray.class]) continue;
         for (id post in list) {
             NSString *key = LTObject(post, @"itemID");
-            if (![key isKindOfClass:NSString.class] || !key.length || [seen containsObject:key] ||
+            if (!LTStoryIdentifier(key) || [seen containsObject:key] ||
                 !LTProfileStoryURLs(post, owner).count) continue;
             [stories addObject:post];
             [seen addObject:key];

@@ -109,7 +109,13 @@ static BOOL needsEditorEntry(UIViewController *page) {
     if (!native) return YES;
     if (![native isKindOfClass:UIView.class] ||
         ([native isKindOfClass:UIControl.class] && ![(UIControl *)native isEnabled])) return NO;
-    return native.hidden || !native.superview;
+    // A visible child of a collapsed header has no usable edit button.
+    // Do not mistake a scrolled-off header for a missing control.
+    for (UIView *node = native; node; node = node.superview) {
+        if (node.hidden || node.alpha < 0.01) return YES;
+        if (node == page.viewIfLoaded) return NO;
+    }
+    return !native.window;
 }
 
 static void layoutEditor(UIViewController *page) {
@@ -123,6 +129,10 @@ static void layoutEditor(UIViewController *page) {
     BOOL show = needsEditorEntry(page);
     BOOL footer = show && (!table.tableFooterView || table.tableFooterView == button);
     BOOL bar = show && !footer && page.navigationController && !page.navigationController.navigationBarHidden;
+    BOOL available = show && !LTFlag(page, @"p_isProfileBackgroundChangeButtonSpinnerVisible") &&
+        !LTFlag(page, @"p_isSocialAvatarGenerationFailed");
+    if (button && button.enabled != available) button.enabled = available;
+    if (item && item.enabled != available) item.enabled = available;
     if (!footer && button && table.tableFooterView == button) table.tableFooterView = nil;
     if (!bar && item && [items containsObject:item]) {
         NSMutableArray *other = items.mutableCopy;
@@ -146,6 +156,7 @@ static void layoutEditor(UIViewController *page) {
     if (footer) {
         if (!button) {
             button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:edit];
+            button.enabled = available;
             button.frame = CGRectMake(0, 0, CGRectGetWidth(table.bounds), 52);
             button.autoresizingMask = UIViewAutoresizingFlexibleWidth;
             objc_setAssociatedObject(page, &footerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -154,6 +165,7 @@ static void layoutEditor(UIViewController *page) {
     } else if (bar) {
         if (!item) {
             item = [[UIBarButtonItem alloc] initWithPrimaryAction:edit];
+            item.enabled = available;
             objc_setAssociatedObject(page, &barKey, item, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         page.navigationItem.rightBarButtonItems = [items arrayByAddingObject:item];

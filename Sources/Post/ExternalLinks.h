@@ -11,7 +11,7 @@ static inline NSURL *LTExternalProfileURL(id candidate) {
         raw = [candidate absoluteString];
     } else if ([candidate isKindOfClass:NSString.class]) raw = candidate;
     else return nil;
-    if (raw.length > 128 || ![raw hasPrefix:@"https://"] || ![raw canBeConvertedToEncoding:NSASCIIStringEncoding]) return nil;
+    if (raw.length > 128 || ![raw.lowercaseString hasPrefix:@"https://"] || ![raw canBeConvertedToEncoding:NSASCIIStringEncoding]) return nil;
     NSArray<NSString *> *parts = [[raw substringFromIndex:8] componentsSeparatedByString:@"/"];
     if (parts.count < 2 || parts.count > 4) return nil;
     NSString *host = parts[0].lowercaseString;
@@ -44,7 +44,7 @@ static inline BOOL LTOrdinaryPage(NSURL *url, BOOL destination) {
         url.user || url.password || url.port || url.query || url.fragment) return NO;
     NSString *raw = url.absoluteString;
     if (raw.length > 1024 || ![raw canBeConvertedToEncoding:NSASCIIStringEncoding] ||
-        [raw rangeOfString:@"^https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9._~@/-]*)?\\z"
+        [raw rangeOfString:@"^(?i:https)://[a-zA-Z0-9.-]+(/[a-zA-Z0-9._~@/-]*)?\\z"
                    options:NSRegularExpressionSearch].location == NSNotFound) return NO;
     NSString *host = url.host.lowercaseString;
     if (!host.length || host.length > 253 || [host rangeOfString:@"\\.[a-z]{2,63}\\z"
@@ -82,12 +82,23 @@ static inline NSURL *LTDirectWebLink(id value) {
     return LTOrdinaryPage(url, YES) ? url : nil;
 }
 
+// Only for already validated pages. The scheme and host ignore case, while
+// the server may distinguish /Article, /article and /article/.
+static inline NSURL *LTBrowserIdentity(NSURL *url) {
+    NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    parts.scheme = parts.scheme.lowercaseString;
+    parts.host = parts.host.lowercaseString;
+    if (!parts.percentEncodedPath.length) parts.percentEncodedPath = @"/";
+    return parts.URL ?: url;
+}
+
 static inline NSURL *LTStickerDestination(id deepLink, id webURL) {
     // Never choose a web fallback in place of a separate app route.
     NSURL *url = LTDirectWebLink(webURL);
     if (!url) return nil;
     if (!deepLink || ([deepLink isKindOfClass:NSString.class] && ![deepLink length])) return url;
-    return [LTDirectWebLink(deepLink) isEqual:url] ? url : nil;
+    NSURL *route = LTDirectWebLink(deepLink);
+    return route && [LTBrowserIdentity(route) isEqual:LTBrowserIdentity(url)] ? url : nil;
 }
 
 static inline BOOL LTExternalFrames(BOOL mainSource, BOOL hasTarget, BOOL mainTarget) {
@@ -102,9 +113,7 @@ static inline NSURL *LTExternalWebURL(NSURLRequest *source, NSURLRequest *target
             [request valueForHTTPHeaderField:@"Proxy-Authorization"]) return nil;
     }
     if (!LTOrdinaryPage(source.URL, NO) || !LTOrdinaryPage(target.URL, YES)) return nil;
-    if ([source.URL.host.lowercaseString isEqual:target.URL.host.lowercaseString] &&
-        [(source.URL.path.length ? source.URL.path : @"/") isEqual:(target.URL.path.length ? target.URL.path : @"/")])
-        return nil;
+    if ([LTBrowserIdentity(source.URL) isEqual:LTBrowserIdentity(target.URL)]) return nil;
     return target.URL;
 }
 

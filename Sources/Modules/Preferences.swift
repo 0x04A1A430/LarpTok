@@ -30,9 +30,6 @@ enum LTPreferences {
                     NotificationCenter.default.post(name: Notification.Name("LTChangeSearchHistory"), object: nil)
                 }
             },
-            .options("keyboard", text("Клавиатура", "Keyboard"), [
-                LTOption("appearance.keyboard", text("Тёмная клавиатура в тёмной теме", "Dark keyboard in dark mode"))
-            ]),
             LTRow("selected_language", lang) {
                 Picker(lang, selection: language) {
                     Text("Русский").tag("ru")

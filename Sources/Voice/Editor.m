@@ -2,9 +2,31 @@
 #import "Render.h"
 #import "Capture.h"
 #import <PhotosUI/PhotosUI.h>
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "Attachment.h"
 
-typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy } LTVoiceAction;
+typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy, LTVoiceAttach } LTVoiceAction;
+
+// Keep the destination inside the composer that opened the editor. A generic
+// text or URL paste handler cannot accept a voice attachment.
+static UIView *audioReceiver(UIView *view) {
+    if (!view.window || view.hidden || view.alpha < 0.01 || !view.userInteractionEnabled) return nil;
+    if ([view isKindOfClass:UITextView.class]) {
+        UITextView *field = (UITextView *)view;
+        if (!field.editable || field.isSecureTextEntry || field.hasText) return nil;
+    }
+    if ([view isKindOfClass:UITextField.class]) {
+        UITextField *field = (UITextField *)view;
+        if (!field.enabled || field.isSecureTextEntry || field.hasText) return nil;
+    }
+    if ([view respondsToSelector:@selector(canPasteItemProviders:)] &&
+        [view respondsToSelector:@selector(pasteItemProviders:)] &&
+        LTVoiceAcceptsAudio(view.pasteConfiguration.acceptableTypeIdentifiers)) return view;
+    for (UIView *child in view.subviews) {
+        UIView *target = audioReceiver(child);
+        if (target) return target;
+    }
+    return nil;
+}
 
 @interface LTTrimSlider : UISlider
 @property(nonatomic, strong) UILabel *caption;
@@ -69,6 +91,8 @@ typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy } LTVoiceAction;
 @property(nonatomic, strong) NSURL *temporaryInput;
 @property(nonatomic, strong) NSProgress *importProgress;
 @property(nonatomic, strong) UIStackView *controls;
+@property(nonatomic, weak) UIView *sourceBar, *receiver;
+@property(nonatomic) NSUInteger actionVersion;
 @property(nonatomic) double duration;
 @property(nonatomic) NSInteger copyVersion;
 - (void)loadInput:(NSURL *)url temporary:(BOOL)temporary;
@@ -119,6 +143,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)pauseForBackground:(NSNotification *)note {
+    self.actionVersion++;
     self.copyVersion = -1;
     [self stop];
     if (self.capture) [self finishRecording];
@@ -166,6 +191,11 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
         [self.start row:LTTitle(@"Начало", @"Start")], [self.end row:LTTitle(@"Конец", @"End")],
         self.rate, self.effect, self.times], 14);
     UIStackView *actions = voiceCard(@[self.preview, self.share, copy, reset], 0);
+    if (self.receiver) {
+        UIButton *attach = [self button:LTTitle(@"Вставить аудио в поле ввода", @"Insert audio into composer")
+                                action:@selector(attachAudio)];
+        [actions insertArrangedSubview:attach atIndex:1];
+    }
     self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[trim, actions]];
     self.controls.hidden = YES;
     UIStackView *sources = voiceCard(@[self.record, self.photos, self.selectFile], 0);
@@ -185,6 +215,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)closePanel {
+    self.actionVersion++;
     [self.loadingAsset cancelLoading];
     self.loadingAsset = nil;
     [self.clock invalidate];
@@ -407,6 +438,28 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
     [self render:LTVoiceCopy];
 }
 
+- (void)attachAudio {
+    [self stop];
+    [self render:LTVoiceAttach];
+}
+
+- (void)insertAudio:(NSData *)data {
+    UIView *bar = self.sourceBar, *destination = self.receiver;
+    NSItemProvider *provider = LTVoiceAttachment(data);
+    if (!provider) return;
+    NSArray *items = @[provider];
+    if (!destination || bar.window != self.view.window || audioReceiver(bar) != destination ||
+        ![destination canPasteItemProviders:items]) {
+        self.status.text = LTTitle(@"Поле ввода недоступно или не принимает M4A. Используйте экспорт.",
+                                    @"The composer is unavailable or cannot accept M4A. Use Export.");
+        LTRecord(@"voice.attachmentUnavailable", 1);
+        return;
+    }
+    [destination pasteItemProviders:items];
+    LTRecord(@"voice.attachmentRequested", 1);
+    [self closePanel];
+}
+
 - (void)render:(LTVoiceAction)action {
     if (!self.track || self.job) return;
     if (self.output) { [self useClip:action]; return; }
@@ -423,6 +476,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
     self.job = job;
     [self setBusy:YES];
     self.status.text = LTTitle(@"Обработка…", @"Processing…");
+    NSUInteger version = self.actionVersion;
     __weak LTVoiceEditor *weak = self;
     [job exportAsynchronouslyWithCompletionHandler:^{
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -439,7 +493,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
             editor.output = url;
             LTRecord(@"voice.exported", 1);
             editor.status.text = LTTitle(@"Аудио готово", @"Audio ready");
-            [editor useClip:action];
+            if (editor.actionVersion == version) [editor useClip:action];
         });
     }];
 }
@@ -447,8 +501,9 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 - (void)useClip:(LTVoiceAction)action {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     if (!self.view.window.isKeyWindow || self.presentedViewController || self.navigationController.isBeingDismissed) return;
-    if (action == LTVoiceCopy) {
+    if (action == LTVoiceCopy || action == LTVoiceAttach) {
         NSURL *url = self.output;
+        NSUInteger version = self.actionVersion;
         __weak LTVoiceEditor *weak = self;
         [self setBusy:YES];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -460,12 +515,16 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 LTVoiceEditor *editor = weak;
                 [editor setBusy:NO];
-                if (!editor || editor.output != url || editor.navigationController.isBeingDismissed ||
+                if (!editor || editor.actionVersion != version || editor.output != url || editor.navigationController.isBeingDismissed ||
                     !editor.view.window.isKeyWindow || editor.presentedViewController ||
                     UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
                 if (!LTVoiceClipboardSize(data.length)) {
                     editor.status.text = issue.localizedDescription ?: LTTitle(@"Для файлов больше 16 МБ используйте экспорт.",
                         @"Use Export for files larger than 16 MB.");
+                    return;
+                }
+                if (action == LTVoiceAttach) {
+                    [editor insertAudio:data];
                     return;
                 }
                 UIPasteboard *board = UIPasteboard.generalPasteboard;
@@ -508,6 +567,8 @@ static void openEditor(UIView *source) {
         ([top isKindOfClass:UINavigationController.class] &&
          [((UINavigationController *)top).topViewController isKindOfClass:LTVoiceEditor.class])) return;
     LTVoiceEditor *editor = [LTVoiceEditor new];
+    editor.sourceBar = source;
+    editor.receiver = audioReceiver(source);
     UINavigationController *nav = LTMenuNavigation(editor, NO);
     [top presentViewController:nav animated:YES completion:nil];
 }

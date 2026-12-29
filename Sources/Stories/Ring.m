@@ -5,6 +5,16 @@ static NSMapTable<UIView *, id> *storyAdapters;
 static NSHashTable<UIView *> *avatars;
 static char ringOverlayKey;
 static NSTimer *nextExpiration;
+static BOOL customRing, localSeen;
+static UIColor *ringColor;
+
+static void readRingStyle(void) {
+    customRing = LTEnabled(@"story.customRing");
+    localSeen = LTEnabled(@"story.localSeen");
+    unsigned rgb = [NSUserDefaults.standardUserDefaults integerForKey:@"larptok.story.ringRGB"] & 0xFFFFFF;
+    ringColor = [UIColor colorWithRed:(rgb >> 16) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                                blue:(rgb & 255) / 255.0 alpha:1];
+}
 
 static NSString *viewerAccount(void) {
     return LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
@@ -43,19 +53,20 @@ static CGFloat ringWidth(id source) {
 
 static void updateRing(UIView *view) {
     UIView *overlay = objc_getAssociatedObject(view, &ringOverlayKey);
-    unsigned rgb = [NSUserDefaults.standardUserDefaults integerForKey:@"larptok.story.ringRGB"] & 0xFFFFFF;
+    if ((!customRing && !localSeen) || !view.window) {
+        [overlay removeFromSuperview];
+        return;
+    }
     UIView *border = nil;
     CGFloat width = 0;
-    BOOL custom = LTEnabled(@"story.customRing");
-    BOOL local = LTEnabled(@"story.localSeen");
     NSTimeInterval remaining = 0;
-    if ((custom || local) && view.window) {
+    id owner = storyOwner(view);
+    if (owner) {
         BOOL legacy = [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")];
-        id owner = storyOwner(view);
-        if (local && owner) {
+        if (localSeen) {
             remaining = LTLocalRingRemaining(owner, NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
         }
-        if (remaining > 0 || (custom && LTUnseenStory(owner))) {
+        if (remaining > 0 || (customRing && LTUnseenStory(owner))) {
             id source = legacy ? LTObject(view, @"border") : LTObject(view, @"backgroundColorBorder");
             border = legacy ? LTObject(source, @"gradientColorBorder") : source;
             width = ringWidth(source);
@@ -78,9 +89,10 @@ static void updateRing(UIView *view) {
         [border addSubview:overlay];
         LTRecord(@"story.ring", 1);
     }
-    overlay.frame = border.bounds;
-    overlay.layer.cornerRadius = MIN(CGRectGetWidth(border.bounds), CGRectGetHeight(border.bounds)) / 2;
-    overlay.layer.borderWidth = width;
+    if (!CGRectEqualToRect(overlay.frame, border.bounds)) overlay.frame = border.bounds;
+    CGFloat radius = MIN(CGRectGetWidth(border.bounds), CGRectGetHeight(border.bounds)) / 2;
+    if (overlay.layer.cornerRadius != radius) overlay.layer.cornerRadius = radius;
+    if (overlay.layer.borderWidth != width) overlay.layer.borderWidth = width;
     if (remaining && (!nextExpiration || nextExpiration.fireDate.timeIntervalSinceNow > remaining + 0.1)) {
         [nextExpiration invalidate];
         nextExpiration = [NSTimer scheduledTimerWithTimeInterval:remaining repeats:NO block:^(NSTimer *timer) {
@@ -89,13 +101,14 @@ static void updateRing(UIView *view) {
             for (UIView *avatar in avatars.allObjects) updateRing(avatar);
         }];
     }
-    overlay.layer.borderColor = remaining ? UIColor.systemGray3Color.CGColor :
-        [UIColor colorWithRed:(rgb >> 16) / 255.0 green:((rgb >> 8) & 255) / 255.0
-        blue:(rgb & 255) / 255.0 alpha:1].CGColor;
+    CGColorRef color = remaining ? UIColor.systemGray3Color.CGColor : ringColor.CGColor;
+    if (!overlay.layer.borderColor || !CGColorEqualToColor(overlay.layer.borderColor, color))
+        overlay.layer.borderColor = color;
 }
 
 void LTInstallRing(void) {
     LTRegisterRing(NSUserDefaults.standardUserDefaults);
+    readRingStyle();
     storyAdapters = [NSMapTable weakToWeakObjectsMapTable];
     avatars = [NSHashTable weakObjectsHashTable];
     Class ring = NSClassFromString(@"TTKAvatarRingView");
@@ -143,7 +156,8 @@ void LTInstallRing(void) {
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if (![note.object isEqual:@"story.ringRGB"] && ![note.object isEqual:@"story.customRing"] &&
                 ![note.object isEqual:@"story.localSeen"]) return;
-            if (!LTEnabled(@"story.localSeen")) {
+            readRingStyle();
+            if (!localSeen) {
                 [nextExpiration invalidate];
                 nextExpiration = nil;
             }

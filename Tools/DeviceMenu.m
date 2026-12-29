@@ -61,7 +61,6 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"show_all_settings", @"Показать все разделы"],
           @[@"visitSettings", @"История просмотров профиля", @"visitSettings"],
           @[@"profilePreview", @"Предпросмотр профиля", @"profilePreview"],
-          @[@"appearance.keyboard", @"Тёмная клавиатура в тёмной теме"],
           @[@"history", @"Автоочистка истории поиска", @"history"],
           @[@"profile.followSearch", @"Поиск по подписчикам и подпискам"],
           @[@"profile.enableBackground", @"Редактор фона профиля"],
@@ -85,8 +84,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"feed.from", @"Дата с", @"date"], @[@"feed.until", @"Дата по", @"date"]],
         @[@[@"player.enabled", @"Своя скорость"], @[@"player.rate", @"Скорость", @"rate"],
           @[@"player.alwaysPip", @"Сохранять включённый PiP"], @[@"player.autoPip", @"Авто-PiP при сворачивании"],
-          @[@"player.background", @"Звук в фоне и при блокировке"],
-          @[@"player.audioOnly", @"Звук при блокировке экрана"],
+          @[@"player.background", @"Звук при сворачивании"],
           @[@"player.nativeScroll", @"Штатная автопрокрутка рекомендаций"],
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
           @[@"player.speed3x", @"3,0× в меню долгого нажатия"],
@@ -95,7 +93,6 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [LTChatOptions arrayByAddingObjectsFromArray:@[@[@"chatLocks", @"Защита чатов", @"chatLocks"],
                                                        @[@"receipts", @"Отметки о прочтении", @"receipts"],
                                                        @[@"streakHub", @"Мои серии", @"streakHub"],
-                                                       @[@"batches", @"Медиа по частям", @"batches"],
                                                        @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
         [LTCommentsOptions arrayByAddingObjectsFromArray:@[@[@"comments.transparency", @"Прозрачность", @"percent"],
             @[@"expandLoaded", @"Развернуть ответы в загруженных ветках", @"expandLoaded"]]],
@@ -315,10 +312,6 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"streakHub"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTStreakHub" object:nil];
-        return;
-    }
-    if ([kind isEqual:@"batches"]) {
-        [NSNotificationCenter.defaultCenter postNotificationName:@"LTMediaBatches" object:nil];
         return;
     }
     if ([kind isEqual:@"voiceEditor"]) {

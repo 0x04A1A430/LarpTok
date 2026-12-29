@@ -2,6 +2,12 @@
 #include <assert.h>
 
 int main(void) {
+    assert(LTReplyPending(0, 0, 12, 12.6));
+    assert(LTReplyPending(3, 3, 12, 14.99));
+    assert(!LTReplyPending(3, 4, 12, 12.1));
+    assert(!LTReplyPending(3, 3, 12, 15));
+    assert(!LTReplyPending(3, 3, 12, 11));
+    assert(!LTReplyPending(3, 3, 0, 1));
     assert(LTReplySkipEmpty(0, 0, false));
     assert(LTReplySkipEmpty(0.01, 0, false));
     assert(!LTReplySkipEmpty(44, 0, false));

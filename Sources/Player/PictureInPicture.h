@@ -68,8 +68,8 @@ static inline BOOL LTPipIdleForAudio(id managerClass, id manager, id component, 
         LTPipInactive(managerClass, manager);
 }
 
-static inline BOOL LTWantsBackgroundAudio(BOOL background, BOOL lockOnly, BOOL locked, BOOL pip, BOOL appLock) {
-    return !pip && !appLock && (background || (lockOnly && locked));
+static inline BOOL LTWantsBackgroundAudio(BOOL background, BOOL locked, BOOL pip, BOOL appLock) {
+    return background && !locked && !pip && !appLock;
 }
 
 static inline BOOL LTCanContinueAudio(id player, id post) {

@@ -5,6 +5,8 @@ from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1] / "build"
 
+EXCLUDED = {"KEEP_DELETED_MESSAGES", "BYPASS_MEDIA_LIMIT", "OLED_KEYBOARD", "AUDIO_ONLY"}
+
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
     "Privacy/Folders.m": "ADD_FOLDERS",
@@ -73,9 +75,9 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "BLOCK_STORY_VIEW_REPORT": "Stories/Report.h три пути отчёта, включая повторную отправку. Видимость для автора не проверена",
     "FULL_REGION_MODE": "Feed/Region.m выбор страны для локальных запросов региона. Серверный регион аккаунта не меняется",
     "RUSSIAN_FIX": "Feed/Region.m замена RU и RUS на выбранную страну. Доступность публикаций требует проверки на iPhone",
-    "BYPASS_MEDIA_LIMIT": "Chat/Batches.m подготовка нескольких фото и видео из Фото и Файлов по частям. Отправка вручную через iOS, лимит TikTok не изменён",
     "ANON_STORY_DOWNLOAD": "Profile/Profile.m загрузка и Quick Look для доступных публичных историй без открытия ленты историй. Анонимность не проверена",
     "VIEW_PROFILES_ANONYMOUS": "Profile/VisitSettings.m переход к штатным настройкам. Отключение истории вручную в TikTok",
     "DISABLE_WARNINGS": "Feed/Warnings.m только текстовые плашки под видео, без экранов подтверждения",
@@ -83,28 +85,26 @@ PARTIAL = {
     "STREAK_KEEPER": "Chat/StreakHub.m напоминания, пауза, группы, сохранение шаблона и фильтра для каждого аккаунта. Отправка вручную",
     "REMOVE_DRAFT_WATERMARK": "Post/Draft.m готовая копия, оригинал одного клипа или монтаж без эффектов и добавленной музыки. Части Live Photo отдельно",
     "REMOVE_WATERMARK": "Post/VideoSource.m выбор доступного оригинала и HD с проверкой размеров и разрешений",
-    "LOCAL_STORY_SEEN": "Stories/Seen.m локальные отметки, смешанные группы, истечение и сброс. Не блокирует отчёт TikTok",
+    "LOCAL_STORY_SEEN": "Stories/Seen.m локальные отметки, смешанные группы, истечение и сброс. Отчёт о просмотре регулируется отдельно",
     "ENABLE_PROFILE_BACKGROUND": "Profile/Background.m штатный редактор своего профиля через дополнительный вход. Доступность сохранения определяет TikTok",
-    "ENABLE_VOICE_SWAP": "Voice/Editor.m запись, Фото и Файлы с панели чата. M4A в Файлы или копирование на 2 минуты. Отправка вручную",
-    "ENABLE_COMMENT_VOICE_SWAP": "Voice/Editor.m запись, Фото и Файлы с панели комментариев. M4A в Файлы или копирование на 2 минуты. Отправка вручную",
+    "ENABLE_VOICE_SWAP": "Voice/Editor.m запись, Фото и Файлы с панели чата. Вставка M4A зависит от поддержки поля ввода. Отправка вручную",
+    "ENABLE_COMMENT_VOICE_SWAP": "Voice/Editor.m запись, Фото и Файлы с панели комментариев. Вставка M4A зависит от поддержки поля ввода. Отправка вручную",
     "LOCKED_CHATS_DISCREET_NOTIFS": "Privacy/ChatLocks.m скрывает текст во входящих и баннерах TikTok, без системных уведомлений",
     "FORCE_COMMENT_VOICE_NOTES": "Comments/Comments.m видимость кнопки, доступность записи зависит от TikTok",
     "VOICE_MESSAGES": "Chat/Options.m кнопка голосового сообщения. Отправка зависит от аккаунта и разрешений",
     "ENABLE_STREAKS": "Chat/Streak.m отображение серий, включая групповые, без изменения серверного статуса",
-    "OLED_KEYBOARD": "Appearance/Keyboard.m тёмный вид системной клавиатуры в поддерживаемых полях. Чистый чёрный цвет не гарантирован",
     "ALWAYS_OPEN_SAFARI": "Post/ExternalLinks.m ссылки профиля, поиска, музыки, мест и стикеров. Открывающее приложение выбирает iOS",
     "MASS_UNFOLD": "Comments/ReplyBatch.m прокрутка загруженных веток с ожиданием ответов и остановкой по жесту. Нужна проверка на устройстве",
     "SMALL_EMOJI": "Chat/Emoji.h настройка признака при отправке, кэшированных сообщений, шрифта и пузыря. Размер у получателя не подтверждён",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
     "LIQUID_GLASS_TABBAR": "Glass/Glass.m системное стекло или размытие, заполнение фона требует визуальной проверки",
-    "AUDIO_ONLY": "Player/PictureInPicture.m событие блокировки и защита данных iOS. Возможна приостановка приложения до получения события",
 }
 
 
 def main():
     rows = json.loads((BUILD / "catalog.json").read_text(encoding="utf-8"))
     catalog = {k[5:]: v for k, v in rows.items() if v["action"]}
-    by_key = {k: v for k, v in catalog.items() if not k.startswith("IPHONE_DUO_")}
+    by_key = {k: v for k, v in catalog.items() if k not in EXCLUDED and not k.startswith("IPHONE_DUO_")}
     files = {}
     for detail in PARTIAL.values():
         path = detail.split()[0]
@@ -130,7 +130,7 @@ def main():
             f"| FEAT-{key} | {status} | {detail} | {row['feature_line']} | {row['test_line']} |"
         )
     summary = " · ".join(f"{key} — {value}" for key, value in counts.items())
-    scope = f"В работе {len(by_key)} из {len(catalog)}. Исключено для iPhone Duo — {len(catalog) - len(by_key)}."
+    scope = f"В работе {len(by_key)} из {len(catalog)}. Исключено для iPhone Duo — {len(catalog) - len(by_key) - len(EXCLUDED)}, по выбору пользователя — {len(EXCLUDED)}."
     print(scope)
     print(len(by_key), summary)
     report = ["# LarpTok · сверка функций", "", scope, "", summary, "",

@@ -42,6 +42,24 @@ static inline NSString *LTReplyIdentifier(id value) {
     return [value copy];
 }
 
+// A reply can be confirmed by both the list callback and a pending retry.
+// The acknowledged object may no longer carry the provisional client ID.
+static inline BOOL LTFirstReply(NSMutableOrderedSet *recent, NSString *account, NSString *chat,
+                                NSString *server, NSString *client) {
+    if (!recent || !account.length || !chat.length || !server.length) return NO;
+    NSArray *sent = @[account, chat, @"server", server];
+    NSArray *local = client.length ? @[account, chat, @"client", client] : nil;
+    BOOL duplicate = [recent containsObject:sent] || (local && [recent containsObject:local]);
+    [recent addObject:sent];
+    if (local) [recent addObject:local];
+    while (recent.count > 128) [recent removeObjectAtIndex:0];
+    return !duplicate;
+}
+
+static inline BOOL LTReadPermitted(NSArray *permit, id component, NSString *account, NSString *chat) {
+    return permit.count == 3 && permit[0] == component && [account isEqual:permit[1]] && [chat isEqual:permit[2]];
+}
+
 // Only retain the outgoing identifiers. A send acknowledgement may replace
 // the provisional object or move it into a row containing multiple messages.
 static inline id LTReplyInList(id list, NSString *identifier, NSString *client, NSString *chat) {
