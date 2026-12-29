@@ -16,6 +16,8 @@ jobs:
       - run: clang -fobjc-arc -Wall -Wextra -Werror Sources/Post/VideoSource.m Sources/Post/PostContext.m Tests/post.m -framework Foundation -o /tmp/ltpost && /tmp/ltpost
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/story.m -framework Foundation -o /tmp/ltstory && /tmp/ltstory
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/date.m -framework Foundation -o /tmp/ltdate && /tmp/ltdate
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/raise.m -framework Foundation -o /tmp/ltraise && /tmp/ltraise
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/duo.m -framework Foundation -o /tmp/ltduo && /tmp/ltduo
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/VideoSource.m Tests/profile.m -framework Foundation -o /tmp/ltprofile && /tmp/ltprofile
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/media.c -o /tmp/ltmedia && /tmp/ltmedia
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/version.c -o /tmp/ltversion && /tmp/ltversion
