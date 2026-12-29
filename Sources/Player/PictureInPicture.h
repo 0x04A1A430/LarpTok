@@ -41,8 +41,11 @@ static inline BOOL LTPipAllowed(id component, id post) {
 
 static inline BOOL LTPreparePip(id manager, id component, id post) {
     if (!LTPipAllowed(component, post) || LTObject(manager, @"dataServiceDelegate") != component) return NO;
-    if (!LTFlag(component, @"isPrepared") &&
-        (!LTFlag(component, @"isCurrentStateCanPreparePictureInPicture") || !LTFlag(component, @"pipPrepare"))) return NO;
+    if (!LTFlag(component, @"isPrepared")) {
+        if (!LTFlag(component, @"isCurrentStateCanPreparePictureInPicture") || !LTFlag(component, @"pipPrepare")) return NO;
+        // pipPrepare can synchronously switch the current post or the delegate.
+        if (!LTPipAllowed(component, post) || LTObject(manager, @"dataServiceDelegate") != component) return NO;
+    }
     return LTPlayerAction(manager, @"prepareAutoStart");
 }
 
@@ -53,11 +56,16 @@ static inline BOOL LTStartPip(id manager, id component, id post) {
         LTPlayerAction(manager, @"startPictureInPicture");
 }
 
+static inline BOOL LTPipInactive(id managerClass, id manager) {
+    // The class and instance can disagree while a PiP transition is in flight.
+    return LTPlayerFlagOff(managerClass, @"isInPictureInPicture") &&
+        LTPlayerFlagOff(manager, @"isTrulyInPictureinPicture");
+}
+
 static inline BOOL LTPipIdleForAudio(id managerClass, id manager, id component, id post) {
     return component && LTObject(manager, @"dataServiceDelegate") == component &&
         LTPlaybackMatches(LTObject(component, @"currentPlayingAweme"), post) &&
-        LTPlayerFlagOff(managerClass, @"isInPictureInPicture") &&
-        LTPlayerFlagOff(manager, @"isTrulyInPictureinPicture");
+        LTPipInactive(managerClass, manager);
 }
 
 static inline BOOL LTWantsBackgroundAudio(BOOL background, BOOL lockOnly, BOOL locked, BOOL pip, BOOL appLock) {
@@ -80,7 +88,8 @@ static inline BOOL LTBackgroundPlay(id player, id post) {
     // In 48.3.0 playInBackground detaches the video layer. It does not resume
     // a player that TikTok paused while resigning active.
     if (!LTCanContinueAudio(player, post) || !LTPlayerAction(player, @"playInBackground")) return NO;
-    if (LTCanContinueAudio(player, post) && (LTFlag(player, @"isPlaying") || LTFlag(player, @"play"))) return YES;
+    if (LTCanContinueAudio(player, post) && (LTFlag(player, @"isPlaying") ||
+        (LTFlag(player, @"play") && LTCanContinueAudio(player, post)))) return YES;
     LTRestoreVideo(player, post);
     return NO;
 }

@@ -3,13 +3,18 @@
 
 @interface LTAudioFixture : NSObject
 @property(nonatomic, strong) id model;
+@property(nonatomic, strong) id switchedPost;
 @property(nonatomic) _Bool pauseBySingleClick, pauseByEarPhone, isPlaying, acceptsPlay;
 @property(nonatomic) NSUInteger starts, restores, resumes;
 @end
 @implementation LTAudioFixture
 - (void)playInBackground { self.starts++; }
 - (void)playInForeground { self.restores++; }
-- (_Bool)play { self.resumes++; return self.acceptsPlay; }
+- (_Bool)play {
+    self.resumes++;
+    if (self.switchedPost) self.model = self.switchedPost;
+    return self.acceptsPlay;
+}
 @end
 
 int main(void) {
@@ -38,7 +43,9 @@ int main(void) {
         assert(LTRestoreVideo(player, post) && player.restores == 2);
         player.isPlaying = 1;
         assert(LTBackgroundPlay(player, post) && player.resumes == 2);
-        player.model = next;
+        player.isPlaying = 0;
+        player.switchedPost = next;
+        assert(!LTBackgroundPlay(player, post) && player.model == next && player.restores == 2);
         assert(!LTRestoreVideo(player, post) && player.restores == 2);
     }
 }

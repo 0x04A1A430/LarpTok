@@ -86,7 +86,7 @@ private struct LarpTokMenu: View {
         .textCase(nil)
         .font(.body)
         .environment(\.defaultMinListRowHeight, compact ? 44 : 52)
-        .tint(LTPalette.color(accent))
+        .tint(Color(uiColor: LTPalette.menuTint(UIColor(LTPalette.color(accent)))))
         .preferredColorScheme(theme == "system" ? nil : (theme == "dark" ? .dark : .light))
         .onChange(of: language) { _ in query = "" }
     }

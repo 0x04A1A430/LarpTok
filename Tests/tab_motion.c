@@ -49,4 +49,21 @@ int main(void) {
     assert(!LTCanSlide(0, 3, 3, 3));
     assert(!LTCanSlide(-1, 4, 5, 4));
     assert(!LTCanSlide(0, 1, 3, -1));
+    assert(LTCompleteSlide(6, 6, 1));
+    assert(!LTCompleteSlide(6, 2, 1));
+    assert(!LTCompleteSlide(6, 4, 1));
+    assert(!LTCompleteSlide(6, 6, 0));
+    assert(!LTCompleteSlide(2, 2, 1));
+    int tabs[] = {0, 6, 3, 4};
+    for (int i = 0; i < 4; ++i) {
+        LTTabIcon normal = LTTabIconBox(tabs[i], 28.5, 25, 22, 22);
+        LTTabIcon selected = LTTabIconBox(tabs[i], 28.5, 25, 28, 26);
+        assert(normal.x == selected.x && normal.y == selected.y);
+        assert(normal.width == selected.width && normal.height == selected.height);
+        assert(normal.x + normal.width / 2 == 28.5 && normal.y + normal.height / 2 == 25);
+        assert(normal.width == 24 && normal.height == 24);
+    }
+    LTTabIcon create = LTTabIconBox(2, 30, 25, 36, 22);
+    assert(create.width == 36 && create.height == 22);
+    assert(LTTabIconBox(-1, 25, 25, 20, 20).width == 20);
 }

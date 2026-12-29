@@ -3,6 +3,7 @@
 
 @interface LTPlayerFixture : NSObject
 @property(nonatomic, strong) id currentPlayingAweme, dataServiceDelegate, model;
+@property(nonatomic, strong) id switchedPost;
 @property(nonatomic, copy) NSString *itemID;
 @property(nonatomic) _Bool isPipSystemVersionSupported, isScreenLocked, ttkFeedPictureInPictureSettings;
 @property(nonatomic) _Bool p_isPipEffectivelyOpen, isInPictureInPicture;
@@ -13,7 +14,11 @@
 @property(nonatomic) NSUInteger preparations, starts, audioStarts;
 @end
 @implementation LTPlayerFixture
-- (_Bool)pipPrepare { self.isPrepared = 1; return 1; }
+- (_Bool)pipPrepare {
+    self.isPrepared = 1;
+    if (self.switchedPost) self.currentPlayingAweme = self.switchedPost;
+    return 1;
+}
 - (void)prepareAutoStart { self.preparations++; }
 - (void)startPictureInPicture { self.starts++; }
 - (void)playInBackground { self.audioStarts++; }
@@ -51,14 +56,19 @@ int main(void) {
         assert(!LTPlayerFlagOff(component, @"model"));
         component.currentPlayingAweme = post;
         manager.dataServiceDelegate = component;
+        assert(LTPipInactive(manager, manager));
+        assert(!LTPipInactive(manager, nil));
+        assert(!LTPipInactive(nil, manager));
         assert(LTPipIdleForAudio(manager, manager, component, post));
         assert(!LTPipIdleForAudio(manager, manager, component, next));
         assert(!LTPipIdleForAudio(post, manager, component, post));
         assert(!LTPipIdleForAudio(manager, manager, nil, post));
         manager.isInPictureInPicture = 1;
+        assert(!LTPipInactive(manager, manager));
         assert(!LTPipIdleForAudio(manager, manager, component, post));
         manager.isInPictureInPicture = 0;
         manager.isTrulyInPictureinPicture = 1;
+        assert(!LTPipInactive(manager, manager));
         assert(!LTPipIdleForAudio(manager, manager, component, post));
         manager.isTrulyInPictureinPicture = 0;
         assert(!LTPreparePip(manager, component, post));
@@ -67,6 +77,11 @@ int main(void) {
         assert(!LTPreparePip(manager, component, post));
         component.isCurrentStateCanPreparePictureInPicture = 1;
         assert(!LTPreparePip(manager, component, next));
+        component.switchedPost = next;
+        assert(!LTPreparePip(manager, component, post) && manager.preparations == 0);
+        component.switchedPost = nil;
+        component.currentPlayingAweme = post;
+        component.isPrepared = 0;
         assert(LTPreparePip(manager, component, post));
         assert(component.isPrepared && manager.preparations == 1);
         assert(!LTStartPip(manager, component, post));

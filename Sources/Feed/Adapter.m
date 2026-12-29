@@ -226,17 +226,30 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
             NSArray *cache = objc_getAssociatedObject(response, &cacheKey);
             BOOL mutable = [items isKindOfClass:NSMutableArray.class];
             NSArray *snapshot = cache.firstObject;
-            BOOL same = snapshot == items;
-            if (!same && snapshot && snapshot.count == [items count]) {
-                same = YES;
+            BOOL prefix = snapshot && snapshot.count <= [items count];
+            if (prefix && snapshot != items) {
                 for (NSUInteger i = 0; i < snapshot.count; i++) {
-                    if (snapshot[i] != [items objectAtIndex:i]) { same = NO; break; }
+                    if (snapshot[i] != [items objectAtIndex:i]) { prefix = NO; break; }
                 }
             }
+            BOOL same = prefix && snapshot.count == [items count];
             unsigned long revision = atomic_load(&rulesRevision);
-            if (!same || [cache[1] unsignedIntegerValue] != mask || [cache[2] unsignedLongValue] != revision) {
+            BOOL unchanged = [cache[1] unsignedIntegerValue] == mask && [cache[2] unsignedLongValue] == revision;
+            if (!same || !unchanged) {
+                NSUInteger start = prefix && unchanged ? snapshot.count : 0;
                 snapshot = [items copy];
-                NSArray *visible = [filtered(snapshot, location, NULL, mask, !same) copy];
+                NSArray *visible;
+                if (start) {
+                    // Paging can append one item per getter call. The prefix has
+                    // already contributed to both examined and removal counters.
+                    NSArray *tail = [snapshot subarrayWithRange:NSMakeRange(start, snapshot.count - start)];
+                    NSArray *added = filtered(tail, location, NULL, mask, YES);
+                    NSArray *priorVisible = cache.lastObject;
+                    visible = priorVisible.count + added.count == snapshot.count
+                        ? snapshot : [priorVisible arrayByAddingObjectsFromArray:added];
+                } else {
+                    visible = [filtered(snapshot, location, NULL, mask, !same) copy];
+                }
                 // The For You list also receives late appends through its getter.
                 // Keep its identity so those writes reach the response.
                 if (mutable && [location isEqual:@"feed.forYou"] && visible.count < snapshot.count) {

@@ -41,7 +41,23 @@ static inline int LTBarPosition(int index, int count, int rtl) {
     return rtl ? count - 1 - index : index;
 }
 
+static inline int LTNavigationTab(long kind) {
+    return kind == 0 || kind == 3 || kind == 4 || kind == 6;
+}
+
+typedef struct { double x, y, width, height; } LTTabIcon;
+
+static inline LTTabIcon LTTabIconBox(long kind, double cx, double cy, double width, double height) {
+    // Both glyphs must occupy the same box. Create uses a wide custom image.
+    if (LTNavigationTab(kind)) width = height = 24;
+    return (LTTabIcon){ cx - width / 2, cy - height / 2, width, height };
+}
+
+static inline int LTCompleteSlide(long requested, long actual, int finished) {
+    return finished && requested == actual && LTNavigationTab(actual);
+}
+
 static inline int LTCanSlide(int current, int next, int count, int kind) {
     return count >= 2 && count <= 6 && current >= 0 && current < count && next >= 0 &&
-        next < count && current != next && (kind == 0 || kind == 3 || kind == 4 || kind == 6);
+        next < count && current != next && LTNavigationTab(kind);
 }

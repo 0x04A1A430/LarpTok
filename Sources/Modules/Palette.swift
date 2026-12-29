@@ -2,6 +2,8 @@ import SwiftUI
 
 @objc(LTMenuColors)
 final class LTMenuColors: NSObject {
+    @objc static var menuTint: UIColor { LTPalette.menuTint(accent) }
+
     @objc static var accentForeground: UIColor {
         let value = LTPalette.components(Color(accent)) ?? 0xFE2C55
         return UIColor(LTPalette.foreground(value))
@@ -20,20 +22,38 @@ enum LTPalette {
               green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
     }
 
-    static func components(_ color: Color) -> Int? {
+    static func components(_ color: Color) -> Int? { components(UIColor(color)) }
+
+    private static func components(_ color: UIColor) -> Int? {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
-        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: nil) else { return nil }
+        guard color.getRed(&r, green: &g, blue: &b, alpha: nil) else { return nil }
         func channel(_ v: CGFloat) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
         return (channel(r) << 16) | (channel(g) << 8) | channel(b)
     }
 
-    static func foreground(_ value: Int) -> Color {
+    private static func luminance(_ value: Int) -> Double {
         func linear(_ channel: Int) -> Double {
             let v = Double(channel & 255) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
-        let luminance = 0.2126 * linear(value >> 16) + 0.7152 * linear(value >> 8) + 0.0722 * linear(value)
-        return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? .black : .white
+        return 0.2126 * linear(value >> 16) + 0.7152 * linear(value >> 8) + 0.0722 * linear(value)
+    }
+
+    static func foreground(_ value: Int) -> Color {
+        let level = luminance(value) + 0.05
+        return level / 0.05 >= 1.05 / level ? .black : .white
+    }
+
+    static func menuTint(_ accent: UIColor) -> UIColor {
+        UIColor { traits in
+            let tint = accent.resolvedColor(with: traits)
+            let surface = traits.userInterfaceStyle == .dark
+                ? UIColor.secondarySystemGroupedBackground : UIColor.systemGroupedBackground
+            guard let ink = components(tint),
+                  let fill = components(surface.resolvedColor(with: traits)) else { return tint }
+            let a = luminance(ink) + 0.05, b = luminance(fill) + 0.05
+            return max(a, b) / min(a, b) >= 3 ? tint : UIColor.label.resolvedColor(with: traits)
+        }
     }
 
     static func color(_ key: String) -> Color {

@@ -232,6 +232,8 @@ static NSInteger positionRank(UIButton *button) {
 }
 @end
 
+static void alignTabIcons(LTGlassState *state, UIButton *button, UIView *content);
+
 static void layoutGlass(UITabBar *bar) {
     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
     if (state.busy) return;
@@ -336,13 +338,13 @@ static void layoutGlass(UITabBar *bar) {
     for (NSUInteger i = 0; i < buttons.count; i++) {
         UIButton *button = buttons[i];
         NSInteger position = LTBarPosition((int)i, (int)buttons.count, rtl);
-        CGFloat x = g.left + g.inset + position * g.slot;
+        CGFloat x = g.left + LTBarSlotCenter(g, (int)position) - g.slot / 2;
         CGRect rect = [bar convertRect:CGRectMake(x, g.top, g.slot, g.height) toView:button.superview];
         [state place:button frame:rect];
         if (button.selected) selected = position;
         UIView *content = LTObject(button, @"contentView");
-        if ([content isKindOfClass:UIView.class] && style.labels) {
-            [state conceal:LTObject(content, @"textLabel")];
+        if ([content isKindOfClass:UIView.class]) {
+            alignTabIcons(state, button, content);
         }
     }
     // Custom TikTok buttons do not always mirror UITabBar.selectedItem.
@@ -359,6 +361,7 @@ static void layoutGlass(UITabBar *bar) {
             index = [buttons indexOfObjectIdenticalTo:nativeButtons[index]];
         if (index < buttons.count) selected = LTBarPosition((int)index, (int)buttons.count, rtl);
     }
+    NSInteger active = selected;
     if (state.pending) {
         NSUInteger pending = [buttons indexOfObjectIdenticalTo:state.pending];
         if (pending < buttons.count) selected = LTBarPosition((int)pending, (int)buttons.count, rtl);
@@ -366,7 +369,7 @@ static void layoutGlass(UITabBar *bar) {
     state.highlight.hidden = selected < 0;
     if (selected >= 0) {
         CGFloat highlightWidth = MIN(g.slot, 60);
-        CGRect next = CGRectMake(g.inset + selected * g.slot + (g.slot - highlightWidth) / 2,
+        CGRect next = CGRectMake(LTBarHighlightLeft(g, (int)selected),
                                  g.inset, highlightWidth, g.height - 2*g.inset);
         state.highlight.layer.cornerRadius = next.size.height / 2;
         if (!style.light && !state.pending && state.selected >= 0 && state.selected != selected && !UIAccessibilityIsReduceMotionEnabled()) {
@@ -376,33 +379,78 @@ static void layoutGlass(UITabBar *bar) {
             state.highlight.frame = next;
         }
     }
-    BOOL switched = state.selected != selected && state.scrollPan != nil;
-    state.selected = selected;
+    BOOL switched = state.selected != active && state.scrollPan != nil;
+    state.selected = active;
     state.busy = NO;
     if (switched) [state setScrollPan:nil forBar:bar];
 }
 
-static void centerIcons(UIView *content) {
-    UITabBar *bar = nil;
-    for (UIView *v = content.superview; v; v = v.superview) {
-        if ([v isKindOfClass:UITabBar.class]) { bar = (UITabBar *)v; break; }
+static void alignTabIcons(LTGlassState *state, UIButton *button, UIView *content) {
+    if (style.labels) [state conceal:LTObject(content, @"textLabel")];
+    if (!button || ![content isDescendantOfView:button] || CGRectIsEmpty(button.bounds)) return;
+    NSInteger kind = state.floating ? tabType(button) : -1;
+    CGPoint mid = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
+    CGPoint center = [button convertPoint:mid toView:content];
+    if (!style.labels) {
+        // Keep the native vertical space for the label in both selection states.
+        UIView *normal = LTObject(content, @"imageView");
+        if (!LTNavigationTab(kind) || ![normal isKindOfClass:UIView.class] ||
+            normal.superview != content || CGRectIsEmpty(normal.bounds)) return;
+        center.y = normal.center.y;
     }
-    LTGlassState *state = bar ? objc_getAssociatedObject(bar, &glassKey) : nil;
-    if (!state || state.busy || !style.labels) return;
-    [state conceal:LTObject(content, @"textLabel")];
     for (NSString *key in @[@"imageView", @"selectedImageView"]) {
         UIView *icon = LTObject(content, key);
         if (![icon isKindOfClass:UIView.class] || icon.superview != content ||
             !CGAffineTransformIsIdentity(icon.transform) || CGRectIsEmpty(icon.bounds)) continue;
-        CGRect frame = icon.frame;
-        frame.origin.x = CGRectGetMidX(content.bounds) - frame.size.width / 2;
-        frame.origin.y = CGRectGetMidY(content.bounds) - frame.size.height / 2;
-        [state place:icon frame:frame];
+        LTTabIcon box = LTTabIconBox(kind, center.x, center.y, icon.bounds.size.width, icon.bounds.size.height);
+        CGRect frame = CGRectMake(box.x, box.y, box.width, box.height);
+        if (!CGRectEqualToRect(icon.frame, frame)) {
+            [UIView performWithoutAnimation:^{ [state place:icon frame:frame]; }];
+        }
     }
+}
+
+static void centerIcons(UIView *content) {
+    if (!style.labels && !style.enabled) return;
+    UITabBar *bar = nil;
+    UIButton *button = nil;
+    for (UIView *v = content.superview; v; v = v.superview) {
+        if (!button && [v isKindOfClass:UIButton.class]) button = (UIButton *)v;
+        if ([v isKindOfClass:UITabBar.class]) { bar = (UITabBar *)v; break; }
+    }
+    LTGlassState *state = bar ? objc_getAssociatedObject(bar, &glassKey) : nil;
+    if (state && !state.busy) alignTabIcons(state, button, content);
+}
+
+static void stabilizeSelection(Class cls) {
+    SEL sel = @selector(setSelected:);
+    Method method = LTMethod(cls, sel, "v20@0:8B16");
+    if (!method || ![cls isSubclassOfClass:UIButton.class]) return;
+    void (*original)(UIButton *, SEL, BOOL) = (void *)method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIButton *button, BOOL selected) {
+        if (!style.enabled || button.selected == selected || !LTNavigationTab(tabType(button))) {
+            original(button, sel, selected);
+            return;
+        }
+        UIView *parent = button.superview;
+        while (parent && ![parent isKindOfClass:UITabBar.class]) parent = parent.superview;
+        LTGlassState *state = parent ? objc_getAssociatedObject(parent, &glassKey) : nil;
+        if (!state.floating || ![state.visible containsObject:button]) {
+            original(button, sel, selected);
+            return;
+        }
+        [UIView performWithoutAnimation:^{
+            original(button, sel, selected);
+            UIView *content = LTObject(button, @"contentView");
+            if ([content isKindOfClass:UIView.class]) alignTabIcons(state, button, content);
+        }];
+        [parent setNeedsLayout];
+    }), method_getTypeEncoding(method));
 }
 
 static void installDeferredSwitch(void) {
     Class cls = NSClassFromString(@"TTKTabBarButton");
+    stabilizeSelection(cls);
     SEL event = NSSelectorFromString(@"onTouchUpInside:");
     Method m = LTMethod(cls, event, "v24@0:8@16");
     LTRecord(@"glass.deferred", m ? 0 : -1);
@@ -413,30 +461,42 @@ static void installDeferredSwitch(void) {
         for (UIView *v = button.superview; v; v = v.superview)
             if ([v isKindOfClass:UITabBar.class]) { bar = (UITabBar *)v; break; }
         LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+        if (!state.floating || !style.deferred) {
+            original(button, event, sender);
+            return;
+        }
         NSUInteger index = [state.visible indexOfObjectIdenticalTo:button];
         NSUInteger count = state.visible.count;
         BOOL rtl = bar.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
         NSInteger next = index < count ? LTBarPosition((int)index, (int)count, rtl) : -1;
-        if (state.pending) {
+        BOOL interrupted = state.pending != nil;
+        if (interrupted) {
             state.transition++;
             state.pending = nil;
-            layoutGlass(bar);
+            [bar setNeedsLayout];
         }
-        if (!state.floating || !bar.window.isKeyWindow || !style.deferred ||
+        NSInteger kind = tabType(button);
+        if (!bar.window.isKeyWindow || state.highlight.hidden || !state.highlight.superview ||
             UIAccessibilityIsReduceMotionEnabled() || LTFlag(bar, @"isLiquidGlassTabBarChromeEnabled") ||
-            !LTCanSlide((int)state.selected, (int)next, (int)count, (int)tabType(button))) {
+            !LTCanSlide((int)state.selected, (int)next, (int)count, (int)kind)) {
+            if (interrupted) [state.highlight.layer removeAllAnimations];
             original(button, event, sender);
             return;
         }
         NSUInteger token = ++state.transition;
         state.pending = button;
+        // Only slide the highlight. Relaying out the bar inside the animation
+        // also interpolates TikTok's transient button frames and icon sizes.
+        CGPoint target = [button convertPoint:CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds))
+                                       toView:state.highlight.superview];
+        target.y = state.highlight.center.y;
         [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseOut |
             UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
-            animations:^{ layoutGlass(bar); } completion:^(BOOL finished) {
-                (void)finished;
+            animations:^{ state.highlight.center = target; } completion:^(BOOL finished) {
                 if (state.transition != token || state.pending != button) return;
                 state.pending = nil;
-                if (bar.window.isKeyWindow && !bar.hidden && !button.hidden && button.enabled &&
+                if (LTCompleteSlide(kind, tabType(button), finished) &&
+                    bar.window.isKeyWindow && !bar.hidden && !button.hidden && button.enabled &&
                     [button isDescendantOfView:bar] && [state.visible containsObject:button] &&
                     bar.window.windowScene.activationState == UISceneActivationStateForegroundActive) {
                     LTRecord(@"glass.deferred", 1);

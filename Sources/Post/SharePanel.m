@@ -15,11 +15,9 @@ static void detach(UIViewController *panel) {
     objc_setAssociatedObject(panel, &panelRow, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static BOOL addRow(UIViewController *panel, id post) {
+static BOOL addRow(UIViewController *panel, NSArray<UIAction *> *actions) {
     UITableView *table = LTObject(panel, @"tableView");
     if (![table isKindOfClass:UITableView.class] || table.tableHeaderView || table.bounds.size.width < 160) return NO;
-    NSArray *actions = LTPanelActions(panel, post);
-    if (!actions.count) return NO;
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, table.bounds.size.width, 60)];
     scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     scroll.directionalLockEnabled = YES;
@@ -51,7 +49,9 @@ static void attach(UIViewController *panel) {
         button.hidden = YES;
         return;
     }
-    if (addRow(panel, model)) {
+    NSArray<UIAction *> *actions = LTPanelActions(panel, model);
+    if (!actions.count) { button.hidden = YES; return; }
+    if (addRow(panel, actions)) {
         button.hidden = YES;
         LTRecord(@"panel.inline", 1);
         return;

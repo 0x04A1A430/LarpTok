@@ -1,4 +1,5 @@
 #include "../Sources/Glass/ScrollGeometry.h"
+#include "../Sources/Glass/TabMotion.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -15,6 +16,19 @@ static void checkLayout(LTBarLayout bar, int w, int h, int n) {
     double dy = 2 * (compact.top - bar.top) + compact.height - bar.height;
     assert(dx > -0.001 && dx < 0.001 && dy > -0.001 && dy < 0.001);
     assert(compact.slot * n + 2 * compact.inset == compact.width);
+    for (int rtl = 0; rtl <= 1; ++rtl) {
+        for (int i = 0; i < n; ++i) {
+            int position = LTBarPosition(i, n, rtl);
+            LTBarLayout states[] = { bar, compact };
+            for (int j = 0; j < 2; ++j) {
+                LTBarLayout g = states[j];
+                double hit = g.inset + (position + .5) * g.slot;
+                double highlight = LTBarHighlightLeft(g, position) + fmin(g.slot, 60) / 2;
+                assert(fabs(hit - highlight) < 1e-6);
+                assert(fabs(hit - LTBarSlotCenter(g, position)) < 1e-6);
+            }
+        }
+    }
 }
 
 int main(void) {

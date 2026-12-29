@@ -3,9 +3,9 @@
 #import "../Sources/Feed/Adapter.m"
 #include <assert.h>
 
-static NSInteger hiddenCount;
+static NSInteger hiddenCount, examinedCount;
 void LTRecord(NSString *key, NSInteger amount) { (void)key; (void)amount; }
-void LTFeedReport(NSInteger examined, NSInteger hidden) { (void)examined; hiddenCount += hidden; }
+void LTFeedReport(NSInteger examined, NSInteger hidden) { examinedCount += examined; hiddenCount += hidden; }
 
 @interface LTFeedFixture : NSObject
 @property(nonatomic, copy) NSString *userID, *repostFeedRecallUserID, *itemID;
@@ -55,10 +55,19 @@ static void checkRuleChanges(void) {
     page.mappedAwemeList = @[a, b];
     assert([page.mappedAwemeList isEqual:@[b]]);
     NSInteger previous = hiddenCount;
+    NSInteger examined = examinedCount;
+    AWEAwemeModel *c = [AWEAwemeModel new];
+    page.mappedAwemeList = @[a, b, c];
+    assert(([page.mappedAwemeList isEqual:@[b, c]]));
+    assert(hiddenCount == previous && examinedCount == examined + 1);
     [prefs registerDefaults:@{@"larptok.feed.words":@"second"}];
     [NSNotificationCenter.defaultCenter postNotificationName:@"LTFeedRulesChanged" object:nil];
-    assert([page.mappedAwemeList isEqual:@[a]]);
+    assert(([page.mappedAwemeList isEqual:@[a, c]]));
     assert(hiddenCount == previous);
+    // A longer list with a different prefix is a replacement page.
+    page.mappedAwemeList = @[b, a, c, [AWEAwemeModel new]];
+    assert(page.mappedAwemeList.count == 3 && page.mappedAwemeList.firstObject == a);
+    assert(hiddenCount == previous + 1 && examinedCount == examined + 5);
 }
 
 static void checkAdPage(void) {
@@ -88,6 +97,7 @@ static void checkAdPage(void) {
     [backing addObjectsFromArray:@[shop, organic, reward]];
     assert(([page.awemeList isEqual:@[first, last, organic]]));
     assert(page.awemeList == backing && hiddenCount == 3);
+    assert(examinedCount == 6);
 }
 
 static void checkFeedSignals(void) {

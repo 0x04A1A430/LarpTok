@@ -5,6 +5,14 @@ typedef struct {
     double left, top, width, height, inset, slot;
 } LTBarLayout;
 
+static inline double LTBarSlotCenter(LTBarLayout bar, int position) {
+    return bar.inset + (position + 0.5) * bar.slot;
+}
+
+static inline double LTBarHighlightLeft(LTBarLayout bar, int position) {
+    return LTBarSlotCenter(bar, position) - fmin(bar.slot, 60) / 2;
+}
+
 static inline LTBarLayout LTBarStyledGeometry(double width, double height, double safe, int count,
                                               double fraction, double preferredHeight, double lift, int compact) {
     if (count < 1 || count > 6 || !isfinite(width) || !isfinite(height) ||

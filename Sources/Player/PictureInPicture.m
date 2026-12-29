@@ -116,7 +116,7 @@ static void startAudio(LTPlaybackExit *intent) {
     BOOL background = LTEnabled(@"player.background");
     BOOL locked = intent.locked || !UIApplication.sharedApplication.protectedDataAvailable || LTFlag(cls, @"isScreenLocked");
     if (!LTWantsBackgroundAudio(background, LTEnabled(@"player.audioOnly"), locked,
-        !LTPlayerFlagOff(cls, @"isInPictureInPicture"), LTEnabled(@"privacy.appLock"))) return;
+        !LTPipInactive(cls, LTObject(cls, @"sharedInstance")), LTEnabled(@"privacy.appLock"))) return;
     LTRecord(background ? @"player.backgroundRequested" : @"player.audioOnlyRequested", 1);
     if (!activateSession(intent) || !LTBackgroundPlay(player, intent.post)) {
         restoreSession(intent);
