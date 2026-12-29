@@ -1,6 +1,33 @@
 #pragma once
 #import "../ModelAccess.h"
 
+typedef enum {
+    LTFollowUnavailable, LTFollowBusy, LTFollowReady, LTFollowEnd, LTFollowLimit
+} LTFollowPaging;
+
+static inline LTFollowPaging LTFollowPageState(id page, id director) {
+    if (!director || LTObject(page, @"director") != director ||
+        !LTMethod(object_getClass(page), NSSelectorFromString(@"loadMore"), "v16@0:8"))
+        return LTFollowUnavailable;
+    for (NSString *name in @[@"isRequesting", @"isSortChanging", @"isSearching", @"hasReachedListEnd"])
+        if (!LTMethod(object_getClass(page), NSSelectorFromString(name), "B16@0:8")) return LTFollowUnavailable;
+    for (NSString *name in @[@"hasListMore", @"reachMaximumUserCount"])
+        if (!LTMethod(object_getClass(director), NSSelectorFromString(name), "B16@0:8")) return LTFollowUnavailable;
+    if (LTFlag(page, @"isSearching") || LTFlag(page, @"isSortChanging")) return LTFollowUnavailable;
+    if (LTFlag(page, @"isRequesting")) return LTFollowBusy;
+    if (LTFlag(director, @"reachMaximumUserCount")) return LTFollowLimit;
+    if (!LTFlag(director, @"hasListMore") || LTFlag(page, @"hasReachedListEnd")) return LTFollowEnd;
+    return LTFollowReady;
+}
+
+static inline BOOL LTLoadFollowPage(id page, id director) {
+    if (LTFollowPageState(page, director) != LTFollowReady) return NO;
+    SEL action = NSSelectorFromString(@"loadMore");
+    Method handler = LTMethod(object_getClass(page), action, "v16@0:8");
+    ((void (*)(id, SEL))method_getImplementation(handler))(page, action);
+    return YES;
+}
+
 static inline NSString *LTFollowText(id user, NSString *field) {
     id value = LTObject(user, field);
     if (![value isKindOfClass:NSString.class]) return @"";

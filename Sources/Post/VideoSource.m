@@ -9,8 +9,7 @@ NSURL *LTPublicURL(id candidate) {
     return url;
 }
 
-NSURL *LTMediaURL(id source) {
-    NSArray *urls = LTObject(source, @"URLList");
+static NSURL *firstPublicURL(NSArray *urls) {
     if (![urls isKindOfClass:NSArray.class]) return nil;
     for (id item in urls) {
         NSURL *url = LTPublicURL(item);
@@ -19,13 +18,18 @@ NSURL *LTMediaURL(id source) {
     return nil;
 }
 
+NSURL *LTMediaURL(id source) {
+    return firstPublicURL(LTObject(source, @"URLList"));
+}
 
 NSURL *LTOriginalMedia(id post, id photo) {
-    if (!LTFlag(post, @"allowDownloadWithoutWatermark") ||
-        LTFlag(post, @"shouldAddCreatorTTSWatermarkWhenDownloading")) return nil;
+    if (!LTFlag(post, @"allowDownloadWithoutWatermark")) return nil;
+    for (NSString *flag in @[@"disableDownload", @"preventDownload", @"shouldAddCreatorTTSWatermarkWhenDownloading"]) {
+        if (!LTMethod(object_getClass(post), NSSelectorFromString(flag), "B16@0:8") || LTFlag(post, flag)) return nil;
+    }
     id address = photo ? LTObject(photo, @"originPhotoURL") :
         LTObject(LTObject(post, @"video"), @"downloadNoWatermarkURL");
-    return LTMediaURL(address);
+    return LTMediaURL(address) ?: firstPublicURL(LTObject(address, @"originURLList"));
 }
 
 static NSInteger dimension(id model, NSString *field) {
@@ -40,6 +44,12 @@ static NSInteger pixels(id number) {
     if (![number isKindOfClass:NSNumber.class]) return 0;
     NSInteger value = [number integerValue];
     return value > 0 && value <= 16384 ? value : 0;
+}
+
+NSInteger LTOriginalVideoResolution(id post) {
+    if (!LTOriginalMedia(post, nil)) return 0;
+    id address = LTObject(LTObject(post, @"video"), @"downloadNoWatermarkURL");
+    return MIN(dimension(address, @"imageWidth"), dimension(address, @"imageHeight"));
 }
 
 static NSInteger quality(id address, id variant) {

@@ -12,6 +12,14 @@ int main(void) {
         assert(!LTDraftFile(home, folder, [folder stringByAppendingPathComponent:@"data.plist"]));
         assert(!LTDraftFile(home, folder, @"clip.mp4"));
         assert(!LTDraftFile(home, nil, file));
-        assert(!LTDraftURL(nil));
+        assert(!LTDraftURLs(nil).count);
+        assert([LTDraftPath([NSURL fileURLWithPath:file]) isEqual:file]);
+        assert([LTDraftPath(@"file:///clip%20name.mov") isEqual:@"/clip name.mov"]);
+        assert(!LTDraftPath(@"file://remote/clip.mov"));
+        assert(!LTDraftPath(@"https://example.invalid/clip.mov"));
+        assert(!LTDraftPath(@"../clip.mov"));
+        assert(!LTDraftPath(NSNull.null));
+        assert(LTDraftFile(home, folder, [folder stringByAppendingPathComponent:@"photo.HEIC"]));
+        assert(!LTDraftFile(home, folder, [folder stringByAppendingPathComponent:@"photo.HEIC.plist"]));
     }
 }

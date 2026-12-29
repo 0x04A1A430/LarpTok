@@ -4,8 +4,9 @@
 
 @interface TestModel : NSObject
 @property(nonatomic) _Bool allowDownloadWithoutWatermark, shouldAddCreatorTTSWatermarkWhenDownloading;
+@property(nonatomic) _Bool disableDownload, preventDownload;
 @property(nonatomic, strong) TestModel *video, *downloadNoWatermarkURL, *originPhotoURL;
-@property(nonatomic, strong) NSArray *URLList, *bitrateModels;
+@property(nonatomic, strong) NSArray *URLList, *bitrateModels, *originURLList;
 @property(nonatomic, strong) NSNumber *width, *height, *bitrate;
 @property(nonatomic) double imageWidth, imageHeight;
 @property(nonatomic, copy) NSString *gearName, *recTitle, *recBody, *desc;
@@ -37,6 +38,16 @@ int main(void) {
         assert(!LTOriginalMedia(post, nil));
         post.allowDownloadWithoutWatermark = 1;
         assert([LTOriginalMedia(post, nil).lastPathComponent isEqual:@"original"]);
+        assert(LTOriginalVideoResolution(post) == 720);
+        post.preventDownload = 1;
+        assert(!LTOriginalMedia(post, nil) && !LTOriginalVideoResolution(post));
+        post.preventDownload = 0;
+        post.disableDownload = 1;
+        assert(!LTOriginalMedia(post, nil));
+        post.disableDownload = 0;
+        video.downloadNoWatermarkURL.URLList = @[];
+        video.downloadNoWatermarkURL.originURLList = @[@"file:///clip", @"https://example.invalid/backup"];
+        assert([LTOriginalMedia(post, nil).lastPathComponent isEqual:@"backup"]);
         TestModel *photo = [TestModel new];
         assert(!LTOriginalMedia(post, photo));
         photo.originPhotoURL = variant(@"https://example.invalid/picture", 0, 0).playAddr;

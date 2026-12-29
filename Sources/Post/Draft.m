@@ -17,25 +17,37 @@ static void exportDraft(UIView *cell, UIButton *button) {
     if (!draft || !cell.window.isKeyWindow || ![cell isDescendantOfView:top.viewIfLoaded] ||
         !LTEnabled(@"media.draftSource") || button.hidden) return;
     NSString *identifier = [LTObject(draft, @"draftID") copy];
-    NSURL *url = LTDraftURL(draft);
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Исходник черновика", @"Draft source")
-        message:url ? LTTitle(@"Монтаж, эффекты и музыка могут отсутствовать в исходном видео.",
-                               @"The source video may not include edits, effects or music.")
-                    : LTTitle(@"В папке этого черновика нет доступного MP4 или MOV.", @"No accessible MP4 or MOV in this draft.")
+    NSString *account = [LTObject(draft, @"userID") copy];
+    NSArray<NSURL *> *urls = LTDraftURLs(draft);
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Исходники черновика", @"Draft sources")
+        message:urls.count ? LTTitle(@"Монтаж, эффекты и музыка могут отсутствовать. Части Live Photo сохраняются отдельно.",
+                                     @"Edits, effects and music may be missing. Live Photo parts are saved separately.")
+                           : LTTitle(@"В папке черновика нет доступных исходников.", @"No accessible media in this draft.")
         preferredStyle:UIAlertControllerStyleAlert];
-    if (url) [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Сохранить в Файлы", @"Save to Files")
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    if (urls.count) {
+        NSString *save = [NSString stringWithFormat:LTTitle(@"Сохранить в Файлы (%lu)", @"Save to Files (%lu)"),
+                          (unsigned long)urls.count];
+        [sheet addAction:[UIAlertAction actionWithTitle:save style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             id current = ownDraft(cell);
-            if (!cell.window.isKeyWindow || !LTEnabled(@"media.draftSource") ||
-                ![identifier isEqual:LTObject(current, @"draftID")] || ![url isEqual:LTDraftURL(current)]) {
+            if (!cell.window.isKeyWindow || ![cell isDescendantOfView:top.viewIfLoaded] ||
+                !LTEnabled(@"media.draftSource") || ![account isEqual:LTObject(current, @"userID")] ||
+                ![identifier isEqual:LTObject(current, @"draftID")] || ![urls isEqual:LTDraftURLs(current)]) {
                 LTRecord(@"media.draftChanged", 1);
+                if (top.viewIfLoaded.window.isKeyWindow) {
+                    UIAlertController *error = [UIAlertController alertControllerWithTitle:@"LarpTok"
+                        message:LTTitle(@"Черновик изменился. Откройте его заново.", @"The draft changed. Reopen it.")
+                        preferredStyle:UIAlertControllerStyleAlert];
+                    [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+                    [top presentViewController:error animated:YES completion:nil];
+                }
                 return;
             }
             UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                initForExportingURLs:@[url] asCopy:YES];
+                initForExportingURLs:urls asCopy:YES];
             [top presentViewController:picker animated:YES completion:nil];
             LTRecord(@"media.draftPicker", 1);
         }]];
+    }
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
     [top presentViewController:sheet animated:YES completion:nil];
 }

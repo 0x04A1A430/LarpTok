@@ -45,8 +45,15 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
     if (download) commands[@"hideSave"] = ^{ LTExportFiles(presenter, @[download], base, LTVideo); };
     NSInteger resolution = 0;
     NSURL *hd = LTHDVideo(video, &resolution);
+    NSInteger originalSize = original ? LTOriginalVideoResolution(post) : 0;
+    BOOL originalHD = originalSize >= 720 && originalSize >= resolution;
+    if (originalHD) {
+        hd = original;
+        resolution = originalSize;
+    }
     if (hd) {
-        titles[@"hideHD"] = [NSString stringWithFormat:@"%@ · %ldp", LTMenuTitle(@"hideHD"), (long)resolution];
+        NSString *title = originalHD ? LTTitle(@"HD без водяного знака", @"HD without watermark") : LTMenuTitle(@"hideHD");
+        titles[@"hideHD"] = [NSString stringWithFormat:@"%@ · %ldp", title, (long)resolution];
         commands[@"hideHD"] = ^{
             LTExportFiles(presenter, @[hd], [base stringByAppendingString:@"-HD"], LTHD);
         };
@@ -63,7 +70,8 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
     for (NSUInteger i = 0; i < photos.count; i++) {
         NSURL *image = (preferOriginal ? LTOriginalMedia(post, photos[i]) : nil) ?:
                        LTMediaURL(LTObject(photos[i], @"userWatermarkedPhotoURL")) ?:
-                       LTMediaURL(LTObject(photos[i], @"originPhotoURL"));
+                       LTMediaURL(LTObject(photos[i], @"ownerWatermarkedPhotoURL")) ?:
+                       LTOriginalMedia(post, photos[i]);
         if (!image) continue;
         [images addObject:image];
         [positions addObject:@(i + 1)];
