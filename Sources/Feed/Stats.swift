@@ -2,17 +2,19 @@ import SwiftUI
 
 final class LTFeedStats: ObservableObject {
     static let shared = LTFeedStats()
-    @Published var connected = false
-    @Published var checked = 0
-    @Published var hidden = 0
+    @Published private var snapshot = (connected: false, checked: 0, hidden: 0)
+    var connected: Bool { snapshot.connected }
+    var checked: Int { snapshot.checked }
+    var hidden: Int { snapshot.hidden }
+
+    fileprivate func add(_ examined: Int, _ removed: Int) {
+        snapshot = (true, checked + min(Int.max - checked, examined),
+                    hidden + min(Int.max - hidden, removed))
+    }
 }
 
+// Adapter drains batches on the main queue, including the initial connection.
 @_cdecl("LTFeedReport")
 public func reportFeed(_ checked: Int, _ hidden: Int) {
-    DispatchQueue.main.async {
-        let stats = LTFeedStats.shared
-        if !stats.connected { stats.connected = true }
-        if checked > 0 { stats.checked += checked }
-        if hidden > 0 { stats.hidden += hidden }
-    }
+    LTFeedStats.shared.add(checked, hidden)
 }

@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 #import <string.h>
 #include <stdatomic.h>
@@ -64,7 +65,52 @@ static int64_t day(NSUserDefaults *prefs, NSString *key, BOOL end) {
     return (int64_t)date.timeIntervalSince1970;
 }
 
-static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selection, NSUInteger mask, BOOL report) {
+static NSMutableDictionary *pendingReasons, *pendingLocations;
+static NSInteger pendingChecked;
+static _Thread_local BOOL evaluatingFeed;
+
+static NSObject *statsLock(void) {
+    static NSObject *token;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ token = [NSObject new]; });
+    return token;
+}
+
+static void flushStats(void) {
+    NSDictionary *reasons, *locations;
+    NSInteger checked;
+    @synchronized (statsLock()) {
+        if (!pendingReasons) return;
+        reasons = pendingReasons;
+        locations = pendingLocations;
+        checked = pendingChecked;
+        pendingReasons = pendingLocations = nil;
+        pendingChecked = 0;
+    }
+    NSInteger hidden = [reasons[@"total"] integerValue];
+    LTStoreRemoved(NSUserDefaults.standardUserDefaults, reasons);
+    LTFeedReport(checked, hidden);
+    if (checked) LTRecord(@"feed.checked", checked);
+    if (hidden) LTRecord(@"feed.hidden", hidden);
+    for (NSString *location in locations) LTRecord(location, [locations[location] integerValue]);
+}
+
+static void queueStats(NSString *location, NSInteger checked, NSDictionary *removed) {
+    BOOL schedule;
+    @synchronized (statsLock()) {
+        schedule = !pendingReasons;
+        if (schedule) {
+            pendingReasons = [NSMutableDictionary dictionary];
+            pendingLocations = [NSMutableDictionary dictionary];
+        }
+        pendingChecked += MIN(NSIntegerMax - pendingChecked, checked);
+        LTMergeRemoved(pendingReasons, removed);
+        if (removed[@"total"]) LTMergeRemoved(pendingLocations, @{location:removed[@"total"]});
+    }
+    if (schedule) dispatch_async(dispatch_get_main_queue(), ^{ flushStats(); });
+}
+
+static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selection, NSUInteger mask, BOOL report) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     if (!mask || ![items isKindOfClass:NSArray.class]) return items;
     NSUserDefaults *content = mask & LTFilterContent ? prefs : nil;
@@ -152,18 +198,22 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         };
         if (report ? LTCountRemoved(removed, rules, post) : LTShouldHide(rules, post)) [hidden addIndex:current];
     }
-    if (report) {
-        LTStoreRemoved(prefs, removed);
-        LTFeedReport(examined, hidden.count);
-        if (examined) LTRecord(@"feed.checked", examined);
-        if (hidden.count) LTRecord(@"feed.hidden", hidden.count);
-    }
+    if (report && examined) queueStats(location, examined, removed);
     if (!hidden.count) return items;
     if (selection) *selection = LTShiftSelection(*selection, hidden);
-    if (report) LTRecord(location, (NSInteger)hidden.count);
     NSMutableArray *visible = [items mutableCopy];
     [visible removeObjectsAtIndexes:hidden];
     return visible;
+}
+
+static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selection, NSUInteger mask, BOOL report) {
+    if (evaluatingFeed) return items;
+    evaluatingFeed = YES;
+    @try {
+        return selectPosts(items, location, selection, mask, report);
+    } @finally {
+        evaluatingFeed = NO;
+    }
 }
 
 typedef void (*LTListSetter)(id, SEL, NSArray *);
@@ -194,12 +244,13 @@ static BOOL socialList(id object) {
 }
 
 static void setList(id object, SEL selector, NSArray *items) {
+    if (evaluatingFeed) { original(object, selector, items); return; }
     unsigned long revision = atomic_load(&rulesRevision);
     NSUInteger mask = socialList(object) ? 0 : LTFilterLocation(NSUserDefaults.standardUserDefaults, @"feed.forYou");
     NSArray *visible = filtered(items, @"feed.forYou", NULL, mask, YES);
     // Seed the getter cache so reading a freshly assigned page does not
-    // count its surviving posts twice. Mutable lists may grow after assignment.
-    if (mask && [visible isKindOfClass:NSArray.class]) {
+    // count its surviving posts twice. Mutable For You pages use only the setter.
+    if (mask && [visible isKindOfClass:NSArray.class] && ![visible isKindOfClass:NSMutableArray.class]) {
         NSArray *snapshot = [visible copy];
         objc_setAssociatedObject(object, &cacheKey, @[snapshot, @(mask), @(revision), snapshot], OBJC_ASSOCIATION_RETAIN);
     } else {
@@ -216,6 +267,10 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
     id (*prior)(id, SEL) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, selector, imp_implementationWithBlock(^id(id response) {
         id items = prior(response, selector);
+        // The app appends via the mutable For You getter. Never replace that
+        // list or mutate it during an in-progress enumeration.
+        if (evaluatingFeed || ([location isEqual:@"feed.forYou"] &&
+            [items isKindOfClass:NSMutableArray.class])) return items;
         NSUInteger mask = LTFilterLocation(NSUserDefaults.standardUserDefaults, location);
         if (!mask || ![items isKindOfClass:NSArray.class] ||
             ([location isEqual:@"feed.forYou"] && socialList(response))) return items;
@@ -249,12 +304,6 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
                         ? snapshot : [priorVisible arrayByAddingObjectsFromArray:added];
                 } else {
                     visible = [filtered(snapshot, location, NULL, mask, !same) copy];
-                }
-                // The For You list also receives late appends through its getter.
-                // Keep its identity so those writes reach the response.
-                if (mutable && [location isEqual:@"feed.forYou"] && visible.count < snapshot.count) {
-                    [items setArray:visible];
-                    snapshot = visible;
                 }
                 cache = @[snapshot, @(mask), @(revision), visible];
                 objc_setAssociatedObject(response, &cacheKey, cache, OBJC_ASSOCIATION_RETAIN);
@@ -314,5 +363,5 @@ void LTInstallFeed(void) {
     installResponse(@"AWEUserPostsResponseModel", @"awemes", @"feed.profiles");
     installChat(@"AWEIMFeedListDataController");
     installChat(@"AWEIMLazyFeedListDataController");
-    if (getter || original) LTFeedReport(0, 0);
+    if (getter || original) queueStats(@"feed.forYou", 0, @{});
 }

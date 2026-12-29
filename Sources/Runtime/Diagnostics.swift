@@ -3,55 +3,19 @@ import SwiftUI
 final class LTDiagnostics: ObservableObject {
     static let shared = LTDiagnostics()
     @Published private(set) var counts: [String: Int] = [:]
-    private let lock = NSLock()
-    private var totals: [String: Int] = [:]
-    private var missing = Set<String>()
-    private var recent = [(Int, String)]()
-    private var lastTime = -1
-    private var lastName = ""
-    private let start = ProcessInfo.processInfo.systemUptime
-    private var queued = false
-    private var visible = false
 
-    func setVisible(_ value: Bool) {
-        lock.lock()
-        visible = value
-        let snapshot = totals
-        lock.unlock()
-        if value { counts = snapshot }
-    }
-
-    // Hooks may run on different queues. Preserve event order, but publish once per burst.
-    func record(_ name: String, _ amount: Int) {
-        lock.lock()
-        if amount < 0 { missing.insert(name) }
-        if amount > 0 {
-            let second = Int(ProcessInfo.processInfo.systemUptime - start)
-            if second != lastTime || name != lastName {
-                lastTime = second
-                lastName = name
-                if recent.count == 64 { recent.removeFirst(16) }
-                recent.append((second, name))
-            }
-        }
-        totals[name] = amount < 0 ? -1 : max(0, totals[name] ?? 0) + amount
-        let schedule = visible && !queued
-        if schedule { queued = true }
-        lock.unlock()
-        guard schedule else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            self.lock.lock()
-            let snapshot = self.totals
-            let publish = self.visible
-            self.queued = false
-            self.lock.unlock()
-            if publish { self.counts = snapshot }
-        }
+    @discardableResult
+    @MainActor func reload() -> NSMutableDictionary {
+        let stats = NSMutableDictionary()
+        NotificationCenter.default.post(name: Notification.Name("LTDiagnosticSnapshot"), object: stats)
+        counts = stats["counts"] as? [String: Int] ?? [:]
+        return stats
     }
 
     @MainActor func snapshot(options: [String]) -> LTDeviceReport {
         let native = NSMutableDictionary()
         NotificationCenter.default.post(name: Notification.Name("LTDeveloperRun"), object: native)
+        let stats = reload()
         let checks = native["tests"] as? [String: NSNumber] ?? [:]
         let hooks = native["hooks"] as? [String: NSNumber] ?? [:]
         let prefs = UserDefaults.standard
@@ -64,7 +28,7 @@ final class LTDiagnostics: ObservableObject {
         }
         let screen = UIScreen.main
         var metrics: [String: Int] = ["supported": app == "48.3.0" ? 1 : 0, "thermal": process.thermalState.rawValue,
-                       "lowPower": process.isLowPowerModeEnabled ? 1 : 0, "seconds": Int(process.systemUptime - start),
+                       "lowPower": process.isLowPowerModeEnabled ? 1 : 0, "seconds": (stats["seconds"] as? NSNumber)?.intValue ?? 0,
                        "width": Int(screen.bounds.width), "height": Int(screen.bounds.height),
                        "scale": Int(screen.scale), "reduceMotion": UIAccessibility.isReduceMotionEnabled ? 1 : 0,
                        "durationValid": rangeOK("minSeconds", "maxSeconds"), "datesValid": rangeOK("from", "until")]
@@ -78,22 +42,11 @@ final class LTDiagnostics: ObservableObject {
             (prefs.object(forKey: "larptok." + key) as? Bool) ?? defaults.contains(key)
         }
         metrics["switches"] = names.count
-        lock.lock()
-        let values = totals, misses = missing, timeline = recent
-        lock.unlock()
+        metrics["droppedEvents"] = (stats["droppedEvents"] as? NSNumber)?.intValue ?? 0
         return LTDeviceReport(tests: checks.mapValues { $0.boolValue }, hooks: hooks.mapValues { $0.intValue },
-            events: values, unavailable: misses.sorted(), recent: timeline.map { "+\($0.0)s \($0.1)" },
+            events: counts, unavailable: stats["missing"] as? [String] ?? [], recent: stats["recent"] as? [String] ?? [],
             flags: Array(enabled), metrics: metrics)
     }
-}
-
-// Only internal feature identifiers and counters cross this boundary.
-@_cdecl("LTLocalRecord")
-public func recordFeature(_ key: NSString, _ amount: Int, _ kind: NSString) {
-    let event = key as String
-    let localError = event.hasSuffix("Error") || event.hasSuffix("Failed") || event.hasSuffix("Unavailable")
-    let name = "[" + (localError ? "error" : kind as String) + "] " + event
-    LTDiagnostics.shared.record(name, amount)
 }
 
 struct LTDiagnosticView: View {
@@ -245,8 +198,7 @@ struct LTDiagnosticView: View {
         .sheet(item: $file) { item in LTLogShare(file: item) }
         .navigationTitle(text("Для разработчика", "Developer"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { state.setVisible(true) }
-        .onDisappear { state.setVisible(false) }
+        .onAppear { state.reload() }
     }
 
     static func section(_ text: LTLabels) -> LTSection {
@@ -269,7 +221,7 @@ private final class LTLogFile: Identifiable {
     }
     deinit {
         do { try FileManager.default.removeItem(at: url) }
-        catch { LTDiagnostics.shared.record("[error] diagnostics.cleanup", 1) }
+        catch { NotificationCenter.default.post(name: Notification.Name("LTDiagnosticCleanupError"), object: nil) }
     }
 }
 

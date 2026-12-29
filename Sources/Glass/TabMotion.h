@@ -1,6 +1,14 @@
 #pragma once
 #include <math.h>
 
+// UIKit may return a pixel-rounded frame after applying fractional slot widths.
+// Reapplying that same frame can invalidate layout on every pass.
+static inline int LTTabNeedsMove(double current, double target, double scale) {
+    if (!isfinite(target)) return 0;
+    if (!isfinite(scale) || scale < 1) scale = 1;
+    return !isfinite(current) || fabs(current - target) * scale > 0.500001;
+}
+
 typedef enum {
     LTTabSkip, LTTabHide, LTTabShow, LTTabRestore
 } LTTabAction;

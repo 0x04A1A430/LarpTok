@@ -48,6 +48,11 @@ int main(void) {
         message.conversationID = @"b";
         message.createTimeInterval = 1700000000000;
         message.sendFromMe = 1;
+        assert([LTOutgoingChat(message) isEqual:@"b"]);
+        assert(LTReadMode(settings, LTOutgoingChat(message)) == LTReadOnReply);
+        message.conversationID = @"";
+        assert(!LTOutgoingChat(message));
+        message.conversationID = @"b";
         assert(LTRecentOutgoing(message, @"b", 1700000000));
         assert(!LTRecentOutgoing(message, @"b", NAN));
         assert(!LTRecentOutgoing(message, @"b", 1699999997));
@@ -73,10 +78,13 @@ int main(void) {
         assert(!LTSuccessfulReply(message, @"a", 1700000000));
         assert(!LTSuccessfulReply(message, @"b", 1700000031));
         message.recalled = 1;
+        assert(!LTOutgoingChat(message));
         assert(!LTRecentOutgoing(message, @"b", 1700000000));
         assert(!LTSuccessfulReply(message, @"b", 1700000000));
         message.recalled = 0;
         message.sendFromMe = 0;
+        assert(!LTOutgoingChat(message));
+        assert(!LTOutgoingChat(nil));
         assert(!LTRecentOutgoing(message, @"b", 1700000000));
         assert(!LTSuccessfulReply(message, @"b", 1700000000));
     }

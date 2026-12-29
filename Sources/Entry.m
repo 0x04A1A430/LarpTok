@@ -1,5 +1,6 @@
 #import "Runtime.h"
 #import "Runtime/Host.h"
+#import "Runtime/Launch.h"
 
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallAccountRow(void);
@@ -74,6 +75,210 @@ static void LTAttach(UIWindow *window) {
     [window addGestureRecognizer:trigger];
 }
 
+typedef enum {
+    BootPlayer,
+    BootGlass,
+    BootElements,
+    BootPost,
+    BootRing,
+    BootAccent,
+    BootFont,
+    BootSearchHistory,
+    BootProfile,
+    BootVisitSettings,
+    BootConfirmations,
+    BootRefresh,
+    BootChatOptions,
+    BootExpand,
+    BootDisplay,
+    BootFeedNotices,
+    BootGlassAreas,
+    BootLayouts,
+    BootComments,
+    BootPhotoPosition,
+    BootReadAll,
+    BootFolders,
+    BootChatMedia,
+    BootFollowSearch,
+    BootStreak,
+    BootVoiceEditor,
+    BootDraftExport,
+    BootPublishQuality,
+    BootExternalLinks,
+    BootCount
+} BootModule;
+_Static_assert(BootCount <= 64, "launch mask capacity");
+
+static LTLaunch launch;
+static BOOL inboxReady, commentsReady;
+
+static void startModule(BootModule module) {
+    // Claim before calling UIKit, which may synchronously trigger another request.
+    if (!LTClaim(&launch, module)) return;
+    NSString *milestone;
+    switch (module) {
+        case BootPlayer: LTInstallPlayer(); milestone = @"startup.Player"; break;
+        case BootGlass: LTInstallGlass(); milestone = @"startup.Glass"; break;
+        case BootElements: LTInstallElements(); milestone = @"startup.Elements"; break;
+        case BootPost: LTInstallPost(); milestone = @"startup.Post"; break;
+        case BootRing: LTInstallRing(); milestone = @"startup.Ring"; break;
+        case BootAccent: LTInstallAccent(); milestone = @"startup.Accent"; break;
+        case BootFont: LTInstallFont(); milestone = @"startup.Font"; break;
+        case BootSearchHistory: LTInstallSearchHistory(); milestone = @"startup.SearchHistory"; break;
+        case BootProfile: LTInstallProfile(); milestone = @"startup.Profile"; break;
+        case BootVisitSettings: LTInstallVisitSettings(); milestone = @"startup.VisitSettings"; break;
+        case BootConfirmations: LTInstallConfirmations(); milestone = @"startup.Confirmations"; break;
+        case BootRefresh: LTInstallRefresh(); milestone = @"startup.Refresh"; break;
+        case BootChatOptions: LTInstallChatOptions(); milestone = @"startup.ChatOptions"; break;
+        case BootExpand: LTInstallExpand(); milestone = @"startup.Expand"; break;
+        case BootDisplay: LTInstallDisplay(); milestone = @"startup.Display"; break;
+        case BootFeedNotices: LTInstallFeedNotices(); milestone = @"startup.FeedNotices"; break;
+        case BootGlassAreas: LTInstallGlassAreas(); milestone = @"startup.GlassAreas"; break;
+        case BootLayouts: LTInstallLayouts(); milestone = @"startup.Layouts"; break;
+        case BootComments: LTInstallComments(); milestone = @"startup.Comments"; break;
+        case BootPhotoPosition: LTInstallPhotoPosition(); milestone = @"startup.PhotoPosition"; break;
+        case BootReadAll: LTInstallReadAll(); milestone = @"startup.ReadAll"; break;
+        case BootFolders: LTInstallFolders(); milestone = @"startup.Folders"; break;
+        case BootChatMedia: LTInstallChatMedia(); milestone = @"startup.ChatMedia"; break;
+        case BootFollowSearch: LTInstallFollowSearch(); milestone = @"startup.FollowSearch"; break;
+        case BootStreak: LTInstallStreak(); milestone = @"startup.Streak"; break;
+        case BootVoiceEditor: LTInstallVoiceEditor(); milestone = @"startup.VoiceEditor"; break;
+        case BootDraftExport: LTInstallDraftExport(); milestone = @"startup.DraftExport"; break;
+        case BootPublishQuality: LTInstallPublishQuality(); milestone = @"startup.PublishQuality"; break;
+        case BootExternalLinks: LTInstallExternalLinks(); milestone = @"startup.ExternalLinks"; break;
+        case BootCount: return;
+    }
+    LTRecord(milestone, 1);
+}
+
+static BOOL appActive(void) {
+    return UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+}
+
+static void scheduleNext(void) {
+    if (!LTArm(&launch, appActive())) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        int next = LTNext(&launch, appActive());
+        if (next < 0) return;
+        startModule((BootModule)next);
+        scheduleNext();
+    });
+}
+
+static void updateOptions(NSString *changed) {
+    static NSDictionary<NSNumber *, NSArray<NSString *> *> *groups;
+    if (!groups) groups = @{
+        @(BootConfirmations): @[@"confirm.call", @"confirm.commentDislike", @"confirm.commentLike",
+            @"confirm.favorite", @"confirm.follow", @"confirm.like",
+            @"confirm.quick", @"confirm.repost", @"confirm.send",
+            @"story.confirm"],
+        @(BootRefresh): @[@"confirm.refreshFeed", @"confirm.refreshHome", @"confirm.refreshInbox"],
+        @(BootChatOptions): @[@"chat.noTyping", @"chat.pin", @"chat.voice",
+            @"chat.fullLastSeen", @"chat.recalled", @"chat.smallEmoji"],
+        @(BootExpand): @[@"comments.expand", @"comments.expandAll", @"chat.smallEmoji"],
+        @(BootDisplay): @[@"display.duration", @"display.following", @"display.handle",
+            @"display.likes", @"display.region", @"display.timestamp"],
+        @(BootFeedNotices): @[@"hide.feedWarnings", @"hide.sensitiveNotice", @"hide.stuntNotice"],
+        @(BootGlassAreas): @[@"glass.overrideAreas"],
+        @(BootLayouts): @[@"tabs.defer", @"tabs.scale"],
+        @(BootComments): @[@"comments.copy", @"comments.flags", @"comments.hideAI",
+            @"comments.hideEmoji", @"comments.keepVideo", @"comments.longInput",
+            @"comments.multi", @"comments.photo", @"comments.photoInput",
+            @"comments.replyPost", @"comments.replyStory", @"comments.sticker",
+            @"comments.stickerInput", @"comments.tooltip", @"comments.translate",
+            @"comments.transparent", @"comments.typography", @"comments.voice"],
+        @(BootPhotoPosition): @[@"display.photoPosition"],
+        @(BootReadAll): @[@"chat.readAll"],
+        @(BootFolders): @[@"chat.folders"],
+        @(BootChatMedia): @[@"chat.saveMedia"],
+        @(BootFollowSearch): @[@"profile.followSearch"],
+        @(BootStreak): @[@"chat.streak", @"chat.showStreak", @"chat.streakReminder"],
+        @(BootVoiceEditor): @[@"chat.voiceFile", @"comments.voiceFile"],
+        @(BootDraftExport): @[@"media.draftSource"],
+        @(BootPublishQuality): @[@"media.hdPublish", @"media.repostText"],
+        @(BootExternalLinks): @[@"media.externalBrowser"],
+    };
+    for (NSNumber *number in groups) {
+        BootModule module = (BootModule)number.unsignedIntValue;
+        NSArray *keys = groups[number];
+        if (changed && ![keys containsObject:changed]) continue;
+        if ((module == BootFolders || module == BootReadAll) && !inboxReady) continue;
+        if (module == BootComments && !commentsReady) continue;
+        BOOL wanted = NO;
+        for (NSString *key in keys) {
+            if (LTEnabled(key)) { wanted = YES; break; }
+        }
+        // Confirmations and typing privacy must precede the very first interaction.
+        if (wanted && (module == BootConfirmations || module == BootRefresh ||
+                       (module == BootChatOptions && LTEnabled(@"chat.noTyping")) ||
+                       (module == BootDisplay && LTEnabled(@"display.following")))) {
+            startModule(module);
+        } else {
+            LTRequest(&launch, module, wanted);
+        }
+    }
+}
+
+// Only attach to known screens. Fall back to the paced queue if a class is missing.
+static BOOL onLoad(NSString *name, dispatch_block_t prepare) {
+    Class cls = NSClassFromString(name);
+    if (![cls isSubclassOfClass:UIViewController.class] || !LTMethod(cls, @selector(loadView), "v16@0:8")) return NO;
+    LTAfter(name, @"loadView", ^(id owner) {
+        if (NSThread.isMainThread) prepare();
+    });
+    return YES;
+}
+
+static void planLaunch(void) {
+    for (unsigned module = BootPlayer; module <= BootSearchHistory; module++) LTRequest(&launch, module, true);
+    inboxReady = !onLoad(@"TTKInboxWidgetViewController", ^{
+        if (inboxReady) return;
+        inboxReady = YES;
+        if (LTEnabled(@"chat.folders")) startModule(BootFolders);
+        if (LTEnabled(@"chat.readAll")) startModule(BootReadAll);
+    });
+    dispatch_block_t prepareComments = ^{
+        if (commentsReady) return;
+        commentsReady = YES;
+        updateOptions(nil);
+        if (launch.pending & (UINT64_C(1) << BootComments)) startModule(BootComments);
+        scheduleNext();
+    };
+    BOOL panel = onLoad(@"TTKCommentPanelViewController", prepareComments);
+    BOOL container = onLoad(@"TTKCommentAdaptiveContainerViewController", prepareComments);
+    commentsReady = !panel || !container;
+    for (NSString *name in @[@"TTKProfileHomeViewController", @"TTKProfileOtherViewController",
+                             @"TIKTOKProfileEditMainViewController"]) {
+        if (!onLoad(name, ^{ startModule(BootProfile); })) LTRequest(&launch, BootProfile, true);
+    }
+    if (!onLoad(@"TTKProfileViewsViewController", ^{ startModule(BootVisitSettings); }))
+        LTRequest(&launch, BootVisitSettings, true);
+    updateOptions(nil);
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSString *event in @[@"LTOptionChanged", @"LarpTokGlassChanged", @"LTPrepareRoute",
+                              UIApplicationDidBecomeActiveNotification]) {
+        [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.name isEqual:@"LTPrepareRoute"]) {
+                NSArray *keys = note.object;
+                if (![keys isKindOfClass:NSArray.class]) return;
+                if ([keys containsObject:@"elements.visitSettings"]) startModule(BootVisitSettings);
+                if ([keys containsObject:@"feed.profile"]) startModule(BootProfile);
+                if ([keys containsObject:@"elements.voiceEditor"]) startModule(BootVoiceEditor);
+                if ([keys containsObject:@"elements.streakHub"]) startModule(BootStreak);
+                if ([keys containsObject:@"elements.expandLoaded"]) startModule(BootExpand);
+                if ([keys containsObject:@"feed.post"] || [keys containsObject:@"elements.menuEditor"])
+                    startModule(BootPost);
+            } else if ([note.name isEqual:@"LTOptionChanged"]) {
+                updateOptions(note.object);
+            } else if ([note.name isEqual:@"LarpTokGlassChanged"]) {
+                updateOptions(@"glass.overrideAreas");
+            }
+            scheduleNext();
+        }];
+    }
+    scheduleNext();
+}
+
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -86,41 +291,13 @@ static void LTStart(void) {
         LTInstallDeveloperMenu();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
             LTInstallRegion();
-            LTInstallGlass();
-            LTInstallGlassAreas();
-            LTInstallElements();
-            LTInstallFeedNotices();
-            LTInstallConfirmations();
-            LTInstallRefresh();
-            LTInstallExpand();
-            LTInstallPlayer();
-            LTInstallPhotoPosition();
-            LTInstallPost();
-            LTInstallDraftExport();
-            LTInstallPublishQuality();
-            LTInstallExternalLinks();
-            LTInstallRing();
             LTInstallLimit();
-            LTInstallProfile();
-            LTInstallVisitSettings();
-            LTInstallFollowSearch();
             LTInstallProfileLocks();
-            LTInstallComments();
             LTInstallStories();
-            LTInstallDisplay();
-            LTInstallStreak();
-            LTInstallChatOptions();
             LTInstallChatLocks();
             LTInstallReceipts();
-            LTInstallVoiceEditor();
-            LTInstallReadAll();
-            LTInstallFolders();
-            LTInstallChatMedia();
-            LTInstallLayouts();
-            LTInstallAccent();
-            LTInstallFont();
-            LTInstallSearchHistory();
             LTInstallAccountRow();
+            planLaunch();
         }
         [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

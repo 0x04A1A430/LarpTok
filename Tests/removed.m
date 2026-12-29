@@ -3,9 +3,9 @@
 #import "../Sources/Feed/Adapter.m"
 #include <assert.h>
 
-static NSInteger hiddenCount, examinedCount;
+static NSInteger hiddenCount, examinedCount, reportCalls;
 void LTRecord(NSString *key, NSInteger amount) { (void)key; (void)amount; }
-void LTFeedReport(NSInteger examined, NSInteger hidden) { examinedCount += examined; hiddenCount += hidden; }
+void LTFeedReport(NSInteger examined, NSInteger hidden) { reportCalls++; examinedCount += examined; hiddenCount += hidden; }
 
 @interface LTFeedFixture : NSObject
 @property(nonatomic, copy) NSString *userID, *repostFeedRecallUserID, *itemID;
@@ -43,6 +43,18 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) { examinedCount += exami
 @end
 @implementation LTFollowingFixture @end
 
+@interface LTRecursivePost : AWEAwemeModel
+@property(nonatomic, weak) LTFollowingFixture *page;
+@property(nonatomic) NSInteger reads;
+@end
+@implementation LTRecursivePost
+- (NSString *)descriptionString {
+    self.reads++;
+    if (self.reads < 2) (void)self.page.mappedAwemeList;
+    return @"second";
+}
+@end
+
 static void checkRuleChanges(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     [prefs registerDefaults:@{@"larptok.feed.enabled":@YES, @"larptok.feed.words":@"first"}];
@@ -54,20 +66,30 @@ static void checkRuleChanges(void) {
     b.descriptionString = @"second";
     page.mappedAwemeList = @[a, b];
     assert([page.mappedAwemeList isEqual:@[b]]);
+    flushStats();
     NSInteger previous = hiddenCount;
     NSInteger examined = examinedCount;
     AWEAwemeModel *c = [AWEAwemeModel new];
     page.mappedAwemeList = @[a, b, c];
     assert(([page.mappedAwemeList isEqual:@[b, c]]));
+    flushStats();
     assert(hiddenCount == previous && examinedCount == examined + 1);
     [prefs registerDefaults:@{@"larptok.feed.words":@"second"}];
     [NSNotificationCenter.defaultCenter postNotificationName:@"LTFeedRulesChanged" object:nil];
     assert(([page.mappedAwemeList isEqual:@[a, c]]));
+    flushStats();
     assert(hiddenCount == previous);
     // A longer list with a different prefix is a replacement page.
     page.mappedAwemeList = @[b, a, c, [AWEAwemeModel new]];
     assert(page.mappedAwemeList.count == 3 && page.mappedAwemeList.firstObject == a);
+    flushStats();
     assert(hiddenCount == previous + 1 && examinedCount == examined + 5);
+    LTRecursivePost *nested = [LTRecursivePost new];
+    nested.page = page;
+    page.mappedAwemeList = @[nested];
+    assert(!page.mappedAwemeList.count && nested.reads == 1);
+    flushStats();
+    assert(hiddenCount == previous + 2 && examinedCount == examined + 6);
 }
 
 static void checkAdPage(void) {
@@ -76,14 +98,19 @@ static void checkAdPage(void) {
     [prefs registerDefaults:@{@"larptok.feed.ads":@YES, @"larptok.feed.enabled":@NO}];
     assert(installResponse(@"LTPageFixture", @"awemeList", @"feed.forYou"));
     LTPageFixture *page = [LTPageFixture new];
+    SEL setter = @selector(setAwemeList:);
+    original = (LTListSetter)class_getMethodImplementation(LTPageFixture.class, setter);
     AWEAwemeModel *first = [AWEAwemeModel new], *last = [AWEAwemeModel new], *ad = [AWEAwemeModel new];
     ad.isCPCAd = YES;
     NSMutableArray *backing = [NSMutableArray arrayWithObject:first];
-    page.awemeList = backing;
+    setList(page, setter, backing);
     [page.awemeList addObject:ad];
-    assert(page.awemeList == backing && page.awemeList.count == 1 && hiddenCount == 1);
+    assert(page.awemeList == backing && page.awemeList.count == 2);
     [page.awemeList addObject:last];
-    assert(page.awemeList.lastObject == last && backing.count == 2 && hiddenCount == 1);
+    for (id post in backing) {
+        assert(page.awemeList == backing && [page.awemeList containsObject:post]);
+    }
+    assert(page.awemeList.lastObject == last && backing.count == 3);
     assert(page.awemeList.firstObject == first);
     AWEAwemeModel *shop = [AWEAwemeModel new], *reward = [AWEAwemeModel new];
     shop.isVSA = YES;
@@ -95,9 +122,24 @@ static void checkAdPage(void) {
     organic.originAdInfo = [LTFeedFixture new];
     organic.originAdInfo.rewardADData = NSNull.null;
     [backing addObjectsFromArray:@[shop, organic, reward]];
+    setList(page, setter, backing);
     assert(([page.awemeList isEqual:@[first, last, organic]]));
-    assert(page.awemeList == backing && hiddenCount == 3);
-    assert(examinedCount == 6);
+    assert(backing.count == 6 && reportCalls == 0);
+    flushStats();
+    assert(hiddenCount == 3 && examinedCount == 7 && reportCalls == 1);
+}
+
+static void checkBatch(void) {
+    NSInteger previous = hiddenCount, examined = examinedCount, reports = reportCalls;
+    dispatch_apply(100, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t i) {
+        queueStats(i % 2 ? @"feed.following" : @"feed.forYou", 2, @{@"total":@1, @"ads":@1});
+    });
+    assert(reportCalls == reports);
+    assert([pendingLocations[@"feed.following"] integerValue] == 50);
+    assert([pendingLocations[@"feed.forYou"] integerValue] == 50);
+    assert([pendingReasons[@"ads"] integerValue] == 100);
+    flushStats();
+    assert(reportCalls == reports + 1 && hiddenCount == previous + 100 && examinedCount == examined + 200);
 }
 
 static void checkFeedSignals(void) {
@@ -209,6 +251,7 @@ int main(void) {
         checkFeedSignals();
         checkAdPage();
         checkRuleChanges();
+        checkBatch();
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         NSMutableDictionary *counts = [NSMutableDictionary dictionary];
         LTFeedRules rules = {.keywords = "match", .authors = "creator", .hidePhotos = true, .keepChatPosts = true};

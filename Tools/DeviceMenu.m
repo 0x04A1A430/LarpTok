@@ -1,16 +1,6 @@
 // UIKit harness for device checks when the Swift toolchain is unavailable.
 #import "../Sources/Runtime.h"
 
-static NSMutableDictionary<NSString *, NSNumber *> *counts;
-
-void LTLocalRecord(NSString *name, NSInteger delta, NSString *kind) {
-    NSString *key = [NSString stringWithFormat:@"[%@] %@", kind, name];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!counts) counts = [NSMutableDictionary dictionary];
-        counts[key] = @(delta < 0 ? -1 : MAX(0, counts[key].integerValue) + delta);
-    });
-}
-
 void LTFeedReport(NSInteger examined, NSInteger hidden) {
     // Both menu implementations receive these counters from the feed adapter.
     (void)examined;
@@ -378,6 +368,9 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     BOOL report = [kind isEqual:@"report"];
     if (report) {
         NSMutableArray *lines = [NSMutableArray arrayWithObject:@"−1 нет метода · 0 нет вызовов"];
+        NSMutableDictionary *snapshot = [NSMutableDictionary dictionary];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTDiagnosticSnapshot" object:snapshot];
+        NSDictionary *counts = snapshot[@"counts"];
         for (NSString *name in [counts.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
             [lines addObject:[NSString stringWithFormat:@"%@  %@", name, counts[name]]];
         }
@@ -445,12 +438,16 @@ void LTPresentMenu(UIWindow *window) {
         [top isKindOfClass:LTDevicePanel.class] ||
         ([top isKindOfClass:UINavigationController.class] &&
          [((UINavigationController *)top).topViewController isKindOfClass:LTDevicePanel.class])) return;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LTPrepareRoute" object:@[
+        @"elements.visitSettings", @"feed.profile", @"elements.voiceEditor",
+        @"elements.streakHub", @"elements.expandLoaded", @"feed.post"
+    ]];
     LTDevicePanel *panel = [[LTDevicePanel alloc] initWithStyle:UITableViewStyleInsetGrouped];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:panel];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     nav.sheetPresentationController.prefersGrabberVisible = YES;
     nav.sheetPresentationController.preferredCornerRadius = 30;
     [top presentViewController:nav animated:YES completion:^{
-        if (nav.viewIfLoaded.window) LTRecord(@"menu.shown", 1);
+        if (nav.viewIfLoaded.window) [NSNotificationCenter.defaultCenter postNotificationName:@"LTMenuShown" object:nil];
     }];
 }

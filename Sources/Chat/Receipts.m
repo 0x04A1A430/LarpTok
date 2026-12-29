@@ -79,15 +79,9 @@ static void checkReply(id component, id list, id message, NSString *account, NSS
     requestRead(component, account, chat, @"chat.replyReadRequested");
 }
 
-static void markAfterReply(id component, id list, id message) {
-    if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{ markAfterReply(component, list, message); });
-        return;
-    }
-    [components addObject:component];
-    NSString *chat = LTChatID(component);
-    if (!chat || policy(chat) != LTReadOnReply || !LTRecentOutgoing(message, chat, NSDate.date.timeIntervalSince1970)) return;
-    checkReply(component, list, message, accountKey(), chat, LTReplyIdentifier(LTObject(message, @"messageID")),
+static void markAfterReply(id component, id list, id message, NSString *account, NSString *chat) {
+    if (!component || !message || ![chat isEqual:LTChatID(component)]) return;
+    checkReply(component, list, message, account, chat, LTReplyIdentifier(LTObject(message, @"messageID")),
                LTReplyIdentifier(LTObject(message, @"queryClientMessageID")), 0);
 }
 
@@ -177,7 +171,23 @@ void LTInstallReceipts(void) {
         IMP prior = method_getImplementation(incoming);
         class_replaceMethod(cls, receive, imp_implementationWithBlock(^(id component, id list, id message) {
             ((void (*)(id, SEL, id, id))prior)(component, receive, list, message);
-            markAfterReply(component, list, message);
+            BOOL onMain = NSThread.isMainThread;
+            if (onMain) [components addObject:component];
+            NSString *chat = LTOutgoingChat(message);
+            if (!chat) return;
+            NSString *account = accountKey();
+            if (!account || LTReadMode([NSUserDefaults.standardUserDefaults dictionaryForKey:account], chat) != LTReadOnReply) return;
+            if (onMain) {
+                markAfterReply(component, list, message, account, chat);
+                return;
+            }
+            __weak id weakComponent = component, weakList = list;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                id current = weakComponent;
+                if (!current) return;
+                [components addObject:current];
+                markAfterReply(current, weakList, message, account, chat);
+            });
         }), method_getTypeEncoding(incoming));
     }
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTReadSettings" object:nil queue:NSOperationQueue.mainQueue

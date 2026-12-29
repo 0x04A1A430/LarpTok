@@ -14,18 +14,19 @@ static inline BOOL LTCountRemoved(NSMutableDictionary *counts, LTFeedRules rules
     return YES;
 }
 
+static inline void LTMergeRemoved(NSMutableDictionary *dest, NSDictionary *counts) {
+    for (NSString *reason in counts) {
+        NSNumber *saved = dest[reason];
+        NSInteger prior = [saved isKindOfClass:NSNumber.class] ? MAX(0, saved.integerValue) : 0;
+        dest[reason] = @(prior + MIN(NSIntegerMax - prior, [counts[reason] integerValue]));
+    }
+}
+
+// Only the main queue commits batches. Observers may synchronously trigger another page.
 static inline void LTStoreRemoved(NSUserDefaults *prefs, NSDictionary *counts) {
     if (!counts.count) return;
-    // Merge once per page. Different feeds can complete on different threads.
-    @synchronized (prefs) {
-        NSString *key = @"larptok.feed.removed";
-        NSDictionary *previous = [prefs dictionaryForKey:key];
-        NSMutableDictionary *next = [previous mutableCopy] ?: [NSMutableDictionary dictionary];
-        for (NSString *reason in counts) {
-            NSNumber *saved = previous[reason];
-            long long prior = [saved isKindOfClass:NSNumber.class] ? saved.longLongValue : 0;
-            next[reason] = @(prior + [counts[reason] longLongValue]);
-        }
-        [prefs setObject:next forKey:key];
-    }
+    NSString *key = @"larptok.feed.removed";
+    NSMutableDictionary *next = [[prefs dictionaryForKey:key] mutableCopy] ?: [NSMutableDictionary dictionary];
+    LTMergeRemoved(next, counts);
+    [prefs setObject:next forKey:key];
 }

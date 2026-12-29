@@ -1,9 +1,9 @@
 #import "../Runtime.h"
-#import "Events.h"
+#import "EventBuffer.h"
+#include <time.h>
 
 extern NSURL *LTAPIOrigin(void);
 extern NSString *LTModVersion(void);
-extern void LTLocalRecord(NSString *key, NSInteger delta, NSString *kind);
 
 @interface LTLogUpload : NSObject <NSURLSessionTaskDelegate>
 @end
@@ -15,7 +15,11 @@ extern void LTLocalRecord(NSString *key, NSInteger delta, NSString *kind);
 }
 @end
 
-static NSMutableDictionary<NSString *, NSNumber *> *counts;
+static NSMutableDictionary<NSString *, NSNumber *> *indexes;
+static LTEventBuffer events;
+static uint64_t start;
+static BOOL automaticEnabled;
+static _Thread_local BOOL recording;
 static NSString *sessionID, *lastStatus;
 static NSURL *automaticOrigin;
 static NSURLSessionDataTask *upload;
@@ -38,24 +42,44 @@ static void schedule(void) {
     }];
 }
 
+static NSUInteger elapsed(void) {
+    return (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / NSEC_PER_SEC;
+}
+
 void LTRecord(NSString *key, NSInteger delta) {
-    NSString *kind = LTEventKind(key);
-    LTLocalRecord(key, delta, kind ?: @"call");
-    if (!kind || !delta) return;
-    BOOL wake;
-    @synchronized (LTLogUpload.class) {
-        wake = revision == acknowledged;
-        if (!counts) counts = [NSMutableDictionary dictionary];
-        NSInteger previous = counts[key].integerValue;
-        counts[key] = @(delta < 0 ? -1 : MAX(0, previous) + delta);
-        revision++;
+    if (recording) return;
+    recording = YES;
+    @try {
+        BOOL wake = NO;
+        @synchronized (LTLogUpload.class) {
+            if (!indexes) {
+                start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                indexes = [NSMutableDictionary dictionary];
+            }
+            if (LTAccumulate(&events, indexes, key, delta, elapsed())) {
+                wake = automaticEnabled && revision == acknowledged;
+                revision++;
+            }
+        }
+        if (wake) dispatch_async(dispatch_get_main_queue(), ^{ schedule(); });
+    } @finally {
+        recording = NO;
     }
-    // The first event after acknowledgement arms the timer. Events during
-    // an upload are picked up by its completion, including late arrivals.
-    if (wake) dispatch_async(dispatch_get_main_queue(), ^{ schedule(); });
+}
+
+static NSDictionary *readEvents(BOOL apiOnly, NSUInteger *sent) {
+    LTEventBuffer copy;
+    NSDictionary *keys;
+    @synchronized (LTLogUpload.class) {
+        if (sent) *sent = revision;
+        copy = events;
+        keys = indexes.copy;
+    }
+    return LTBufferSnapshot(&copy, keys, apiOnly);
 }
 
 static void stopReporting(void) {
+    @synchronized (LTLogUpload.class) { automaticEnabled = NO; }
     automaticOrigin = nil;
     [timer invalidate];
     timer = nil;
@@ -76,11 +100,7 @@ static void sendReport(BOOL manual) {
     NSURL *base = LTAPIOrigin();
     if (upload || !base || (!manual && ![automaticOrigin isEqual:base])) return;
     NSUInteger sent;
-    NSDictionary *snapshot;
-    @synchronized (LTLogUpload.class) {
-        sent = revision;
-        snapshot = counts.copy;
-    }
+    NSDictionary *snapshot = readEvents(YES, &sent);
     NSData *body = LTEventPayload(snapshot, sessionID, UIDevice.currentDevice.systemVersion,
         [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], LTModVersion());
     if (!body) {
@@ -143,6 +163,7 @@ static void options(void) {
         if (automaticOrigin) { stopReporting(); return; }
         if (![base isEqual:LTAPIOrigin()]) return;
         automaticOrigin = base;
+        @synchronized (LTLogUpload.class) { automaticEnabled = YES; }
         schedule();
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
@@ -152,6 +173,14 @@ static void options(void) {
 void LTInstallDiagnostics(void) {
     sessionID = [[NSUUID.UUID.UUIDString substringToIndex:8] lowercaseString];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:@"LTDiagnosticSnapshot" object:nil queue:nil usingBlock:^(NSNotification *note) {
+        NSMutableDictionary *result = note.object;
+        if (![result isKindOfClass:NSMutableDictionary.class]) return;
+        [result addEntriesFromDictionary:readEvents(NO, NULL)];
+        @synchronized (LTLogUpload.class) { result[@"seconds"] = @(start ? elapsed() : 0); }
+    }];
+    [center addObserverForName:@"LTDiagnosticCleanupError" object:nil queue:nil
+        usingBlock:^(NSNotification *note) { LTRecord(@"diagnostics.cleanupError", 1); }];
     [center addObserverForName:@"LTMenuShown" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { LTRecord(@"menu.shown", 1); }];
     [center addObserverForName:@"LTReportOptions" object:nil queue:NSOperationQueue.mainQueue

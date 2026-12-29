@@ -20,10 +20,14 @@ static inline LTReadPolicy LTReadMode(NSDictionary *settings, NSString *chat) {
     return mode == LTReadDefer || mode == LTReadOnReply ? mode : LTReadDefault;
 }
 
+static inline NSString *LTOutgoingChat(id message) {
+    if (!LTFlag(message, @"sendFromMe") || LTFlag(message, @"recalled")) return nil;
+    id chat = LTObject(message, @"conversationID");
+    return [chat isKindOfClass:NSString.class] && [chat length] && [chat length] <= 256 ? [chat copy] : nil;
+}
+
 static inline BOOL LTRecentOutgoing(id message, NSString *chat, NSTimeInterval now) {
-    if (!chat.length || ![chat isEqual:LTObject(message, @"conversationID")] ||
-        !LTFlag(message, @"sendFromMe") ||
-        LTFlag(message, @"recalled")) return NO;
+    if (!chat.length || ![chat isEqual:LTOutgoingChat(message)]) return NO;
     SEL time = NSSelectorFromString(@"createTimeInterval");
     Method getter = LTMethod(object_getClass(message), time, "d16@0:8");
     if (!getter) return NO;

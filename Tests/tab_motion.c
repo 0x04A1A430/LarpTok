@@ -2,6 +2,13 @@
 #include <assert.h>
 
 int main(void) {
+    assert(!LTTabNeedsMove(42, 42, 3));
+    assert(!LTTabNeedsMove(42, 42 + 1.0 / 6, 3));
+    assert(!LTTabNeedsMove(42, 42.25, 2));
+    assert(LTTabNeedsMove(42, 42.25, 3));
+    assert(LTTabNeedsMove(42, 41, NAN));
+    assert(!LTTabNeedsMove(42, INFINITY, 3));
+    assert(LTTabNeedsMove(NAN, 42, 3));
     unsigned mask = (1u << 2) | (1u << 6);
     assert(LTTabVisibility(mask, 2, 0, 0) == LTTabHide);
     assert(LTTabVisibility(mask, 6, 1, 1) == LTTabHide);

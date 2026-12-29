@@ -393,6 +393,9 @@ private struct LTDetail: View {
         content
             .textCase(nil)
             .navigationBarHidden(false)
+            .onAppear {
+                NotificationCenter.default.post(name: Notification.Name("LTPrepareRoute"), object: route.keys)
+            }
             .navigationTitle(route.title)
             .navigationBarTitleDisplayMode(.inline)
     }
