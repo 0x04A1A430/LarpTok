@@ -34,7 +34,7 @@ struct LTMenuGroup: Identifiable {
                 LTMenuRoute(title: t("Публикации и ссылки", "Posts and links"), icon: "link",
                             keys: ["feed.post", "feed.profile", "elements.profile"]),
                 LTMenuRoute(title: t("Язык и данные", "Language and data"), icon: "gearshape",
-                            keys: ["preferences.selected_language", "feed.budget", "preferences.show_all_settings",
+                            keys: ["preferences.selected_language", "preferences.appLock", "feed.budget", "preferences.show_all_settings",
                                    "preferences.updates", "diagnostics.report"])
             ])
         ]

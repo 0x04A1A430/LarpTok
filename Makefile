@@ -5,7 +5,7 @@ include $(THEOS)/makefiles/common.mk
 
 LIBRARY_NAME = LarpTok
 LarpTok_FILES = Sources/Entry.m $(wildcard Sources/*/*.swift Sources/*/*.m Sources/*/*.c)
-LarpTok_FRAMEWORKS = UIKit SwiftUI AVKit AVFoundation CoreText UniformTypeIdentifiers Photos
+LarpTok_FRAMEWORKS = UIKit SwiftUI AVKit AVFoundation CoreText UniformTypeIdentifiers Photos LocalAuthentication
 LarpTok_CFLAGS = -fobjc-arc
 LarpTok_SWIFTFLAGS = -swift-version 5
 LarpTok_INSTALL_PATH = /usr/local/lib

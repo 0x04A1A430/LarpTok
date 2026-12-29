@@ -2,6 +2,7 @@
 
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallFeed(void);
+extern void LTInstallAppLock(void);
 extern void LTInstallGlass(void);
 extern void LTInstallElements(void);
 extern void LTInstallConfirmations(void);
@@ -50,6 +51,7 @@ static void LTAttach(UIWindow *window) {
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        LTInstallAppLock();
         LTInstallFeed();
         LTInstallUpdates();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {

@@ -7,6 +7,9 @@ enum LTPreferences {
         let mode = text("Тема меню", "Menu theme")
         let tabs = text("Показать все разделы", "Show all sections")
         return LTSection("preferences", text("Меню", "Menu"), "slider.horizontal.3", rows: [
+            LTRow("appLock", text("Блокировка приложения Face ID код-пароль", "App lock Face ID passcode")) {
+                LTLockOption(text: text)
+            },
             LTRow("font", text("Шрифт приложения", "App font")) {
                 Button(text("Шрифт приложения", "App font")) {
                     NotificationCenter.default.post(name: Notification.Name("LTFont"), object: nil)
@@ -41,5 +44,23 @@ enum LTPreferences {
                 }
             }
         ])
+    }
+}
+
+private struct LTLockOption: View {
+    let text: LTLabels
+    @AppStorage("larptok.privacy.appLock") private var enabled = false
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { enabled }, set: { _ in
+            NotificationCenter.default.post(name: Notification.Name("LTChangeLock"), object: nil)
+        })) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text("Блокировка TikTok", "Lock TikTok"))
+                Text(text("При запуске и возврате в приложение подтверждайте вход биометрией или кодом iPhone.",
+                          "Use biometrics or your iPhone passcode at launch and when returning to the app."))
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+        }
     }
 }
