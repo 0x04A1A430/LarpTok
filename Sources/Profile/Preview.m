@@ -123,7 +123,7 @@
 
 void LTShowProfilePreview(UIViewController *presenter, id user) {
     if (!presenter || [presenter isKindOfClass:UIAlertController.class] || presenter.isBeingDismissed) return;
-    NSString *key = LTPreviewKey(LTObject(user, @"userID"));
+    NSString *key = LTCurrentPreviewKey(user);
     if (!key) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:LTTitle(@"Предпросмотр профиля", @"Profile preview")
             message:LTTitle(@"Откройте свой профиль и вызовите меню LarpTok ещё раз.", @"Open your own profile, then open LarpTok again.")

@@ -41,3 +41,12 @@ static inline BOOL LTRememberStory(NSUserDefaults *prefs, NSString *account, NSS
     if (![entries isEqual:saved]) [prefs setObject:entries forKey:key];
     return replay;
 }
+
+static inline BOOL LTRecordStoryPreview(NSUserDefaults *prefs, NSString *account, NSString *current,
+                                        NSString *item, NSTimeInterval now) {
+    if (![prefs boolForKey:@"larptok.story.localSeen"] || !LTStoryIdentifier(account) ||
+        ![account isEqual:current] || !LTStoryIdentifier(item) || !isfinite(now) ||
+        LTStoryRemainingForItem(prefs, account, item, now) > 0) return NO;
+    LTRememberStory(prefs, account, item, now);
+    return YES;
+}

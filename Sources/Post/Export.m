@@ -6,7 +6,7 @@
 #import <QuickLook/QuickLook.h>
 
 @interface LTExport : NSObject <NSURLSessionDownloadDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource>
-@property(nonatomic) BOOL preview;
+@property(nonatomic, copy) dispatch_block_t onPreview;
 @property(nonatomic, weak) UIViewController *presenter;
 @property(nonatomic, strong) UIAlertController *progress;
 @property(nonatomic, strong) NSURLSession *session;
@@ -75,11 +75,16 @@
 
 - (void)deliver {
     if (!self.presenter.viewIfLoaded.window || !self.files.count) { [self cleanup]; return; }
-    if (self.preview) {
+    if (self.onPreview) {
         QLPreviewController *viewer = [QLPreviewController new];
         viewer.dataSource = self;
         objc_setAssociatedObject(viewer, @selector(deliver), self, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [self.presenter presentViewController:viewer animated:YES completion:nil];
+        dispatch_block_t shown = self.onPreview;
+        self.onPreview = nil;
+        [self.presenter presentViewController:viewer animated:YES completion:^{
+            if (viewer.viewIfLoaded.window.isKeyWindow && !viewer.isBeingDismissed &&
+                UIApplication.sharedApplication.applicationState == UIApplicationStateActive) shown();
+        }];
         return;
     }
     if (LTEnabled(@"media.share")) { [self share]; return; }
@@ -222,11 +227,11 @@
 }
 @end
 
-static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, BOOL preview) {
+static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, dispatch_block_t shown) {
     if (!urls.count || !presenter.viewIfLoaded.window) return;
     LTExport *job = [LTExport new];
     job.presenter = presenter;
-    job.preview = preview;
+    job.onPreview = shown;
     job.urls = urls;
     job.baseName = name;
     job.verifyHD = type == LTHD;
@@ -235,9 +240,9 @@ static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSS
 }
 
 void LTExportFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type) {
-    startExport(presenter, urls, name, type, NO);
+    startExport(presenter, urls, name, type, nil);
 }
 
-void LTPreviewFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type) {
-    startExport(presenter, urls, name, type, YES);
+void LTPreviewFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, dispatch_block_t shown) {
+    if (shown) startExport(presenter, urls, name, type, shown);
 }

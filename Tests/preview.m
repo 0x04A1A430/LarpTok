@@ -5,6 +5,19 @@ int main(void) {
     @autoreleasepool {
         assert(!LTPreviewKey(nil) && !LTPreviewKey(@"0") && !LTPreviewKey(@42));
         assert(![LTPreviewKey(@"123") isEqual:LTPreviewKey(@"456")]);
+        assert([LTPreviewAccountKey(@"123", @"123") isEqual:LTPreviewKey(@"123")]);
+        assert(!LTPreviewAccountKey(@"123", @"456"));
+        assert(!LTPreviewAccountKey(@"123", nil));
+        assert(!LTPreviewAccountKey(nil, nil));
+        assert(!LTPreviewAccountKey(@"0", @"0"));
+        assert([LTPreviewFieldForTitle(@" FOLLOWING ") isEqual:@"followingCount"]);
+        assert([LTPreviewFieldForTitle(@"Подписчики") isEqual:@"followerCount"]);
+        assert([LTPreviewFieldForTitle(@"Лайки") isEqual:@"favoritedCount"]);
+        assert([LTPreviewFieldForTitle(@"Подписки") isEqual:@"followingCount"]);
+        assert([LTPreviewFieldForTitle(@"Followers") isEqual:@"followerCount"]);
+        assert([LTPreviewFieldForTitle(@"Likes") isEqual:@"favoritedCount"]);
+        assert(!LTPreviewFieldForTitle(@"Friends"));
+        assert(!LTPreviewFieldForTitle(nil));
         assert(!LTPreviewNumber(@"") && !LTPreviewNumber(@"-1") && !LTPreviewNumber(@"3.5"));
         assert(!LTPreviewNumber(@"9223372036854775808"));
         assert(LTPreviewNumber(@"9223372036854775807").longLongValue == LLONG_MAX);

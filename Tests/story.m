@@ -19,6 +19,14 @@
 int main(void) {
     @autoreleasepool {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+        assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 10));
+        [prefs setBool:YES forKey:@"larptok.story.localSeen"];
+        assert(!LTRecordStoryPreview(prefs, @"preview", @"other", @"story", 10));
+        assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", nil, 10));
+        assert(LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 11));
+        assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 12));
+        assert(LTStoryRemainingForItem(prefs, @"preview", @"story", 12) == 86399);
+        assert(!LTStoryRemainingForItem(prefs, @"other", @"story", 12));
         assert(!LTRememberStory(prefs, nil, @"1", 50));
         assert(!LTRememberStory(prefs, @"a", @"1", 50));
         assert(!LTRememberStory(prefs, @"b", @"1", 51));

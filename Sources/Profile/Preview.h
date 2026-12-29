@@ -8,6 +8,26 @@ static inline NSString *LTPreviewKey(id identifier) {
     return [@"larptok.profile.preview." stringByAppendingString:identifier];
 }
 
+static inline NSString *LTPreviewAccountKey(id displayed, id current) {
+    NSString *key = LTPreviewKey(displayed);
+    return [key isEqual:LTPreviewKey(current)] ? key : nil;
+}
+
+static inline NSString *LTCurrentPreviewKey(id user) {
+    id account = LTObject(NSClassFromString(@"AWEUser"), @"currentUser");
+    return LTPreviewAccountKey(LTObject(user, @"userID"), LTObject(account, @"userID"));
+}
+
+// The generic relation component can also display friends. Never infer a field by position.
+static inline NSString *LTPreviewFieldForTitle(NSString *title) {
+    if (![title isKindOfClass:NSString.class]) return nil;
+    NSString *key = [title.lowercaseString stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([key isEqual:@"following"] || [key isEqual:@"подписки"]) return @"followingCount";
+    if ([key isEqual:@"followers"] || [key isEqual:@"подписчики"]) return @"followerCount";
+    if ([key isEqual:@"likes"] || [key isEqual:@"лайки"]) return @"favoritedCount";
+    return nil;
+}
+
 static inline NSNumber *LTPreviewNumber(NSString *text) {
     if (![text isKindOfClass:NSString.class] || !text.length || text.length > 19) return nil;
     long long value = 0;

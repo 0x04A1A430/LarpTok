@@ -1,10 +1,11 @@
 #import "../Runtime.h"
 #import "Stories.h"
+#import "../Stories/Seen.h"
 #import "../Post/Formats.h"
 #import "../Post/Filenames.h"
 
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
-extern void LTPreviewFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
+extern void LTPreviewFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType, dispatch_block_t);
 
 extern void LTInstallBackground(void);
 extern void LTInstallProfileHeader(void);
@@ -12,7 +13,7 @@ extern void LTRefreshProfileHeader(UIViewController *page);
 extern void LTShowProfilePreview(UIViewController *presenter, id user);
 
 static __weak UIViewController *profile;
-static char gestureKey, infoKey;
+static char gestureKey, infoKey, barKey;
 static void updateInfoButton(UIViewController *page);
 
 static id profileUser(UIViewController *controller) {
@@ -35,7 +36,12 @@ static void trackProfile(NSString *name) {
     });
     class_replaceMethod(cls, sel, hook, method_getTypeEncoding(method));
     LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) {
-        if (owner == profile) updateInfoButton(owner);
+        if (owner != profile) return;
+        LTRefreshProfileHeader(owner);
+        updateInfoButton(owner);
+    });
+    LTAfter(name, @"didSyncUserData", ^(id owner) {
+        if (owner == profile) LTRefreshProfileHeader(owner);
     });
 }
 
@@ -50,8 +56,15 @@ static NSArray *storiesForPage(UIViewController *page, NSString *owner) {
     return LTProfileStories(LTObject(LTObject(page, @"headerAdaptor"), @"storyAvatar"), owner);
 }
 
+static NSString *viewerAccount(void) {
+    return stringField(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+}
+
 static void selectStory(UIViewController *page, UIViewController *top, NSString *owner, BOOL preview) {
     NSArray *stories = storiesForPage(page, owner);
+    NSString *account = [viewerAccount() copy];
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    BOOL mark = LTEnabled(@"story.localSeen");
     NSString *heading = preview ? LTTitle(@"Просмотр в iOS", @"Preview in iOS") : LTTitle(@"Сохранить историю", @"Save story");
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:heading
         message:stories.count ? nil : LTTitle(@"Нет доступных историй.", @"No available stories.")
@@ -61,6 +74,8 @@ static void selectStory(UIViewController *page, UIViewController *top, NSString 
         NSString *kind = LTFlag(post, @"isStoryPhoto") ? LTTitle(@"Фото", @"Photo") : LTTitle(@"Видео", @"Video");
         NSString *date = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
         NSString *title = [NSString stringWithFormat:@"%@ · %@", kind, date];
+        if (mark && LTStoryRemainingForItem(prefs, account, identifier, NSDate.date.timeIntervalSince1970))
+            title = [title stringByAppendingString:LTTitle(@" · Просмотрено", @" · Seen")];
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             // A profile may refresh while the chooser is open. Never export from a stale URL.
             for (id current in storiesForPage(page, owner)) {
@@ -69,8 +84,12 @@ static void selectStory(UIViewController *page, UIViewController *top, NSString 
                 if (!urls.count) break;
                 NSString *base = LTPostName(stringField(profileUser(page), @"nickname"), identifier);
                 LTMediaType type = LTFlag(current, @"isStoryPhoto") ? LTImage : LTVideo;
-                if (preview) LTPreviewFiles(top, urls, base, type);
-                else LTExportFiles(top, urls, base, type);
+                if (preview) {
+                    LTPreviewFiles(top, urls, base, type, ^{
+                        if (mark && LTRecordStoryPreview(prefs, account, viewerAccount(), identifier, NSDate.date.timeIntervalSince1970))
+                            [NSNotificationCenter.defaultCenter postNotificationName:@"LTStorySeenChanged" object:nil];
+                    });
+                } else LTExportFiles(top, urls, base, type);
                 return;
             }
             UIAlertController *error = [UIAlertController alertControllerWithTitle:LTTitle(@"История больше недоступна", @"Story no longer available")
@@ -143,11 +162,40 @@ static BOOL freeSlot(UIView *host, UIButton *button, CGRect slot) {
     return YES;
 }
 
+static UIAction *infoAction(UIViewController *page) {
+    __weak UIViewController *weakPage = page;
+    return [UIAction actionWithTitle:LTTitle(@"Инфо", @"Info") image:nil identifier:nil handler:^(UIAction *action) {
+        UIViewController *current = weakPage;
+        if (!current || current != profile || !LTEnabled(@"profile.info") ||
+            !current.viewIfLoaded.window.isKeyWindow || current.presentedViewController) return;
+        LTRecord(@"profile.info", 1);
+        profileInfo(current);
+    }];
+}
+
+static void navigationInfo(UIViewController *page, BOOL visible) {
+    UIBarButtonItem *item = objc_getAssociatedObject(page, &barKey);
+    NSArray *items = page.navigationItem.rightBarButtonItems ?: @[];
+    if (!visible) {
+        if (!item || ![items containsObject:item]) return;
+        NSMutableArray *rest = items.mutableCopy;
+        [rest removeObjectIdenticalTo:item];
+        page.navigationItem.rightBarButtonItems = rest.count ? rest : nil;
+        return;
+    }
+    if (!item) {
+        item = [[UIBarButtonItem alloc] initWithPrimaryAction:infoAction(page)];
+        objc_setAssociatedObject(page, &barKey, item, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (![items containsObject:item]) page.navigationItem.rightBarButtonItems = [items arrayByAddingObject:item];
+}
+
 static void updateInfoButton(UIViewController *page) {
     if (!page) return;
     UIButton *button = objc_getAssociatedObject(page, &infoKey);
     if (!LTEnabled(@"profile.info") || !page.viewIfLoaded.window || !profileUser(page)) {
         [button removeFromSuperview];
+        navigationInfo(page, NO);
         return;
     }
     id model = LTObject(LTObject(page, @"headerAdaptor"), @"storyAvatar");
@@ -155,6 +203,7 @@ static void updateInfoButton(UIViewController *page) {
     if (![avatar isKindOfClass:UIView.class] || ![avatar isDescendantOfView:page.view] ||
         avatar.hidden || CGRectGetHeight(avatar.bounds) < 44) {
         [button removeFromSuperview];
+        navigationInfo(page, YES);
         return;
     }
     // Keep the action inside the scrolling header, never over the posts or navigation bar.
@@ -170,16 +219,9 @@ static void updateInfoButton(UIViewController *page) {
             fits = freeSlot(host, button, slot);
         }
         if (fits && host.userInteractionEnabled && ![host isKindOfClass:UIControl.class]) {
+            navigationInfo(page, NO);
             if (!button) {
-                __weak UIViewController *weakPage = page;
-                UIAction *open = [UIAction actionWithHandler:^(UIAction *action) {
-                    UIViewController *current = weakPage;
-                    if (!current || current != profile || !LTEnabled(@"profile.info") ||
-                        !current.viewIfLoaded.window.isKeyWindow || current.presentedViewController) return;
-                    LTRecord(@"profile.info", 1);
-                    profileInfo(current);
-                }];
-                button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:open];
+                button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:infoAction(page)];
                 button.backgroundColor = UIColor.secondarySystemFillColor;
                 button.layer.cornerRadius = 9;
                 button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
@@ -198,6 +240,7 @@ static void updateInfoButton(UIViewController *page) {
         branch = host;
     }
     [button removeFromSuperview];
+    navigationInfo(page, YES);
 }
 
 @interface LTBioGesture : UILongPressGestureRecognizer
@@ -249,6 +292,12 @@ void LTInstallProfile(void) {
     LTInstallProfileHeader();
     trackProfile(@"TTKProfileOtherViewController");
     trackProfile(@"TTKProfileHomeViewController");
+    LTAfter(@"TTKProfileHomeViewController", @"didFinishLogout", ^(id owner) {
+        LTRefreshProfileHeader(nil);
+    });
+    LTAfter(@"TTKProfileHomeViewController", @"didFinishLogin", ^(id owner) {
+        if (owner == profile) LTRefreshProfileHeader(owner);
+    });
     installAvatar();
     LTInstallBackground();
     LTAfter(@"TTKProfileBIOSignatureView", @"didMoveToWindow", ^(id owner) {
