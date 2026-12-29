@@ -6,6 +6,23 @@ SOURCES = Path(__file__).resolve().parents[1] / "Sources"
 
 
 class MenuRoutesTests(unittest.TestCase):
+    def test_quick_access_and_category_identifiers(self):
+        routes = (SOURCES / "Menu/Routes.swift").read_text(encoding="utf-8")
+        groups = routes.split("Self(title:")[1:]
+        first_keys = [re.findall(r'keys:\s*\[\s*"([^"]+)"', group) for group in groups]
+        self.assertEqual(["feed.filters", "player.speed"], first_keys[0])
+        self.assertTrue(all(first_keys))
+        ids = [key for group in first_keys for key in group]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_device_menu_has_one_link_and_icon_per_category(self):
+        menu = (SOURCES.parent / "Tools/DeviceMenu.m").read_text(encoding="utf-8")
+        titles = menu.split("self.headings = @[", 1)[1].split("];", 1)[0].count('@"')
+        icons = menu.split("NSArray *symbols = @[", 1)[1].split("];", 1)[0].count('@"')
+        order = menu.split("NSArray *order = @[", 1)[1].split(";", 1)[0]
+        self.assertEqual(titles, icons)
+        self.assertEqual(list(range(titles)), sorted(map(int, re.findall(r"@(\d+)", order))))
+
     def test_every_module_row_has_one_route(self):
         expected = []
         for path in SOURCES.glob("*/*.swift"):

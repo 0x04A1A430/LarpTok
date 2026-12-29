@@ -15,17 +15,31 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     LTRecord(@"feed.hidden", hidden);
 }
 
-@interface LTDevicePanel : UITableViewController <UIColorPickerViewControllerDelegate>
+@interface LTDevicePanel : UITableViewController <UIColorPickerViewControllerDelegate, UISearchBarDelegate>
 @property(nonatomic, copy) NSArray *groups;
 @property(nonatomic, copy) NSArray *headings;
+@property(nonatomic, copy) NSArray *categories;
+@property(nonatomic, copy) NSArray *titles;
+@property(nonatomic) BOOL directory;
 @end
 
 @implementation LTDevicePanel
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"LarpTok · Device";
+    self.navigationItem.largeTitleDisplayMode = self.groups ? UINavigationItemLargeTitleDisplayModeNever : UINavigationItemLargeTitleDisplayModeAlways;
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.tableView.estimatedRowHeight = 56;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
+    if (self.groups) return;
+    self.title = @"LarpTok";
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
+    UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 56)];
+    search.placeholder = @"Найти настройку";
+    search.searchBarStyle = UISearchBarStyleMinimal;
+    search.delegate = self;
+    self.tableView.tableHeaderView = search;
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
                       @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Liquid Glass · iOS 26", @"Проверка"];
     self.groups = @[
@@ -63,6 +77,40 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]]
     ];
+    self.categories = self.groups;
+    self.titles = self.headings;
+    [self searchBar:search textDidChange:@""];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar { [searchBar resignFirstResponder]; }
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)value {
+    NSString *term = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    self.directory = !term.length;
+    NSMutableArray *groups = [NSMutableArray array], *headings = [NSMutableArray array];
+    if (self.directory) {
+        NSArray *order = @[@[@1, @2], @[@10, @9, @3, @8], @[@6, @7, @4], @[@0, @5, @11, @12]];
+        self.headings = @[@"Быстрый доступ", @"Видео и лента", @"Общение", @"Приложение"];
+        self.groups = order;
+    } else {
+        for (NSUInteger i = 0; i < self.categories.count; i++) {
+            NSMutableArray *matches = [NSMutableArray array];
+            for (NSArray *row in self.categories[i])
+                if ([row[1] localizedCaseInsensitiveContainsString:term] ||
+                    [self.titles[i] localizedCaseInsensitiveContainsString:term]) [matches addObject:row];
+            if (!matches.count) continue;
+            [headings addObject:self.titles[i]];
+            [groups addObject:matches];
+        }
+        self.groups = groups;
+        self.headings = headings;
+    }
+    UILabel *empty = [UILabel new];
+    empty.text = @"Ничего не найдено";
+    empty.textAlignment = NSTextAlignmentCenter;
+    empty.textColor = UIColor.secondaryLabelColor;
+    self.tableView.backgroundView = self.groups.count ? nil : empty;
+    [self.tableView reloadData];
 }
 
 - (void)closePanel { [self dismissViewControllerAnimated:YES completion:nil]; }
@@ -100,6 +148,21 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    cell.textLabel.numberOfLines = 0;
+    cell.textLabel.adjustsFontForContentSizeCategory = YES;
+    if (self.directory) {
+        NSUInteger index = [self.groups[path.section][path.row] unsignedIntegerValue];
+        NSArray *symbols = @[@"paintpalette.fill", @"slider.horizontal.3", @"play.fill", @"eye.slash",
+            @"checkmark.shield.fill", @"rectangle.split.3x1", @"paperplane.fill", @"text.bubble.fill",
+            @"circle.dashed", @"rectangle.on.rectangle", @"arrow.down.to.line", @"square.stack.3d.up.fill", @"gearshape.fill"];
+        NSArray *colors = @[UIColor.systemIndigoColor, UIColor.systemTealColor, UIColor.systemPinkColor, UIColor.systemBlueColor];
+        cell.imageView.image = [UIImage systemImageNamed:symbols[index]];
+        cell.imageView.tintColor = colors[path.section];
+        cell.textLabel.text = self.titles[index];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.contentView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(16, 16, 16, 12);
+        return cell;
+    }
     NSArray *row = self.groups[path.section][path.row];
     cell.textLabel.text = row[1];
     if (row.count == 2) {
@@ -143,6 +206,15 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
+    if (self.directory) {
+        NSUInteger index = [self.groups[path.section][path.row] unsignedIntegerValue];
+        LTDevicePanel *panel = [[LTDevicePanel alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        panel.groups = @[self.categories[index]];
+        panel.headings = @[@""];
+        panel.title = self.titles[index];
+        [self.navigationController pushViewController:panel animated:YES];
+        return;
+    }
     NSArray *row = self.groups[path.section][path.row];
     if (row.count == 2) return;
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
@@ -262,6 +334,9 @@ void LTPresentMenu(UIWindow *window) {
         ([top isKindOfClass:UINavigationController.class] &&
          [((UINavigationController *)top).topViewController isKindOfClass:LTDevicePanel.class])) return;
     LTDevicePanel *panel = [[LTDevicePanel alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    [top presentViewController:[[UINavigationController alloc] initWithRootViewController:panel]
-        animated:YES completion:nil];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:panel];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    nav.sheetPresentationController.prefersGrabberVisible = YES;
+    nav.sheetPresentationController.preferredCornerRadius = 30;
+    [top presentViewController:nav animated:YES completion:nil];
 }

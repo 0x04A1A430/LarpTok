@@ -28,6 +28,8 @@ enum LTElements {
                 LTOption("display.following", t("Открывать «Подписки» при запуске", "Start in Following")),
                 LTOption("display.likes", t("Лайки на миниатюрах", "Likes on thumbnails")),
                 LTOption("display.handle", t("Показывать @имя", "Show @username")),
+                LTOption("display.region", t("Флаг региона публикации рядом с именем", "Upload region flag next to username")),
+                LTOption("display.spinDisc", t("Вращение музыкального диска", "Spin the music disc")),
                 LTOption("display.timestamp", t("Дата публикации", "Publication date")),
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
@@ -42,18 +44,26 @@ enum LTElements {
                 LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
-            .options("comments", t("Комментарии", "Comments"), "text.bubble", [
+            .options("comments", t("Текст и ответы", "Text and replies"), "text.bubble", [
                 LTOption("comments.expand", t("Разворачивать длинные комментарии", "Expand long comments")),
                 LTOption("comments.expandAll", t("Загружать видимые ветки ответов", "Load visible reply threads")),
+                LTOption("comments.translate", t("Кнопка перевода", "Translation button")),
+                LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
+                LTOption("comments.hideAI", t("Скрыть ИИ-подсказки для ответов", "Hide AI reply suggestions")),
+                LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
+            ]),
+            .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), "photo", [
+                LTOption("comments.photoInput", t("Кнопка добавления фото", "Show photo button")),
+                LTOption("comments.stickerInput", t("Панель стикеров", "Show sticker panel")),
+                LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos")),
+                LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button"))
+            ]),
+            .options("commentStyle", t("Оформление", "Appearance"), "paintbrush", [
                 LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
                 LTOption("comments.keepVideo", t("Не уменьшать видео при прозрачных комментариях", "Keep video size with translucent comments")),
-                LTOption("comments.flags", t("Флаги стран", "Country flags")),
-                LTOption("comments.translate", t("Кнопка перевода для доступных комментариев", "Show translation on eligible comments")),
-                LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button")),
-                LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
-                LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
+                LTOption("comments.flags", t("Флаги стран", "Country flags"))
             ]),
             LTRow("transparency", t("Прозрачность комментариев", "Comment transparency")) {
                 LTCommentTransparency(t: t)
