@@ -1,5 +1,7 @@
 #import "../Runtime.h"
 
+extern void LTInstallBackground(void);
+
 static __weak UIViewController *profile;
 static char gestureKey;
 
@@ -116,6 +118,7 @@ void LTInstallProfile(void) {
     trackProfile(@"TTKProfileOtherViewController");
     trackProfile(@"TTKProfileHomeViewController");
     installAvatar();
+    LTInstallBackground();
     LTAfter(@"TTKProfileBIOSignatureView", @"didMoveToWindow", ^(id owner) {
         UIView *view = owner;
         if (!view.window || objc_getAssociatedObject(view, &gestureKey)) return;
