@@ -3,72 +3,131 @@
 
 extern UIViewController *LTActiveFeed(void);
 extern id LTActivePlayer(void);
-static __weak id pendingPost;
-static __weak id pendingComponent;
-static __weak id pendingPlayer;
+@interface LTPlaybackExit : NSObject
+@property(nonatomic, weak) UIViewController *feed;
+@property(nonatomic, strong) id post;
+@property(nonatomic, weak) id component, player;
+@property(nonatomic) BOOL requestedPip, inBackground;
+@end
+@implementation LTPlaybackExit
+@end
 
-static void clearPending(void) {
-    pendingPost = nil;
-    pendingComponent = nil;
-    pendingPlayer = nil;
-}
+static LTPlaybackExit *pending;
 
 static void prepareForExit(void) {
-    clearPending();
+    pending = nil;
     if (LTEnabled(@"privacy.appLock")) return;
-    UIViewController *feed = LTActiveFeed();
-    id player = LTActivePlayer();
-    BOOL pip = LTEnabled(@"player.autoPip");
+    BOOL automatic = LTEnabled(@"player.autoPip"), keep = LTEnabled(@"player.alwaysPip");
     BOOL audio = LTEnabled(@"player.background") || LTEnabled(@"player.audioOnly");
-    if ((!pip && !audio) || !feed.viewIfLoaded.window || feed.presentedViewController ||
+    UIViewController *feed = LTActiveFeed();
+    if ((!automatic && !keep && !audio) || !feed.viewIfLoaded.window || feed.presentedViewController ||
         !LTFlag(feed, @"isCurrentFeedVCEqualsSelf") || !LTFlag(feed, @"isPlaying")) return;
     id post = LTObject(feed, @"currentAweme");
-    if (!post) return;
-    Class managerClass = NSClassFromString(@"TTKFeedPictureInPictureManager");
-    if (!LTPlayerFlagOff(managerClass, @"isInPictureInPicture")) return;
-    pendingPost = post;
-    if (audio && LTObject(player, @"model") == post && LTFlag(player, @"isPlaying")) pendingPlayer = player;
-    if (!pip || !LTFlag(managerClass, @"isPipSystemVersionSupported") || !LTPlayerFlagOff(managerClass, @"isScreenLocked")) return;
-    id manager = LTObject(managerClass, @"sharedInstance");
-    id component = LTObject(manager, @"dataServiceDelegate");
-    if (![component isKindOfClass:NSClassFromString(@"TTKFeedPictureInPictureComponent")]) return;
-    if (LTPreparePip(manager, component, post)) {
-        pendingComponent = component;
-        LTRecord(@"player.pipPrepared", 1);
+    Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
+    if (!post || !LTPlayerFlagOff(cls, @"isInPictureInPicture")) return;
+    LTPlaybackExit *intent = [LTPlaybackExit new];
+    intent.feed = feed;
+    intent.post = post;
+    id player = LTActivePlayer();
+    if (audio && LTPlaybackMatches(LTObject(player, @"model"), post) && LTFlag(player, @"isPlaying"))
+        intent.player = player;
+
+    if (automatic || keep) {
+        id manager = LTObject(cls, @"sharedInstance");
+        id component = LTObject(manager, @"dataServiceDelegate");
+        if ([component isKindOfClass:NSClassFromString(@"TTKFeedPictureInPictureComponent")] &&
+            LTShouldArmPip(cls, component, automatic, keep) && LTPreparePip(manager, component, post)) {
+            intent.component = component;
+            LTRecord(@"player.pipPrepared", 1);
+        }
     }
+    if (intent.component || intent.player) pending = intent;
+}
+
+static BOOL currentExit(LTPlaybackExit *intent) {
+    UIViewController *feed = intent.feed;
+    return intent && intent == pending && intent.inBackground && feed && feed == LTActiveFeed() &&
+        !feed.presentedViewController && !LTEnabled(@"privacy.appLock") &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateBackground &&
+        LTPlaybackMatches(LTObject(feed, @"currentAweme"), intent.post);
+}
+
+static void startAudio(LTPlaybackExit *intent) {
+    if (!currentExit(intent) || intent.requestedPip) return;
+    id player = intent.player;
+    Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
+    if (!player || player != LTActivePlayer() || !LTPlayerFlagOff(cls, @"isInPictureInPicture")) return;
+    BOOL background = LTEnabled(@"player.background");
+    if (!background && (!LTEnabled(@"player.audioOnly") || !LTFlag(cls, @"isScreenLocked"))) return;
+    pending = nil;
+    BOOL played = background ? LTBackgroundPlay(player, intent.post) : LTScreenOffAudio(cls, player, intent.post);
+    if (played) LTRecord(background ? @"player.backgroundRequested" : @"player.audioOnlyRequested", 1);
 }
 
 static void enterBackground(void) {
-    id post = pendingPost, component = pendingComponent, audio = pendingPlayer;
-    clearPending();
-    if (LTEnabled(@"privacy.appLock")) return;
-    UIViewController *feed = LTActiveFeed();
-    if (!post || LTObject(feed, @"currentAweme") != post || feed.presentedViewController) return;
-    Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
-    if (!LTPlayerFlagOff(cls, @"isInPictureInPicture")) return;
-    if (component && LTEnabled(@"player.autoPip") && LTPlayerFlagOff(cls, @"isScreenLocked") &&
-        LTStartPip(LTObject(cls, @"sharedInstance"), component, post)) {
-        LTRecord(@"player.pipRequested", 1);
-        return;
-    }
-    if (!audio || LTActivePlayer() != audio) return;
-    if (LTEnabled(@"player.background")) {
-        if (LTBackgroundPlay(audio, post)) LTRecord(@"player.backgroundRequested", 1);
-        return;
-    }
-    if (!LTEnabled(@"player.audioOnly")) return;
-    // Let TikTok's own background observers update the lock state before checking it.
+    LTPlaybackExit *intent = pending;
+    if (!intent || intent.inBackground) return;
+    intent.inBackground = YES;
+    // Allow delayed screen-lock and PiP failure notifications only during this transition.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (intent == pending) pending = nil;
+    });
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (UIApplication.sharedApplication.applicationState != UIApplicationStateBackground ||
-            LTEnabled(@"privacy.appLock") || !LTEnabled(@"player.audioOnly") ||
-            LTActiveFeed() != feed || feed.presentedViewController || LTActivePlayer() != audio ||
-            LTObject(feed, @"currentAweme") != post) return;
-        if (LTScreenOffAudio(cls, audio, post)) LTRecord(@"player.audioOnlyRequested", 1);
+        if (!currentExit(intent)) return;
+        Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
+        if (!LTPlayerFlagOff(cls, @"isInPictureInPicture")) return;
+        if (intent.component && (LTEnabled(@"player.autoPip") || LTEnabled(@"player.alwaysPip")) &&
+            LTPlayerFlagOff(cls, @"isScreenLocked")) {
+            intent.requestedPip = YES;
+            if (LTStartPip(LTObject(cls, @"sharedInstance"), intent.component, intent.post)) {
+                LTRecord(@"player.pipRequested", 1);
+                return;
+            }
+            intent.requestedPip = NO;
+        }
+        startAudio(intent);
+    });
+}
+
+static void observePipResult(Class component) {
+    SEL started = NSSelectorFromString(@"pip_serviceDidStart:");
+    Method success = LTMethod(component, started, "v24@0:8@16");
+    if (success) {
+        void (*original)(id, SEL, id) = (void *)method_getImplementation(success);
+        class_replaceMethod(component, started, imp_implementationWithBlock(^(id owner, id service) {
+            if (NSThread.isMainThread && pending.component == owner) {
+                pending = nil;
+                LTRecord(@"player.pipStarted", 1);
+            }
+            original(owner, started, service);
+        }), method_getTypeEncoding(success));
+    }
+    SEL failed = NSSelectorFromString(@"pip_service:failedToStartWithError:");
+    Method method = LTMethod(component, failed, "v32@0:8@16@24");
+    if (method) {
+        void (*original)(id, SEL, id, id) = (void *)method_getImplementation(method);
+        class_replaceMethod(component, failed, imp_implementationWithBlock(^(id owner, id service, id error) {
+            LTPlaybackExit *intent = NSThread.isMainThread ? pending : nil;
+            original(owner, failed, service, error);
+            if (!intent.requestedPip || intent.component != owner) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!currentExit(intent)) return;
+                intent.requestedPip = NO;
+                LTRecord(@"player.pipFailed", 1);
+                startAudio(intent);
+            });
+        }), method_getTypeEncoding(method));
+    }
+    LTAfter(NSStringFromClass(component), @"handleScreenLock", ^(id owner) {
+        if (NSThread.isMainThread && pending.inBackground && LTEnabled(@"player.audioOnly") &&
+            LTFlag(NSClassFromString(@"TTKFeedPictureInPictureManager"), @"isScreenLocked"))
+            startAudio(pending);
     });
 }
 
 void LTInstallPictureInPicture(void) {
     Class component = NSClassFromString(@"TTKFeedPictureInPictureComponent");
+    if (component) observePipResult(component);
     SEL reset = NSSelectorFromString(@"p_shouldApplyLegacySingleOpenReset");
     Method method = LTMethod(component, reset, "B16@0:8");
     LTRecord(@"player.alwaysPip", method ? 0 : -1);
@@ -89,5 +148,5 @@ void LTInstallPictureInPicture(void) {
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { enterBackground(); }];
     [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) { clearPending(); }];
+        usingBlock:^(NSNotification *note) { pending = nil; }];
 }

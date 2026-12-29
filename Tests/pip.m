@@ -3,6 +3,9 @@
 
 @interface LTPlayerFixture : NSObject
 @property(nonatomic, strong) id currentPlayingAweme, dataServiceDelegate, model;
+@property(nonatomic, copy) NSString *itemID;
+@property(nonatomic) _Bool isPipSystemVersionSupported, isScreenLocked, ttkFeedPictureInPictureSettings;
+@property(nonatomic) _Bool p_isPipEffectivelyOpen;
 @property(nonatomic) _Bool isPictureInPictureSupportedPage, isSupportPip, isBanPictureinPictureInCases;
 @property(nonatomic) _Bool isShortDramaPictureInPicturePage, isInsideRecorder, isPrepared;
 @property(nonatomic) _Bool isCurrentStateCanPreparePictureInPicture, isCurrentStateCanStartPictureInPicture;
@@ -20,6 +23,27 @@ int main(void) {
     @autoreleasepool {
         LTPlayerFixture *manager = [LTPlayerFixture new], *component = [LTPlayerFixture new];
         id post = [NSObject new], next = [NSObject new];
+        assert(!LTPlaybackMatches(nil, nil));
+        assert(!LTPlaybackMatches(manager, component));
+        manager.itemID = component.itemID = @"0";
+        assert(!LTPlaybackMatches(manager, component));
+        manager.itemID = component.itemID = @"4711";
+        assert(LTPlaybackMatches(manager, component));
+        component.itemID = @"4712";
+        assert(!LTPlaybackMatches(manager, component));
+        assert(!LTShouldArmPip(manager, component, YES, YES));
+        manager.isPipSystemVersionSupported = 1;
+        assert(!LTShouldArmPip(manager, component, NO, YES));
+        assert(LTShouldArmPip(manager, component, YES, NO));
+        component.p_isPipEffectivelyOpen = 1;
+        assert(!LTShouldArmPip(manager, component, NO, NO));
+        assert(LTShouldArmPip(manager, component, NO, YES));
+        component.p_isPipEffectivelyOpen = 0;
+        manager.ttkFeedPictureInPictureSettings = 1;
+        assert(LTShouldArmPip(manager, component, NO, YES));
+        manager.isScreenLocked = 1;
+        assert(!LTShouldArmPip(manager, component, YES, YES));
+        manager.isScreenLocked = 0;
         assert(!LTPlayerFlagOff(post, @"isInsideRecorder"));
         assert(!LTPlayerFlagOff(component, @"unavailable"));
         assert(!LTPlayerFlagOff(component, @"model"));
