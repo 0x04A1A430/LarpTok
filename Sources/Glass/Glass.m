@@ -251,7 +251,7 @@ static void layoutGlass(UITabBar *bar) {
         else [buttons addObject:button];
     }
     if ((!buttons.count && !excluded.count) || buttons.count > 6 ||
-        (!floating && !excluded.count && !style.labels)) {
+        (!floating && !excluded.count && !style.labels && !style.reordered)) {
         [state restore:bar];
         return;
     }
@@ -278,11 +278,19 @@ static void layoutGlass(UITabBar *bar) {
         state.busy = NO;
         return;
     }
+    NSArray *nativeButtons = buttons;
+    if (style.reordered && buttons.count > 1) {
+        nativeButtons = buttons.copy;
+        [buttons sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(UIButton *a, UIButton *b) {
+            NSInteger left = positionRank(a), right = positionRank(b);
+            return left < right ? NSOrderedAscending : (left > right ? NSOrderedDescending : NSOrderedSame);
+        }];
+    }
     if (!floating) {
         CGFloat slot = width / buttons.count;
         for (NSUInteger i = 0; i < buttons.count; i++) {
             UIButton *button = buttons[i];
-            if (excluded.count) {
+            if (excluded.count || style.reordered) {
                 CGRect rect = [button.superview convertRect:button.frame toView:bar];
                 rect.origin.x = slot * LTBarPosition((int)i, (int)buttons.count,
                     bar.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft);
@@ -293,14 +301,6 @@ static void layoutGlass(UITabBar *bar) {
         }
         state.busy = NO;
         return;
-    }
-    NSArray *nativeButtons = buttons;
-    if (style.reordered && buttons.count > 1) {
-        nativeButtons = buttons.copy;
-        [buttons sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(UIButton *a, UIButton *b) {
-            NSInteger left = positionRank(a), right = positionRank(b);
-            return left < right ? NSOrderedAscending : (left > right ? NSOrderedDescending : NSOrderedSame);
-        }];
     }
     state.visible = buttons;
     LTBarLayout g = LTBarStyledGeometry(width, height, bar.window.safeAreaInsets.bottom, (int)buttons.count,
@@ -414,6 +414,7 @@ static void installDeferredSwitch(void) {
         [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseOut |
             UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
             animations:^{ layoutGlass(bar); } completion:^(BOOL finished) {
+                (void)finished;
                 if (state.transition != token || state.pending != button) return;
                 state.pending = nil;
                 if (bar.window.isKeyWindow && !bar.hidden && !button.hidden && button.enabled &&
@@ -609,6 +610,7 @@ static void installScrollScale(void) {
     for (NSString *name in @[UIAccessibilityReduceMotionStatusDidChangeNotification, UIApplicationWillResignActiveNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
             usingBlock:^(NSNotification *note) {
+                (void)note;
                 for (UITabBar *bar in bars.allObjects) {
                     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
                     [state setScrollPan:nil forBar:bar];
@@ -644,10 +646,12 @@ void LTInstallGlass(void) {
         }
     });
     LTAfter(@"TTKTabBarButtonDefaultContentView", @"layoutSubviews", ^(id view) { centerIcons(view); });
-    LTAfter(@"TTKTabBarController", @"viewDidLayoutSubviews", ^(id controller) {
-        UITabBar *bar = LTObject(controller, @"visualTabBar");
-        if ([bar isKindOfClass:cls]) layoutGlass(bar);
-    });
+    if (!LTMethod(cls, @selector(layoutSubviews), "v16@0:8")) {
+        LTAfter(@"TTKTabBarController", @"viewDidLayoutSubviews", ^(id controller) {
+            UITabBar *bar = LTObject(controller, @"visualTabBar");
+            if ([bar isKindOfClass:cls]) layoutGlass(bar);
+        });
+    }
     for (NSString *name in @[@"LarpTokGlassChanged", @"LarpTokGlassStyleChanged", @"LTOptionChanged",
                              NSProcessInfoThermalStateDidChangeNotification, NSProcessInfoPowerStateDidChangeNotification,
                              UIAccessibilityReduceTransparencyStatusDidChangeNotification,
@@ -663,7 +667,7 @@ void LTInstallGlass(void) {
                 if ([name isEqual:@"LarpTokGlassChanged"]) [LTActiveFeed().viewIfLoaded setNeedsLayout];
                 for (UITabBar *bar in bars.allObjects) {
                     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
-                    if ([name isEqual:@"LarpTokGlassStyleChanged"] && light == style.light) {
+                    if ([name isEqual:@"LarpTokGlassStyleChanged"] && light == style.light && style.enabled) {
                         [state updateColors];
                         [bar setNeedsLayout];
                         continue;

@@ -24,12 +24,16 @@ static NSUInteger revision, acknowledged;
 
 static void sendReport(BOOL manual);
 
+static BOOL changed(void) {
+    @synchronized (LTLogUpload.class) { return revision != acknowledged; }
+}
+
 static void schedule(void) {
-    if (!automaticOrigin || timer || upload || revision == acknowledged ||
+    if (!automaticOrigin || timer || upload || !changed() ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     timer = [NSTimer scheduledTimerWithTimeInterval:30 repeats:NO block:^(NSTimer *fired) {
         timer = nil;
-        if (automaticOrigin && revision != acknowledged &&
+        if (automaticOrigin && changed() &&
             UIApplication.sharedApplication.applicationState == UIApplicationStateActive) sendReport(NO);
     }];
 }
@@ -38,13 +42,17 @@ void LTRecord(NSString *key, NSInteger delta) {
     NSString *kind = LTEventKind(key);
     LTLocalRecord(key, delta, kind ?: @"call");
     if (!kind || !delta) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    BOOL wake;
+    @synchronized (LTLogUpload.class) {
+        wake = revision == acknowledged;
         if (!counts) counts = [NSMutableDictionary dictionary];
         NSInteger previous = counts[key].integerValue;
         counts[key] = @(delta < 0 ? -1 : MAX(0, previous) + delta);
         revision++;
-        schedule();
-    });
+    }
+    // The first event after acknowledgement arms the timer. Events during
+    // an upload are picked up by its completion, including late arrivals.
+    if (wake) dispatch_async(dispatch_get_main_queue(), ^{ schedule(); });
 }
 
 static void stopReporting(void) {
@@ -67,13 +75,18 @@ static void showStatus(NSString *message) {
 static void sendReport(BOOL manual) {
     NSURL *base = LTAPIOrigin();
     if (upload || !base || (!manual && ![automaticOrigin isEqual:base])) return;
-    NSData *body = LTEventPayload(counts, sessionID, UIDevice.currentDevice.systemVersion,
+    NSUInteger sent;
+    NSDictionary *snapshot;
+    @synchronized (LTLogUpload.class) {
+        sent = revision;
+        snapshot = counts.copy;
+    }
+    NSData *body = LTEventPayload(snapshot, sessionID, UIDevice.currentDevice.systemVersion,
         [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], LTModVersion());
     if (!body) {
         if (manual) showStatus(LTTitle(@"Пока нет событий для отправки.", @"No events to send yet."));
         return;
     }
-    NSUInteger sent = revision;
     NSURL *url = [base URLByAppendingPathComponent:@"api/v1/debug/log"];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
@@ -94,7 +107,7 @@ static void sendReport(BOOL manual) {
         id json = !error && code == 200 && [response.URL isEqual:url] && data.length && data.length < 4096
             ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
         if ([json isKindOfClass:NSDictionary.class] && [json[@"ok"] isEqual:@YES]) {
-            acknowledged = sent;
+            @synchronized (LTLogUpload.class) { acknowledged = sent; }
             lastStatus = LTTitle(@"API принял отчёт", @"API accepted report");
         } else {
             lastStatus = [NSString stringWithFormat:LTTitle(@"Ошибка отправки (%ld)", @"Upload failed (%ld)"),
@@ -144,7 +157,11 @@ void LTInstallDiagnostics(void) {
     [center addObserverForName:@"LTReportOptions" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { options(); }];
     [center addObserverForName:@"LTAPIChanged" object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) { stopReporting(); lastStatus = nil; acknowledged = 0; }];
+        usingBlock:^(NSNotification *note) {
+            stopReporting();
+            lastStatus = nil;
+            @synchronized (LTLogUpload.class) { acknowledged = 0; }
+        }];
     [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { schedule(); }];
 }

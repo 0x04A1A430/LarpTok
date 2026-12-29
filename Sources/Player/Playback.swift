@@ -44,13 +44,6 @@ struct LTPlayback: View {
                 Text(t("Следующий ролик", "Next video")).tag(2)
             }
             Toggle(t("Штатная автопрокрутка рекомендаций", "Native For You auto-scroll"), isOn: $nativeScroll)
-                .onChange(of: nativeScroll) { enabled in
-                    if enabled { end = 0 }
-                }
-                .onChange(of: end) { mode in
-                    if mode != 0 { nativeScroll = false }
-                    NotificationCenter.default.post(name: Notification.Name("LTPlayerEndChanged"), object: nil)
-                }
             Section(header: Text(t("Фоновое воспроизведение", "Background playback")),
                     footer: Text(t("Автозапуск доступен для поддерживаемых роликов ленты при выключенной блокировке TikTok.",
                                    "Automatic playback requires a supported feed video and TikTok lock turned off."))) {
@@ -68,6 +61,13 @@ struct LTPlayback: View {
         }
         .navigationTitle(t("Воспроизведение", "Playback"))
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: nativeScroll) { enabled in
+            if enabled { end = 0 }
+        }
+        .onChange(of: end) { mode in
+            if mode != 0 { nativeScroll = false }
+            NotificationCenter.default.post(name: Notification.Name("LTPlayerEndChanged"), object: nil)
+        }
         .onChange(of: enabled) { _ in notifyPlayer() }
         .onChange(of: rate) { _ in notifyPlayer() }
     }

@@ -6,7 +6,7 @@
 #import "PostSignals.h"
 #import "Removed.h"
 #import "../Post/SoundBlock.h"
-#import "../Runtime.h"
+extern void LTRecord(NSString *key, NSInteger delta);
 
 extern void LTFeedReport(NSInteger examined, NSInteger hidden);
 
@@ -205,7 +205,7 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
             BOOL mutable = [items isKindOfClass:NSMutableArray.class];
             NSArray *snapshot = cache.firstObject;
             BOOL same = snapshot == items;
-            if (mutable && snapshot && snapshot.count == [items count]) {
+            if (!same && snapshot && snapshot.count == [items count]) {
                 same = YES;
                 for (NSUInteger i = 0; i < snapshot.count; i++) {
                     if (snapshot[i] != [items objectAtIndex:i]) { same = NO; break; }
@@ -214,6 +214,12 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
             if (!same || [cache[1] unsignedIntegerValue] != mask) {
                 snapshot = [items copy];
                 NSArray *visible = [filtered(snapshot, location, NULL, mask, !same) copy];
+                // The For You list also receives late appends through its getter.
+                // Keep its identity so those writes reach the response.
+                if (mutable && [location isEqual:@"feed.forYou"] && visible.count < snapshot.count) {
+                    [items setArray:visible];
+                    snapshot = visible;
+                }
                 cache = @[snapshot, @(mask), visible];
                 objc_setAssociatedObject(response, &cacheKey, cache, OBJC_ASSOCIATION_RETAIN);
             }

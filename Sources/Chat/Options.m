@@ -4,10 +4,11 @@
 #import "Emoji.h"
 
 static char recallKey;
+static BOOL showRecalled;
 
 static void markRecalled(UIView *cell, BOOL reuse) {
     UIImageView *badge = objc_getAssociatedObject(cell, &recallKey);
-    if (reuse || !LTEnabled(@"chat.recalled") || !LTFlag(LTObject(cell, @"message"), @"recalled") ||
+    if (reuse || !showRecalled || !LTFlag(LTObject(cell, @"message"), @"recalled") ||
         cell.bounds.size.width < 100 || cell.bounds.size.height < 22) {
         badge.hidden = YES;
         return;
@@ -41,6 +42,24 @@ static void markRecalled(UIView *cell, BOOL reuse) {
 
 void LTInstallChatOptions(void) {
     NSString *cell = @"AWEIMMessageBaseCellView";
+    showRecalled = LTEnabled(@"chat.recalled");
+    NSHashTable<UIView *> *attached = [NSHashTable weakObjectsHashTable];
+    LTAfter(cell, @"didMoveToWindow", ^(UIView *view) {
+        if (view.window) {
+            [attached addObject:view];
+            markRecalled(view, NO);
+        } else {
+            [attached removeObject:view];
+        }
+    });
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if (![note.object isEqual:@"chat.recalled"]) return;
+            showRecalled = LTEnabled(@"chat.recalled");
+            for (UIView *view in attached.allObjects) {
+                if (view.window) markRecalled(view, NO);
+            }
+        }];
     LTAfter(cell, @"layoutSubviews", ^(id view) { markRecalled(view, NO); });
     LTAfter(cell, @"prepareForReuse", ^(id view) { markRecalled(view, YES); });
     Class config = NSClassFromString(@"AWEIMConfigManager");

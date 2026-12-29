@@ -74,9 +74,23 @@ static UIView *replyView(UIView *root, CGRect area) {
 
 - (void)tick {
     UITableView *table = self.table;
-    if (!self.active || self.section >= MIN(self.total, table.numberOfSections)) { [self finish]; return; }
+    if (!self.active) { [self finish]; return; }
+    NSInteger end = MIN(self.total, table.numberOfSections);
+    if (self.section >= end) { [self finish]; return; }
     LTReplyResult result = LTReplyFinished;
-    CGRect rect = table.hasUncommittedUpdates ? CGRectNull : [table rectForFooterInSection:self.section];
+    CGRect rect = CGRectNull;
+    for (int scanned = 0; scanned < LTReplyScanLimit && !table.hasUncommittedUpdates; ++scanned) {
+        rect = [table rectForFooterInSection:self.section];
+        if (CGRectIsNull(rect) || !LTReplySkipEmpty(rect.size.height, self.retries, self.positioned)) break;
+        if (++self.section >= end) { [self finish]; return; }
+        if (scanned + 1 == LTReplyScanLimit) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 16 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                [self tick];
+            });
+            return;
+        }
+        rect = CGRectNull;
+    }
     if (CGRectIsNull(rect)) result = LTReplyWaiting;
     else if (rect.size.height > 1) {
         if (!self.positioned || !CGRectIntersectsRect(table.bounds, rect)) {

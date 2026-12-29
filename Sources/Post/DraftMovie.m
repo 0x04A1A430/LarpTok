@@ -3,7 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 
 // Preserve each camera's rotation and the relative offset of its audio track.
-static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, NSError **issue) {
+static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, BOOL (^cancelled)(void), NSError **issue) {
     AVMutableComposition *movie = [AVMutableComposition composition];
     AVMutableCompositionTrack *video = [movie addMutableTrackWithMediaType:AVMediaTypeVideo
         preferredTrackID:kCMPersistentTrackID_Invalid];
@@ -12,7 +12,8 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
     CMTime cursor = kCMTimeZero;
     CGSize canvas = CGSizeZero;
     float rate = 0;
-    for (NSURL *url in clips) {
+    for (NSURL *url in clips) @autoreleasepool {
+        if (cancelled()) return nil;
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url
             options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}];
         AVAssetTrack *picture = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
@@ -59,7 +60,7 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
         cursor = CMTimeAdd(cursor, trim.duration);
         rate = MAX(rate, picture.nominalFrameRate);
     }
-    if (!steps.count) return nil;
+    if (!steps.count || cancelled()) return nil;
     AVMutableVideoComposition *layout = [AVMutableVideoComposition videoComposition];
     layout.renderSize = canvas;
     layout.instructions = steps;
@@ -78,7 +79,7 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
 @property(nonatomic, strong) UIAlertController *progress;
 @property(nonatomic, strong) AVAssetExportSession *job;
 @property(nonatomic, copy) BOOL (^valid)(void);
-@property(nonatomic) BOOL cancelled;
+@property(atomic) BOOL cancelled;
 @end
 
 @implementation LTDraftMovie
@@ -94,7 +95,8 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
     [self.progress dismissViewControllerAnimated:YES completion:^{
         UIViewController *top = self.presenter;
         if (self.cancelled || !top.viewIfLoaded.window.isKeyWindow || top.presentedViewController) return;
-        NSString *reason = self.valid() ? failure : LTTitle(@"Черновик изменился. Откройте его заново.", @"The draft changed. Reopen it.");
+        NSString *reason = failure;
+        if (!reason && !self.valid()) reason = LTTitle(@"Черновик изменился. Откройте его заново.", @"The draft changed. Reopen it.");
         if (reason) {
             LTRecord(@"media.failed", 1);
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:reason
@@ -122,6 +124,23 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
     }];
 }
 
+- (void)updateProgress:(NSInteger)last {
+    if (self.cancelled || !self.job) return;
+    float fraction = self.job.progress;
+    if (isfinite(fraction) && fraction >= 0 && fraction <= 1) {
+        NSInteger percent = MIN(99, (NSInteger)(fraction * 100));
+        if (percent > last) {
+            last = percent;
+            self.progress.message = [NSString stringWithFormat:LTTitle(@"Экспорт видео · %ld%%", @"Exporting video · %ld%%"),
+                (long)percent];
+        }
+    }
+    __weak LTDraftMovie *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [weak updateProgress:last];
+    });
+}
+
 - (void)start:(NSDictionary *)snapshot source:(NSURL *)source name:(NSString *)name {
     BOOL join = source == nil;
     self.directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
@@ -134,11 +153,11 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
         BOOL ok = [fm createDirectoryAtURL:self.directory withIntermediateDirectories:NO attributes:nil error:&issue];
         AVAssetExportSession *job = nil;
         if (ok && join) {
-            job = assemble(snapshot[@"clips"], snapshot[@"ranges"], &issue);
+            job = assemble(snapshot[@"clips"], snapshot[@"ranges"], ^BOOL{ return self.cancelled; }, &issue);
             ok = job != nil;
-        } else if (ok) {
+        } else if (ok && !self.cancelled) {
             ok = [fm copyItemAtURL:source toURL:self.output error:&issue];
-            AVURLAsset *copy = ok ? [AVURLAsset URLAssetWithURL:self.output options:nil] : nil;
+            AVURLAsset *copy = ok && !self.cancelled ? [AVURLAsset URLAssetWithURL:self.output options:nil] : nil;
             ok = copy.playable && !copy.hasProtectedContent && [copy tracksWithMediaType:AVMediaTypeVideo].count > 0;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -149,6 +168,11 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
                 return;
             }
             if (!join) { [self finish:nil]; return; }
+            // The account or source files can change while inspecting a long timeline.
+            if (!self.valid()) {
+                [self finish:LTTitle(@"Черновик изменился. Откройте его заново.", @"The draft changed. Reopen it.")];
+                return;
+            }
             self.job = job;
             job.outputURL = self.output;
             [job exportAsynchronouslyWithCompletionHandler:^{
@@ -158,6 +182,7 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
                     [self finish:reason];
                 });
             }];
+            [self updateProgress:-1];
         });
     });
 }

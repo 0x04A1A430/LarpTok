@@ -6,21 +6,31 @@ final class LTDiagnostics: ObservableObject {
     private let lock = NSLock()
     private var totals: [String: Int] = [:]
     private var queued = false
+    private var visible = false
+
+    func setVisible(_ value: Bool) {
+        lock.lock()
+        visible = value
+        let snapshot = totals
+        lock.unlock()
+        if value { counts = snapshot }
+    }
 
     // Hooks may run on different queues. Preserve event order, but publish once per burst.
     func record(_ name: String, _ amount: Int) {
         lock.lock()
         totals[name] = amount < 0 ? -1 : max(0, totals[name] ?? 0) + amount
-        let schedule = !queued
-        queued = true
+        let schedule = visible && !queued
+        if schedule { queued = true }
         lock.unlock()
         guard schedule else { return }
-        DispatchQueue.main.async {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             self.lock.lock()
             let snapshot = self.totals
+            let publish = self.visible
             self.queued = false
             self.lock.unlock()
-            self.counts = snapshot
+            if publish { self.counts = snapshot }
         }
     }
 }
@@ -58,6 +68,8 @@ struct LTDiagnosticView: View {
                 Text(report).font(.system(.footnote, design: .monospaced))
             }
         }.navigationTitle(text("Диагностика", "Diagnostics"))
+        .onAppear { state.setVisible(true) }
+        .onDisappear { state.setVisible(false) }
     }
 
     static func section(_ text: LTLabels) -> LTSection {

@@ -1,6 +1,11 @@
 #import "../Sources/Feed/Removed.h"
 #import "../Sources/Feed/PostSignals.h"
+#import "../Sources/Feed/Adapter.m"
 #include <assert.h>
+
+static NSInteger hiddenCount;
+void LTRecord(NSString *key, NSInteger amount) { (void)key; (void)amount; }
+void LTFeedReport(NSInteger examined, NSInteger hidden) { (void)examined; hiddenCount += hidden; }
 
 @interface LTFeedFixture : NSObject
 @property(nonatomic, copy) NSString *userID, *repostFeedRecallUserID, *itemID;
@@ -20,6 +25,31 @@
 @property(nonatomic) int64_t userId, itemId;
 @end
 @implementation LTFeedFixture @end
+
+@interface AWEAwemeModel : LTFeedFixture @end
+@implementation AWEAwemeModel @end
+
+@interface LTPageFixture : NSObject
+@property(nonatomic, strong) NSMutableArray *awemeList;
+@end
+@implementation LTPageFixture @end
+
+static void checkAdPage(void) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    LTRegisterFeedLocations(prefs);
+    [prefs registerDefaults:@{@"larptok.feed.ads":@YES, @"larptok.feed.enabled":@NO}];
+    assert(installResponse(@"LTPageFixture", @"awemeList", @"feed.forYou"));
+    LTPageFixture *page = [LTPageFixture new];
+    AWEAwemeModel *first = [AWEAwemeModel new], *last = [AWEAwemeModel new], *ad = [AWEAwemeModel new];
+    ad.isCPCAd = YES;
+    NSMutableArray *backing = [NSMutableArray arrayWithObject:first];
+    page.awemeList = backing;
+    [page.awemeList addObject:ad];
+    assert(page.awemeList == backing && page.awemeList.count == 1 && hiddenCount == 1);
+    [page.awemeList addObject:last];
+    assert(page.awemeList.lastObject == last && backing.count == 2 && hiddenCount == 1);
+    assert(page.awemeList.firstObject == first);
+}
 
 static void checkFeedSignals(void) {
     assert(!LTFeedAdvertisement(nil) && !LTFeedAdvertisement([NSObject new]));
@@ -128,6 +158,7 @@ static void checkFeedSignals(void) {
 int main(void) {
     @autoreleasepool {
         checkFeedSignals();
+        checkAdPage();
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         NSMutableDictionary *counts = [NSMutableDictionary dictionary];
         LTFeedRules rules = {.keywords = "match", .authors = "creator", .hidePhotos = true, .keepChatPosts = true};

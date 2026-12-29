@@ -37,7 +37,10 @@ struct LTOptionSwitch: View {
     }
 
     var body: some View {
-        Toggle(isOn: $active) {
+        Toggle(isOn: Binding(get: { active }, set: { value in
+            active = value
+            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
+        })) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(ltLabel: option.title, match: match).font(.body)
                 if let note = option.note {
@@ -49,9 +52,6 @@ struct LTOptionSwitch: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, option.note == nil ? 4 : 7)
-        .onChange(of: active) { _ in
-            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
-        }
     }
 }
 

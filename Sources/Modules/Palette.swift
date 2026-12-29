@@ -32,8 +32,8 @@ enum LTPalette {
     static func section(_ text: LTLabels, accent: Binding<String>, showAll: Bool) -> LTSection {
         let title = text("Цвета и вид меню", "Colors and layout")
         return LTSection("palette", title, rows: [
-            LTRow("accent", title + text(" акцент скругление плотность подсветка вкладки",
-                                          " accent corners density tab highlight")) {
+            LTRow("accent", title + text(" палитра цвет акцента выбрать цвет скругление плотность подсветка вкладки",
+                                          " palette accent color choose color corners density tab highlight")) {
                 NavigationLink(destination: LTPaletteEditor(text: text, accent: accent)) {
                     HStack {
                         Text(title)
@@ -73,32 +73,12 @@ private struct LTPaletteEditor: View {
         })
     }
 
-    private var presets: some View {
-        let names = ["default": "TikTok", "blue": text("Синий", "Blue"), "violet": text("Фиолетовый", "Violet"),
-                     "coral": text("Розовый", "Pink"), "jade": text("Бирюзовый", "Teal"),
-                     "orange": text("Оранжевый", "Orange")]
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 60), spacing: 4)], spacing: 4) {
-            ForEach(["default", "blue", "violet", "coral", "jade", "orange"], id: \.self) { key in
-                Button { accent = key } label: {
-                    Circle().fill(LTPalette.color(key)).frame(width: 30, height: 30)
-                        .frame(width: 40, height: 40)
-                        .overlay(Circle().strokeBorder(Color.primary, lineWidth: accent == key ? 2 : 0))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(names[key] ?? key)
-                .accessibilityAddTraits(accent == key ? .isSelected : [])
-            }
-        }
-    }
-
     var body: some View {
         Form {
             Section(header: LTSectionHeading(title: text("Цвет акцента", "Accent color"))) {
-                presets
                 ColorPicker(selection: custom, supportsOpacity: false) {
                     VStack(alignment: .leading) {
-                        Text(text("Свой цвет", "Custom color"))
+                        Text(text("Выбрать цвет", "Choose color"))
                         if accent.hasPrefix("#") { Text(accent).font(.caption).foregroundColor(.secondary) }
                     }
                 }
@@ -118,16 +98,11 @@ private struct LTPaletteEditor: View {
             }
             Section(header: LTSectionHeading(title: text("Плавающая панель", "Floating tab bar"))) {
                 ColorPicker(text("Подсветка вкладки", "Tab highlight"), selection: tabColor, supportsOpacity: false)
-                if highlight != 0xFFFFFF {
-                    Button(text("Вернуть белую подсветку", "Restore white highlight")) { highlight = 0xFFFFFF }
-                }
             }
             Section {
-                Button(text("Вернуть стандартное оформление", "Reset colors and layout")) {
-                    accent = "default"
+                Button(text("Сбросить размеры меню", "Reset menu spacing and corners")) {
                     radius = 12
                     compact = false
-                    highlight = 0xFFFFFF
                 }
                 .foregroundColor(.primary)
             }

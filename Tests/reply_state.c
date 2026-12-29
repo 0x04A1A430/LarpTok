@@ -2,6 +2,22 @@
 #include <assert.h>
 
 int main(void) {
+    assert(LTReplySkipEmpty(0, 0, false));
+    assert(LTReplySkipEmpty(0.01, 0, false));
+    assert(!LTReplySkipEmpty(44, 0, false));
+    assert(!LTReplySkipEmpty(0, 1, false));
+    assert(!LTReplySkipEmpty(0, 0, true));
+    assert(!LTReplySkipEmpty(-1, 0, false));
+    // Two batches of empty sections, followed by a real thread.
+    const double heights[LTReplyScanLimit * 2 + 2] = {[LTReplyScanLimit * 2] = 44};
+    size_t index = 0;
+    for (size_t tick = 0; tick < 3; ++tick) {
+        for (size_t i = 0; i < LTReplyScanLimit && index < sizeof heights / sizeof heights[0]; ++i) {
+            if (!LTReplySkipEmpty(heights[index], 0, false)) break;
+            ++index;
+        }
+        assert(index == (tick == 0 ? LTReplyScanLimit : 2 * LTReplyScanLimit));
+    }
     size_t retries = 0;
     for (int i = 0; i < 39; ++i) assert(!LTReplyAdvance(LTReplyWaiting, &retries));
     for (int i = 0; i < 60; ++i) assert(!LTReplyAdvance(LTReplyLimited, &retries));
