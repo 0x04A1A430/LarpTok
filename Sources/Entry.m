@@ -3,6 +3,7 @@
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallAccountRow(void);
 extern void LTInstallDeveloperMenu(void);
+extern void LTInstallDiagnostics(void);
 extern void LTInstallFeed(void);
 extern void LTInstallAppLock(void);
 extern void LTInstallProfileLocks(void);
@@ -75,6 +76,7 @@ static void LTAttach(UIWindow *window) {
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        LTInstallDiagnostics();
         LTInstallAppLock();
         LTInstallFeed();
         LTInstallUpdates();

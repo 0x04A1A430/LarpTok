@@ -83,7 +83,10 @@
         self.onPreview = nil;
         [self.presenter presentViewController:viewer animated:YES completion:^{
             if (viewer.viewIfLoaded.window.isKeyWindow && !viewer.isBeingDismissed &&
-                UIApplication.sharedApplication.applicationState == UIApplicationStateActive) shown();
+                UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+                LTRecord(@"media.previewShown", 1);
+                shown();
+            }
         }];
         return;
     }
@@ -118,7 +121,19 @@
 - (void)finish {
     [self.session finishTasksAndInvalidate];
     if (self.files.count) LTRecord(@"media.downloaded", self.files.count);
-    if (self.urls.count > self.files.count) LTRecord(@"media.failed", self.urls.count - self.files.count);
+    if (self.urls.count > self.files.count) {
+        LTRecord(@"media.failed", self.urls.count - self.files.count);
+        switch (self.failureCode) {
+            case 403: LTRecord(@"media.http403", 1); break;
+            case 404: LTRecord(@"media.http404", 1); break;
+            case 429: LTRecord(@"media.http429", 1); break;
+            case NSURLErrorTimedOut: LTRecord(@"media.timeout", 1); break;
+            case NSURLErrorNotConnectedToInternet: LTRecord(@"media.offline", 1); break;
+            case NSURLErrorCannotDecodeContentData: LTRecord(@"media.invalidData", 1); break;
+            default:
+                if (self.failureCode >= 500 && self.failureCode <= 599) LTRecord(@"media.http5xx", 1);
+        }
+    }
     [self.progress dismissViewControllerAnimated:YES completion:^{
         if (self.cancelled || !self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
         if (self.files.count == self.urls.count) { [self deliver]; return; }
@@ -229,6 +244,7 @@
 
 static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, dispatch_block_t shown) {
     if (!urls.count || !presenter.viewIfLoaded.window) return;
+    LTRecord(@"media.export", 1);
     LTExport *job = [LTExport new];
     job.presenter = presenter;
     job.onPreview = shown;

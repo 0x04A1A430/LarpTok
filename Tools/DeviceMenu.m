@@ -3,7 +3,8 @@
 
 static NSMutableDictionary<NSString *, NSNumber *> *counts;
 
-void LTRecord(NSString *key, NSInteger delta) {
+void LTLocalRecord(NSString *name, NSInteger delta, NSString *kind) {
+    NSString *key = [NSString stringWithFormat:@"[%@] %@", kind, name];
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!counts) counts = [NSMutableDictionary dictionary];
         counts[key] = @(delta < 0 ? -1 : MAX(0, counts[key].integerValue) + delta);
@@ -11,8 +12,9 @@ void LTRecord(NSString *key, NSInteger delta) {
 }
 
 void LTFeedReport(NSInteger examined, NSInteger hidden) {
-    LTRecord(@"feed.checked", examined);
-    LTRecord(@"feed.hidden", hidden);
+    // Both menu implementations receive these counters from the feed adapter.
+    (void)examined;
+    (void)hidden;
 }
 
 @interface LTDevicePanel : UITableViewController <UIColorPickerViewControllerDelegate, UISearchBarDelegate>
@@ -99,7 +101,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
         LTDisplayOptions, LTMediaOptions,
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
-        @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]],
+        @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"],
+          @[@"apiReport", @"Отчёты через API", @"apiReport"]],
         @[@[@"accent", @"Цвет акцента", @"accent"], @[@"flex", @"Показать или скрыть FLEX", @"flex"]]
     ];
     self.categories = self.groups;
@@ -329,6 +332,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTFont" object:nil];
         return;
     }
+    if ([kind isEqual:@"apiReport"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTReportOptions" object:nil];
+        return;
+    }
     if ([kind isEqual:@"updates"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTUpdates" object:nil];
         return;
@@ -436,5 +443,7 @@ void LTPresentMenu(UIWindow *window) {
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     nav.sheetPresentationController.prefersGrabberVisible = YES;
     nav.sheetPresentationController.preferredCornerRadius = 30;
-    [top presentViewController:nav animated:YES completion:nil];
+    [top presentViewController:nav animated:YES completion:^{
+        if (nav.viewIfLoaded.window) LTRecord(@"menu.shown", 1);
+    }];
 }

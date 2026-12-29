@@ -1,0 +1,150 @@
+#import "../Runtime.h"
+#import "Events.h"
+
+extern NSURL *LTAPIOrigin(void);
+extern NSString *LTModVersion(void);
+extern void LTLocalRecord(NSString *key, NSInteger delta, NSString *kind);
+
+@interface LTLogUpload : NSObject <NSURLSessionTaskDelegate>
+@end
+@implementation LTLogUpload
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
+    completionHandler:(void (^)(NSURLRequest *))completion {
+    completion(nil);
+}
+@end
+
+static NSMutableDictionary<NSString *, NSNumber *> *counts;
+static NSString *sessionID, *lastStatus;
+static NSURL *automaticOrigin;
+static NSURLSessionDataTask *upload;
+static NSTimer *timer;
+static NSUInteger revision, acknowledged;
+
+static void sendReport(BOOL manual);
+
+static void schedule(void) {
+    if (!automaticOrigin || timer || upload || revision == acknowledged ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    timer = [NSTimer scheduledTimerWithTimeInterval:30 repeats:NO block:^(NSTimer *fired) {
+        timer = nil;
+        if (automaticOrigin && revision != acknowledged &&
+            UIApplication.sharedApplication.applicationState == UIApplicationStateActive) sendReport(NO);
+    }];
+}
+
+void LTRecord(NSString *key, NSInteger delta) {
+    NSString *kind = LTEventKind(key);
+    LTLocalRecord(key, delta, kind ?: @"call");
+    if (!kind || !delta) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!counts) counts = [NSMutableDictionary dictionary];
+        NSInteger previous = counts[key].integerValue;
+        counts[key] = @(delta < 0 ? -1 : MAX(0, previous) + delta);
+        revision++;
+        schedule();
+    });
+}
+
+static void stopReporting(void) {
+    automaticOrigin = nil;
+    [timer invalidate];
+    timer = nil;
+    [upload cancel];
+    upload = nil;
+}
+
+static void showStatus(NSString *message) {
+    UIViewController *top = LTTopController(nil);
+    if (!top.viewIfLoaded.window.isKeyWindow || [top isKindOfClass:UIAlertController.class]) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:message
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [top presentViewController:alert animated:YES completion:nil];
+}
+
+static void sendReport(BOOL manual) {
+    NSURL *base = LTAPIOrigin();
+    if (upload || !base || (!manual && ![automaticOrigin isEqual:base])) return;
+    NSData *body = LTEventPayload(counts, sessionID, UIDevice.currentDevice.systemVersion,
+        [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], LTModVersion());
+    if (!body) {
+        if (manual) showStatus(LTTitle(@"Пока нет событий для отправки.", @"No events to send yet."));
+        return;
+    }
+    NSUInteger sent = revision;
+    NSURL *url = [base URLByAppendingPathComponent:@"api/v1/debug/log"];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    request.HTTPBody = body;
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    config.HTTPCookieStorage = nil;
+    config.URLCredentialStorage = nil;
+    config.URLCache = nil;
+    config.timeoutIntervalForResource = 10;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:config delegate:[LTLogUpload new] delegateQueue:NSOperationQueue.mainQueue];
+    __block __weak NSURLSessionDataTask *current;
+    upload = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (!current || current != upload) return;
+        upload = nil;
+        if (![LTAPIOrigin() isEqual:base]) return;
+        NSInteger code = [response isKindOfClass:NSHTTPURLResponse.class] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        id json = !error && code == 200 && [response.URL isEqual:url] && data.length && data.length < 4096
+            ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+        if ([json isKindOfClass:NSDictionary.class] && [json[@"ok"] isEqual:@YES]) {
+            acknowledged = sent;
+            lastStatus = LTTitle(@"API принял отчёт", @"API accepted report");
+        } else {
+            lastStatus = [NSString stringWithFormat:LTTitle(@"Ошибка отправки (%ld)", @"Upload failed (%ld)"),
+                (long)(error ? error.code : code)];
+            stopReporting();
+        }
+        if (manual) showStatus([NSString stringWithFormat:@"%@ · %@", sessionID, lastStatus]);
+        schedule();
+    }];
+    current = upload;
+    [upload resume];
+    [session finishTasksAndInvalidate];
+}
+
+static void options(void) {
+    NSURL *base = LTAPIOrigin();
+    if (!base) {
+        showStatus(LTTitle(@"Сначала укажите сервер в разделе «API и обновления».", @"Set a server in API and updates first."));
+        return;
+    }
+    NSString *status = upload ? LTTitle(@"Отправка…", @"Sending…") : lastStatus ?: @"";
+    NSString *note = LTTitle(@"Версии, время и счётчики событий за запуск со случайным номером сессии. Автоотправка раз в 30 секунд при изменениях до перезапуска.",
+                             @"Versions, time and event counts with a random session ID. Send changes every 30 seconds until restart.");
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[@"LarpTok · " stringByAppendingString:sessionID]
+        message:[NSString stringWithFormat:@"%@\n%@\n%@", base.host, note, status] preferredStyle:UIAlertControllerStyleAlert];
+    if (!upload) [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отправить сейчас", @"Send now")
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if ([base isEqual:LTAPIOrigin()]) sendReport(YES);
+        }]];
+    NSString *title = automaticOrigin ? LTTitle(@"Остановить отправку", @"Stop reporting")
+                                      : LTTitle(@"Включить на этот запуск", @"Enable for this launch");
+    [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        if (automaticOrigin) { stopReporting(); return; }
+        if (![base isEqual:LTAPIOrigin()]) return;
+        automaticOrigin = base;
+        schedule();
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
+    [LTTopController(nil) presentViewController:alert animated:YES completion:nil];
+}
+
+void LTInstallDiagnostics(void) {
+    sessionID = [[NSUUID.UUID.UUIDString substringToIndex:8] lowercaseString];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:@"LTMenuShown" object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { LTRecord(@"menu.shown", 1); }];
+    [center addObserverForName:@"LTReportOptions" object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { options(); }];
+    [center addObserverForName:@"LTAPIChanged" object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { stopReporting(); lastStatus = nil; acknowledged = 0; }];
+    [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { schedule(); }];
+}

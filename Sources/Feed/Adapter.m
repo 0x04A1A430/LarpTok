@@ -177,6 +177,8 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
     }
     LTStoreRemoved(prefs, removed);
     LTFeedReport(examined, hidden.count);
+    if (examined) LTRecord(@"feed.checked", examined);
+    if (hidden.count) LTRecord(@"feed.hidden", hidden.count);
     if (!hidden.count) return items;
     if (selection) *selection = LTShiftSelection(*selection, hidden);
     LTRecord(location, (NSInteger)hidden.count);

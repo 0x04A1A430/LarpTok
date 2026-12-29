@@ -6,9 +6,9 @@ final class LTDiagnostics: ObservableObject {
 }
 
 // Only internal feature identifiers and counters cross this boundary.
-@_cdecl("LTRecord")
-public func recordFeature(_ key: NSString, _ amount: Int) {
-    let name = key as String
+@_cdecl("LTLocalRecord")
+public func recordFeature(_ key: NSString, _ amount: Int, _ kind: NSString) {
+    let name = "[" + (kind as String) + "] " + (key as String)
     DispatchQueue.main.async {
         let state = LTDiagnostics.shared
         if amount < 0 { state.counts[name] = -1 }
@@ -31,11 +31,16 @@ struct LTDiagnosticView: View {
 
     var body: some View {
         Form {
-            Section(footer: Text(text("0 — метод найден, вызовов пока нет. Счётчики сбрасываются при запуске. media.downloaded считает временные файлы. Успешный экспорт отмечается отдельно в media.photos, media.files или media.shared.",
-                                      "0 means available but not called. Counters reset on launch. media.downloaded counts temporary files. Completed exports appear under media.photos, media.files or media.shared."))) {
-                Text(report).font(.system(.footnote, design: .monospaced))
+            Button(text("Отчёты через API", "API reports")) {
+                NotificationCenter.default.post(name: Notification.Name("LTReportOptions"), object: nil)
             }
             Button(text("Скопировать отчёт", "Copy report")) { UIPasteboard.general.string = report }
+            Section(header: Text(text("call — вызов · ok — результат · error — ошибка · cancel — отмена",
+                                      "call · ok · error · cancel")),
+                    footer: Text(text("0 — вызовов ещё не было. media.downloaded считает временные файлы, media.photos — сохранённые в Фото.",
+                                      "0 means no calls yet. media.downloaded counts temporary files. media.photos counts saves to Photos."))) {
+                Text(report).font(.system(.footnote, design: .monospaced))
+            }
         }.navigationTitle(text("Диагностика", "Diagnostics"))
     }
 

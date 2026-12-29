@@ -15,7 +15,11 @@ public func presentLarpTokMenu(_ window: UIWindow) {
     menu.modalPresentationStyle = .pageSheet
     menu.sheetPresentationController?.prefersGrabberVisible = true
     menu.sheetPresentationController?.preferredCornerRadius = 30
-    presenter.present(menu, animated: true)
+    presenter.present(menu, animated: true) {
+        if menu.viewIfLoaded?.window != nil {
+            NotificationCenter.default.post(name: Notification.Name("LTMenuShown"), object: nil)
+        }
+    }
 }
 
 private final class LarpTokMenuHost: UIHostingController<LarpTokMenu> {}

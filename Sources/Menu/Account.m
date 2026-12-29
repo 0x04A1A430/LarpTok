@@ -48,7 +48,10 @@ static Class settingsPlugin(Class base, Class item) {
         UIViewController *page = LTObject(LTObject(plugin, @"context"), @"containerVC");
         UIWindow *window = [page isKindOfClass:UIViewController.class] ? page.viewIfLoaded.window : nil;
         if (!window) window = LTTopController(nil).viewIfLoaded.window;
-        if (window.isKeyWindow) LTPresentMenu(window);
+        if (window.isKeyWindow) {
+            LTRecord(@"menu.accountTap", 1);
+            LTPresentMenu(window);
+        }
     }), "v24@0:8q16");
     objc_registerClassPair(cls);
     return cls;

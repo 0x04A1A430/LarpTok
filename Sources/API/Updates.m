@@ -16,6 +16,12 @@ static NSURL *origin(NSString *value) {
     return c.URL;
 }
 
+NSURL *LTAPIOrigin(void) {
+    return origin([NSUserDefaults.standardUserDefaults stringForKey:serverKey]);
+}
+
+NSString *LTModVersion(void) { return version; }
+
 static void message(NSString *body) {
     UIViewController *top = LTTopController(nil);
     if (!top || [top isKindOfClass:UIAlertController.class]) return;
@@ -92,7 +98,9 @@ static void configure(void) {
                 message(LTTitle(@"Нужен HTTPS-адрес без пути и данных входа.", @"Enter HTTPS origin without path or credentials."));
                 return;
             }
+            BOOL changed = ![url isEqual:LTAPIOrigin()];
             [prefs setObject:url.absoluteString forKey:serverKey];
+            if (changed) [NSNotificationCenter.defaultCenter postNotificationName:@"LTAPIChanged" object:nil];
             [prefs setDouble:0 forKey:checkedKey];
             if (url) check(YES);
         }]];

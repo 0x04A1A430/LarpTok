@@ -186,7 +186,9 @@ static void removeClip(NSURL *url) {
         URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"m4a"]];
     NSError *issue = nil;
     AVAssetExportSession *job = LTVoiceExport(self.track, [self clip], url, &issue);
+    LTRecord(@"voice.render", 1);
     if (!job) {
+        LTRecord(@"voice.exportError", 1);
         self.status.text = issue.localizedDescription ?: LTTitle(@"Не удалось подготовить звук.", @"Could not prepare audio.");
         return;
     }
@@ -201,11 +203,13 @@ static void removeClip(NSURL *url) {
             editor.job = nil;
             editor.selectFile.enabled = editor.controls.userInteractionEnabled = YES;
             if (job.status != AVAssetExportSessionStatusCompleted) {
+                if (job.status == AVAssetExportSessionStatusFailed) LTRecord(@"voice.exportError", 1);
                 removeClip(url);
                 editor.status.text = job.error.localizedDescription ?: LTTitle(@"Экспорт прерван.", @"Export interrupted.");
                 return;
             }
             editor.output = url;
+            LTRecord(@"voice.exported", 1);
             editor.status.text = editor.asset.URL.lastPathComponent;
             [editor useClip:listen];
         });
