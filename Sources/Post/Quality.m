@@ -3,6 +3,11 @@
 
 void LTInstallPublishQuality(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    Class classes[] = {object_getClass(NSClassFromString(@"TTKABTest")), NSClassFromString(@"ABTestCodeGen")};
+    for (NSUInteger i = 0; i < sizeof(classes) / sizeof(*classes); i++) {
+        LTOverrideFlag(classes[i], @"enableRepostAddDescText", @"media.repostText", YES, prefs);
+        LTOverrideFlag(classes[i], @"friendsV3EnableRepostCommentInput", @"media.repostText", YES, prefs);
+    }
     NSDictionary *flags = @{
         @"AWEVideoPublishViewModel": @"enableHDPublish",
         @"TTKPublishPageContext": @"enableHDPublish",

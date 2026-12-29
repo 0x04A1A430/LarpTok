@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 
 extern void LTInstallBackground(void);
+extern void LTShowProfilePreview(UIViewController *presenter, id user);
 
 static __weak UIViewController *profile;
 static char gestureKey, infoKey;
@@ -203,6 +204,15 @@ void LTInstallProfile(void) {
     });
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTProfileInfo" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { profileInfo(profile); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTProfilePreview" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            UIViewController *page = profile;
+            UIWindow *window = page.viewIfLoaded.window;
+            BOOL own = [page isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")] ||
+                LTFlag(page, @"isCurrentUser");
+            LTShowProfilePreview(LTTopController(window), own && window.isKeyWindow && !page.view.hidden
+                ? profileUser(page) : nil);
+        }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if ([note.object isEqual:@"profile.info"]) updateInfoButton(profile);

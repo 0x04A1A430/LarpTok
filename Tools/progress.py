@@ -31,7 +31,7 @@ IMPLEMENTATIONS = {
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE UPLOAD_REGION PROGRESS_BAR START_FYP_IN_FOLLOWING""",
     "Stories/Stories.m": "DISABLE_STORY_DOUBLE_TAP LOOP_STORY_VIDEOS STOP_STORY_PHOTO_ADVANCE",
     "Comments/Comments.m": "COPY_WITHOUT_USERNAME ENABLE_COMMENT_FLAGS MULTI_EMOJI TRANSPARENT_COMMENTS ENABLE_STICKER_DOWNLOAD DISABLE_COMMENT_TOOLTIP ADD_COMMENT_POST ADD_COMMENT_STORY",
-    "Post/Quality.m": "UPLOAD_HD",
+    "Post/Quality.m": "UPLOAD_HD ENABLE_TEXT_TO_REPOSTS",
     "Player/Playback.swift": "PLAYBACK_SPEED_SCREEN",
     "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
     "Profile/Profile.m": "PROFILE_COPY PROFILE_SAVE USER_POST_COUNT",
@@ -48,10 +48,16 @@ IMPLEMENTATIONS = {
         HIDE_CALL_BUTTON REMOVE_STAR_BUTTON DISABLE_TYPING_STICKER HIDE_EMOJI""",
     "Feed/Confirmations.m": """CONFIRM_LIKE CONFIRM_FOLLOW CONFIRM_FAVORITE CONFIRM_COMMENT_LIKE
         CONFIRM_COMMENT_DISLIKE CONFIRM_CALL CONFIRM_REPOST CONFIRM_QUICK_SHARE CONFIRM_SHARE_SEND STORY_LIKE_CONFIRMATION""",
-    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED DISABLE_SWIPE",
+    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED DISABLE_SWIPE PAD_AUTO_SCROLL",
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    **dict.fromkeys("FAKE_CHANGES FAKE_VERIFIED FOLLOWER_COUNT FOLLOWING_COUNT LIKES_COUNT".split(),
+                    "Profile/Preview.m только локальный макет своего профиля"),
+    "LOCKED_CHATS_ENABLE": "Privacy/ChatLocks.m локальный экран блокировки, серверное прочтение не меняется",
+    "LOCKED_CHATS_DISCREET_NOTIFS": "Privacy/ChatLocks.m только баннеры внутри TikTok, без системных уведомлений",
+    "FORCE_COMMENT_VOICE_NOTES": "Comments/Comments.m видимость кнопки, доступность записи зависит от TikTok",
+    "VOICE_EDITOR_SWITCH": "Voice/Editor.m отдельный редактор с экспортом M4A, без замены записи в TikTok",
     "VOICE_MESSAGES": "Chat/Options.m кнопка голосового сообщения. Отправка зависит от аккаунта и разрешений",
     "ENABLE_STREAKS": "Chat/Options.m штатное отображение серий без изменения серверного статуса",
     "OLED_KEYBOARD": "Appearance/Keyboard.m тёмный вид системной клавиатуры в поддерживаемых полях. Чистый чёрный цвет не гарантирован",
@@ -89,7 +95,8 @@ PARTIAL = {
 
 def main():
     rows = json.loads((BUILD / "catalog.json").read_text(encoding="utf-8"))
-    by_key = {k[5:]: v for k, v in rows.items() if v["action"]}
+    catalog = {k[5:]: v for k, v in rows.items() if v["action"]}
+    by_key = {k: v for k, v in catalog.items() if not k.startswith("IPHONE_DUO_")}
     files = {}
     for path, names in IMPLEMENTATIONS.items():
         if not (BUILD.parent / "Sources" / path).is_file():
@@ -98,7 +105,7 @@ def main():
             if key in files or key in PARTIAL:
                 raise ValueError(f"Duplicate feature {key}")
             files[key] = path
-    unknown = (files.keys() | PARTIAL.keys()) - by_key.keys()
+    unknown = (files.keys() | PARTIAL.keys()) - catalog.keys()
     if unknown:
         raise ValueError(f"Unknown features {sorted(unknown)}")
     counts = collections.Counter()
@@ -111,8 +118,10 @@ def main():
             f"| FEAT-{key} | {status} | {detail} | {row['feature_line']} | {row['test_line']} |"
         )
     summary = " · ".join(f"{key} — {value}" for key, value in counts.items())
+    scope = f"В работе {len(by_key)} из {len(catalog)}. Исключено для iPhone Duo — {len(catalog) - len(by_key)}."
+    print(scope)
     print(len(by_key), summary)
-    report = ["# LarpTok · сверка функций", "", summary, "",
+    report = ["# LarpTok · сверка функций", "", scope, "", summary, "",
               "Ручная карта исходников. Скрипт проверяет идентификаторы и наличие файлов. "
               "Поведение не проверяется. Приёмка на iPhone не проводилась. "
               "Номера строк относятся к исходным документам.", ""]

@@ -25,6 +25,8 @@ extern void LTInstallDisplay(void);
 extern void LTInstallUpdates(void);
 extern void LTInstallStreak(void);
 extern void LTInstallChatOptions(void);
+extern void LTInstallChatLocks(void);
+extern void LTInstallVoiceEditor(void);
 extern void LTInstallLayouts(void);
 extern void LTInstallFont(void);
 extern void LTInstallKeyboard(void);
@@ -87,6 +89,8 @@ static void LTStart(void) {
             LTInstallDisplay();
             LTInstallStreak();
             LTInstallChatOptions();
+            LTInstallChatLocks();
+            LTInstallVoiceEditor();
             LTInstallReadAll();
             LTInstallLayouts();
             LTInstallFont();

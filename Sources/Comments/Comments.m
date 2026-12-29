@@ -154,6 +154,7 @@ void LTInstallComments(void) {
     LTRecord(@"comments.replyStory", story ? 0 : -1);
     // Keep availability checks and submission in TikTok's own input controller.
     LTOverrideFlag(input, @"showPhotoButton", @"comments.photoInput", YES, prefs);
+    LTOverrideFlag(input, @"showAudioButton", @"comments.voice", YES, prefs);
     LTOverrideFlag(NSClassFromString(@"TTKPhotoModeCommentEntranceView"), @"shouldShowPhotoButton", @"comments.photoInput", YES, prefs);
     LTOverrideFlag(input, @"showStickerIcon", @"comments.stickerInput", YES, prefs);
     LTOverrideFlag(input, @"showEmojiOrStickerButton", @"comments.stickerInput", YES, prefs);

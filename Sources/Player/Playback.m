@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "../Runtime/Visibility.h"
 #import "SpeedPanel.h"
 extern void LTInstallPictureInPicture(void);
 
@@ -147,6 +148,11 @@ static void installGestures(void) {
 }
 
 void LTInstallPlayer(void) {
+    Class targets[] = {object_getClass(NSClassFromString(@"TTKABTest")), NSClassFromString(@"ABTestCodeGen")};
+    for (NSUInteger i = 0; i < sizeof(targets) / sizeof(*targets); i++) {
+        LTOverrideFlag(targets[i], @"fypAutoScroll", @"player.nativeScroll", YES, NSUserDefaults.standardUserDefaults);
+        LTOverrideFlag(targets[i], @"shouldEnableRightContainerAutoscroll", @"player.nativeScroll", YES, NSUserDefaults.standardUserDefaults);
+    }
     LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;

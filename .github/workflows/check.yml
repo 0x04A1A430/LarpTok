@@ -41,6 +41,9 @@ jobs:
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/budget.c -o /tmp/ltbudget && /tmp/ltbudget
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/glass.c -o /tmp/ltglass && /tmp/ltglass
       - run: clang -std=c11 -Wall -Wextra -Werror Sources/Feed/Rules.c Tests/feed.c -o /tmp/ltfeed && /tmp/ltfeed
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/preview.m -framework Foundation -o /tmp/ltpreview && /tmp/ltpreview
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/chatlock.m -framework Foundation -o /tmp/ltchatlock && /tmp/ltchatlock
+      - run: clang -std=c11 -Wall -Wextra -Werror Tests/clip.c -o /tmp/ltclip && /tmp/ltclip
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -54,7 +57,7 @@ jobs:
           printf 'let ltRunNumber = "%s"\n' "$GITHUB_RUN_NUMBER" > build/RunNumber.swift
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 -D LT_CI build/RunNumber.swift \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
-            -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit \
+            -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit -framework CoreMedia \
             -framework CoreText -framework Photos -framework LocalAuthentication -framework UniformTypeIdentifiers Sources/*/*.swift build/*.o
           xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib

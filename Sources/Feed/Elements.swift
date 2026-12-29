@@ -17,6 +17,7 @@ enum LTElements {
                 LTOption("media.externalBrowser", t("Открывать соцпрофили вне TikTok", "Open social profiles outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
+                LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
                 LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
             ]),
@@ -33,6 +34,16 @@ enum LTElements {
                 LTOption("display.timestamp", t("Дата публикации", "Publication date")),
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
+            LTRow("voiceEditor", t("Редактор голоса", "Voice editor")) {
+                Button(t("Редактор голоса", "Voice editor")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTVoiceEditor"), object: nil)
+                }
+            },
+            LTRow("chatLocks", t("Защита чатов", "Chat locks")) {
+                Button(t("Защита чатов", "Chat locks")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTChangeChatLocks"), object: nil)
+                }
+            },
             .options("chat", t("Чаты", "Chats"), [
                 LTOption("chat.pin", t("Закрепление личных чатов", "Pin direct chats")),
                 LTOption("chat.voice", t("Кнопка голосовых сообщений", "Voice message button")),
@@ -61,6 +72,7 @@ enum LTElements {
             ]),
             .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), [
                 LTOption("comments.photoInput", t("Кнопка добавления фото", "Show photo button")),
+                LTOption("comments.voice", t("Кнопка голосового комментария", "Voice comment button")),
                 LTOption("comments.stickerInput", t("Панель стикеров", "Show sticker panel")),
                 LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos")),
                 LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button"))
@@ -86,6 +98,11 @@ enum LTElements {
                 LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
                 LTOption("story.loop", t("Повторять видео", "Loop videos"))
             ]),
+            LTRow("profilePreview", t("Предпросмотр профиля", "Profile preview")) {
+                Button(t("Предпросмотр профиля", "Profile preview")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTProfilePreview"), object: nil)
+                }
+            },
             .options("profile", t("Действия в профиле", "Profile actions"), [
                 LTOption("profile.info", t("Кнопка «Инфо» рядом с аватаром", "Info button next to avatar")),
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),

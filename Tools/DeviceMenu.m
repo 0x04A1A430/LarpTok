@@ -48,6 +48,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
           @[@"profile.info", @"Кнопка «Инфо» рядом с аватаром"],
+          @[@"profilePreview", @"Предпросмотр профиля", @"profilePreview"],
           @[@"appearance.keyboard", @"Тёмная клавиатура в тёмной теме"],
           @[@"history", @"Автоочистка истории поиска", @"history"],
           @[@"profile.background", @"Скачать фон в просмотре профиля"],
@@ -72,11 +73,14 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"player.alwaysPip", @"Сохранять включённый PiP"], @[@"player.autoPip", @"Авто-PiP при сворачивании"],
           @[@"player.background", @"Звук в фоне и при блокировке"],
           @[@"player.audioOnly", @"Звук при блокировке экрана"],
+          @[@"player.nativeScroll", @"Штатная автопрокрутка рекомендаций"],
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
           @[@"player.speed3x", @"3,0× в меню долгого нажатия"],
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить горизонтальные свайпы в ленте"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
-        LTChatOptions, [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
+        [LTChatOptions arrayByAddingObjectsFromArray:@[@[@"chatLocks", @"Защита чатов", @"chatLocks"],
+                                                       @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
+        [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
         [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
         LTDisplayOptions, LTMediaOptions,
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
@@ -145,6 +149,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 - (void)changed:(UISwitch *)sender {
     NSString *key = sender.accessibilityIdentifier;
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:[@"larptok." stringByAppendingString:key]];
+    if (sender.on && [key isEqual:@"player.nativeScroll"]) {
+        [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"larptok.player.end"];
+        [self.tableView reloadData];
+    }
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center postNotificationName:@"LTOptionChanged" object:key];
     if ([key hasPrefix:@"glass."]) [center postNotificationName:@"LarpTokGlassChanged" object:nil];
@@ -244,6 +252,15 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeSearchHistory" object:nil];
         return;
     }
+    if ([kind isEqual:@"voiceEditor"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTVoiceEditor" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"chatLocks"] || [kind isEqual:@"profilePreview"]) {
+        NSString *event = [kind isEqual:@"chatLocks"] ? @"LTChangeChatLocks" : @"LTProfilePreview";
+        [NSNotificationCenter.defaultCenter postNotificationName:event object:nil];
+        return;
+    }
     if ([kind isEqual:@"menuEditor"] || [kind isEqual:@"panelEditor"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTMenuEditor"
             object:[kind isEqual:@"panelEditor"] ? @"panel" : nil];
@@ -282,6 +299,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if ([kind isEqual:@"percent"]) return;
     if ([kind isEqual:@"end"]) {
         [prefs setInteger:([prefs integerForKey:key] + 1) % 3 forKey:key];
+        if ([prefs integerForKey:key]) [prefs setBool:NO forKey:@"larptok.player.nativeScroll"];
         [tableView reloadData];
         return;
     }

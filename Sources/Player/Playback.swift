@@ -6,6 +6,7 @@ struct LTPlayback: View {
     @AppStorage("larptok.player.rate") private var rate = 1.0
     @AppStorage("larptok.player.remember") private var remember = false
     @AppStorage("larptok.player.end") private var end = 0
+    @AppStorage("larptok.player.nativeScroll") private var nativeScroll = false
     @AppStorage("larptok.player.doubleTap") private var doubleTap = false
     @AppStorage("larptok.player.swipe") private var swipe = false
     @AppStorage("larptok.player.speed3x") private var tripleSpeed = false
@@ -42,6 +43,13 @@ struct LTPlayback: View {
                 Text(t("Пауза", "Pause")).tag(1)
                 Text(t("Следующий ролик", "Next video")).tag(2)
             }
+            Toggle(t("Штатная автопрокрутка рекомендаций", "Native For You auto-scroll"), isOn: $nativeScroll)
+                .onChange(of: nativeScroll) { enabled in
+                    if enabled { end = 0 }
+                }
+                .onChange(of: end) { mode in
+                    if mode != 0 { nativeScroll = false }
+                }
             Section(header: Text(t("Фоновое воспроизведение", "Background playback")),
                     footer: Text(t("Автозапуск доступен для поддерживаемых роликов ленты при выключенной блокировке TikTok.",
                                    "Automatic playback requires a supported feed video and TikTok lock turned off."))) {
