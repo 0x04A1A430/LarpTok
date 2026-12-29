@@ -55,6 +55,7 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/receipts.m -framework Foundation -o /tmp/ltreceipts && /tmp/ltreceipts
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/warnings.m -framework Foundation -o /tmp/ltwarnings && /tmp/ltwarnings
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/tab_motion.c -o /tmp/lttabmotion && /tmp/lttabmotion
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/batches.m -framework Foundation -o /tmp/ltbatches && /tmp/ltbatches
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"

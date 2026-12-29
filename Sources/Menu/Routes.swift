@@ -27,7 +27,8 @@ struct LTMenuGroup: Identifiable {
             ]),
             Self(title: t("Общение", "Social"), routes: [
                 LTMenuRoute(title: t("Сообщения", "Messages"),
-                            keys: ["elements.chat", "elements.chatLocks", "elements.receipts", "elements.streakHub", "elements.voiceEditor"]),
+                            keys: ["elements.chat", "elements.chatLocks", "elements.receipts", "elements.streakHub",
+                                   "elements.voiceEditor", "elements.batches"]),
                 LTMenuRoute(title: t("Комментарии", "Comments"),
                             keys: ["elements.comments", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
                 LTMenuRoute(title: t("Подтверждения", "Confirmations"), keys: ["elements.confirm"]),

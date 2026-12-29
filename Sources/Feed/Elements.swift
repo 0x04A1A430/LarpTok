@@ -42,6 +42,11 @@ enum LTElements {
                 LTOption("display.timestamp", t("Дата публикации", "Publication date")),
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
+            LTRow("batches", t("Медиа по частям", "Media batches")) {
+                Button(t("Медиа по частям", "Media batches")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTMediaBatches"), object: nil)
+                }
+            },
             LTRow("voiceEditor", t("Редактор голоса", "Voice editor")) {
                 Button(t("Редактор голоса", "Voice editor")) {
                     NotificationCenter.default.post(name: Notification.Name("LTVoiceEditor"), object: nil)

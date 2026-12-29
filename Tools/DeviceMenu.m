@@ -93,6 +93,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [LTChatOptions arrayByAddingObjectsFromArray:@[@[@"chatLocks", @"Защита чатов", @"chatLocks"],
                                                        @[@"receipts", @"Отметки о прочтении", @"receipts"],
                                                        @[@"streakHub", @"Мои серии", @"streakHub"],
+                                                       @[@"batches", @"Медиа по частям", @"batches"],
                                                        @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
         [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
         [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
@@ -300,6 +301,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"streakHub"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTStreakHub" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"batches"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTMediaBatches" object:nil];
         return;
     }
     if ([kind isEqual:@"voiceEditor"]) {

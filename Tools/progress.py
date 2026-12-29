@@ -56,6 +56,7 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "BYPASS_MEDIA_LIMIT": "Chat/Batches.m подготовка фото и видео по частям из Файлов. Отправка вручную через iOS, лимит TikTok не изменён",
     "ANON_STORY_DOWNLOAD": "Profile/Profile.m загрузка и Quick Look для доступных публичных историй без открытия ленты историй. Анонимность не проверена",
     "VIEW_PROFILES_ANONYMOUS": "Profile/VisitSettings.m переход к штатным настройкам. Отключение истории вручную в TikTok",
     "DISABLE_WARNINGS": "Feed/Warnings.m только текстовые плашки под видео, без экранов подтверждения",
