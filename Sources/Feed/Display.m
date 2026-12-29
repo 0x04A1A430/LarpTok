@@ -1,6 +1,8 @@
 #import "../Runtime.h"
+#import "UploadDate.h"
 
-static char likesKey, metadataKey;
+static char likesKey, metadataKey, dateKey, dateValueKey;
+static NSHashTable *authors, *thumbnails;
 
 static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     UILabel *label = objc_getAssociatedObject(view, key);
@@ -21,7 +23,7 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
         [view addSubview:label];
     }
     label.hidden = NO;
-    label.text = value;
+    if (![label.text isEqual:value]) label.text = value;
     [label sizeToFit];
     return label;
 }
@@ -29,16 +31,12 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
 static void metadata(id owner) {
     UIView *view = LTObject(owner, @"viewIfLoaded");
     if (![view isKindOfClass:UIView.class]) return;
+    [authors addObject:owner];
     id post = LTObject(owner, @"model");
     NSMutableArray *parts = [NSMutableArray array];
     if (LTEnabled(@"display.timestamp")) {
-        NSNumber *created = LTObject(post, @"createTime");
-        double epoch = [created isKindOfClass:NSNumber.class] ? created.doubleValue : 0;
-        if (epoch >= 1e12) epoch /= 1000;
-        if (epoch >= 1e9 && epoch < 4102444800.0) {
-            [parts addObject:[NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:epoch]
-                dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
-        }
+        NSString *stamp = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
+        if (stamp.length) [parts addObject:stamp];
     }
     if (LTEnabled(@"display.duration")) {
         id video = LTObject(post, @"video");
@@ -55,6 +53,35 @@ static void metadata(id owner) {
         label.frame = CGRectMake(0, -21, CGRectGetWidth(label.bounds) + 10, 19);
         LTRecord(@"display.metadata", 1);
     }
+}
+
+static void thumbnail(UIView *cell) {
+    [thumbnails addObject:cell];
+    BOOL showLikes = LTEnabled(@"display.likes"), showDate = LTEnabled(@"display.timestamp");
+    id model = (showLikes || showDate) ? LTObject(cell, @"model") : nil;
+    id likes = showLikes ? LTObject(LTObject(model, @"statistics"), @"diggCount") : nil;
+    NSString *text = [likes isKindOfClass:NSNumber.class] ? [@"♥ " stringByAppendingString:[likes stringValue]] : nil;
+    UILabel *label = overlay(cell, &likesKey, text);
+    if (label) label.frame = CGRectMake(5, 5, CGRectGetWidth(label.bounds) + 10, 20);
+
+    NSDate *date = showDate ? LTUploadDate(LTObject(model, @"createTime")) : nil;
+    UILabel *stamp = objc_getAssociatedObject(cell, &dateKey);
+    if (!date) {
+        stamp.hidden = YES;
+        return;
+    }
+    // Collection cells are reused, and layout can run repeatedly for the same post.
+    if (![date isEqual:objc_getAssociatedObject(cell, &dateValueKey)]) {
+        stamp = overlay(cell, &dateKey, LTUploadLabel(date, YES));
+        stamp.adjustsFontSizeToFitWidth = YES;
+        stamp.minimumScaleFactor = 0.75;
+        objc_setAssociatedObject(cell, &dateValueKey, date, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        LTRecord(@"display.uploadDate", 1);
+    }
+    CGFloat width = CGRectGetWidth(cell.bounds) - 10;
+    CGFloat y = label ? 28 : 5;
+    stamp.hidden = width < 50 || CGRectGetHeight(cell.bounds) < y + 20;
+    if (!stamp.hidden) stamp.frame = CGRectMake(5, y, MIN(width, stamp.intrinsicContentSize.width + 10), 20);
 }
 
 static void installFollowing(void) {
@@ -85,16 +112,24 @@ static void installFollowing(void) {
 
 void LTInstallDisplay(void) {
     installFollowing();
-    LTAfter(@"TTKAwemeListCollectionViewCell", @"layoutSubviews", ^(id owner) {
-        UIView *cell = owner;
-        NSNumber *likes = LTEnabled(@"display.likes") ?
-            LTObject(LTObject(LTObject(owner, @"model"), @"statistics"), @"diggCount") : nil;
-        NSString *text = [likes isKindOfClass:NSNumber.class] ? [@"♥ " stringByAppendingString:likes.stringValue] : nil;
-        UILabel *label = overlay(cell, &likesKey, text);
-        if (label) label.frame = CGRectMake(5, 5, CGRectGetWidth(label.bounds) + 10, 20);
-    });
+    authors = [NSHashTable weakObjectsHashTable];
+    thumbnails = [NSHashTable weakObjectsHashTable];
+    LTAfter(@"TTKAwemeListCollectionViewCell", @"layoutSubviews", ^(id owner) { thumbnail(owner); });
+    for (NSString *name in @[@"LTOptionChanged", NSCurrentLocaleDidChangeNotification, UIApplicationSignificantTimeChangeNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+            usingBlock:^(NSNotification *note) {
+                if ([name isEqual:@"LTOptionChanged"] &&
+                    ![@[@"display.likes", @"display.timestamp", @"display.duration"] containsObject:note.object]) return;
+                for (UIView *cell in thumbnails.allObjects) {
+                    objc_setAssociatedObject(cell, &dateValueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    [cell setNeedsLayout];
+                }
+                for (id owner in authors.allObjects) metadata(owner);
+            }];
+    }
     LTAfter(@"AWEPlayInteractionAuthorElement", @"containerWillDisplay", ^(id owner) { metadata(owner); });
     LTAfter(@"AWEPlayInteractionAuthorElement", @"updateAuthorLabel", ^(id owner) {
+        metadata(owner);
         UILabel *label = LTObject(LTObject(owner, @"authorButton"), @"authorLabel");
         if (![label isKindOfClass:UILabel.class]) return;
         NSString *handle = LTEnabled(@"display.handle") ?
