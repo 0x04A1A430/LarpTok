@@ -14,6 +14,7 @@ enum LTElements {
                 }
             },
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
+                LTOption("media.externalBrowser", t("Открывать соцпрофили вне TikTok", "Open social profiles outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
                 LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
@@ -28,6 +29,7 @@ enum LTElements {
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
             .options("chat", t("Чаты", "Chats"), "message", [
+                LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
                 LTOption("chat.smallEmoji", t("Маленькие эмодзи на этом устройстве", "Small emoji on this device")),
                 LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
                 LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
@@ -48,6 +50,9 @@ enum LTElements {
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.tooltip", t("Скрыть подсказку двойного тапа", "Hide double-tap tip"))
             ]),
+            LTRow("storyRing", t("Цвет непросмотренных историй", "Unseen story color")) {
+                LTStoryRingPicker(t: t)
+            },
             .options("story", t("Истории", "Stories"), "circle.dashed", [
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),
@@ -92,5 +97,23 @@ enum LTElements {
                 LTOption("confirm.call", t("Голосовой и видеозвонок", "Voice and video calls"))
             ])
         ])
+    }
+}
+
+private struct LTStoryRingPicker: View {
+    let t: LTLabels
+    @AppStorage("larptok.story.ring") private var value = 0
+
+    var body: some View {
+        Picker(t("Цвет непросмотренных историй", "Unseen story color"), selection: $value) {
+            Text(t("Оригинал", "Original")).tag(0)
+            Text(t("Розовый", "Pink")).tag(1)
+            Text(t("Бирюзовый", "Turquoise")).tag(2)
+            Text(t("Фиолетовый", "Violet")).tag(3)
+            Text(t("Оранжевый", "Orange")).tag(4)
+            Text(t("Зелёный", "Green")).tag(5)
+        }.onChange(of: value) { _ in
+            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: "story.ring")
+        }
     }
 }

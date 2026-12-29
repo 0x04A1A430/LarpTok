@@ -5,12 +5,16 @@ extern void LTInstallFeed(void);
 extern void LTInstallAppLock(void);
 extern void LTInstallProfileLocks(void);
 extern void LTInstallGlass(void);
+extern void LTInstallGlassAreas(void);
 extern void LTInstallElements(void);
 extern void LTInstallConfirmations(void);
 extern void LTInstallRefresh(void);
 extern void LTInstallExpand(void);
 extern void LTInstallPlayer(void);
 extern void LTInstallPost(void);
+extern void LTInstallExternalLinks(void);
+extern void LTInstallRing(void);
+extern void LTInstallReadAll(void);
 extern void LTInstallLimit(void);
 extern void LTInstallProfile(void);
 extern void LTInstallComments(void);
@@ -59,12 +63,15 @@ static void LTStart(void) {
         LTInstallUpdates();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
             LTInstallGlass();
+            LTInstallGlassAreas();
             LTInstallElements();
             LTInstallConfirmations();
             LTInstallRefresh();
             LTInstallExpand();
             LTInstallPlayer();
             LTInstallPost();
+            LTInstallExternalLinks();
+            LTInstallRing();
             LTInstallLimit();
             LTInstallProfile();
             LTInstallProfileLocks();
@@ -72,6 +79,7 @@ static void LTStart(void) {
             LTInstallStories();
             LTInstallDisplay();
             LTInstallStreak();
+            LTInstallReadAll();
             LTInstallLayouts();
             LTInstallFont();
             LTAfter(@"TTKSettingsViewController", @"viewDidLoad", ^(id owner) {

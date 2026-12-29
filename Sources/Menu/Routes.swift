@@ -15,7 +15,7 @@ struct LTMenuGroup: Identifiable {
     static func sections(_ t: LTLabels) -> [Self] {
         [
             Self(title: t("Общение", "Social"), routes: [
-                LTMenuRoute(title: t("Истории", "Stories"), icon: "circle.dashed", keys: ["elements.story"]),
+                LTMenuRoute(title: t("Истории", "Stories"), icon: "circle.dashed", keys: ["elements.story", "elements.storyRing"]),
                 LTMenuRoute(title: t("Сообщения", "Messages"), icon: "paperplane", keys: ["elements.chat"]),
                 LTMenuRoute(title: t("Подтверждения", "Confirmations"), icon: "checkmark.shield", keys: ["elements.confirm"])
             ]),
@@ -28,7 +28,7 @@ struct LTMenuGroup: Identifiable {
             ]),
             Self(title: t("Интерфейс и приложение", "Interface and app"), routes: [
                 LTMenuRoute(title: t("Оформление", "Appearance"), icon: "paintbrush",
-                            keys: ["preferences.theme", "preferences.font", "palette.accent", "glass.tabbar", "glass.tabs"]),
+                            keys: ["preferences.theme", "preferences.font", "palette.accent", "glass.tabbar", "glass.areas", "glass.tabs"]),
                 LTMenuRoute(title: t("Элементы на видео", "Video controls"), icon: "square.on.square",
                             keys: ["elements.display", "elements.hide"]),
                 LTMenuRoute(title: t("Публикации и ссылки", "Posts and links"), icon: "link",

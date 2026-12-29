@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def options(source):
     definitions = []
-    for group in ("hide", "confirm", "tabs", "chat", "comments", "story", "display", "media"):
-        pairs = re.findall(r'LTOption\("(' + group + r'\.\w+)", (?:t|text)\("([^"]+)"', source)
+    for group in ("hide", "confirm", "tabs", "chat", "comments", "story", "display", "media", "glass"):
+        pairs = re.findall(r'LTOption\("(' + group + r'\.[\w.]+)", (?:t|text)\("([^"]+)"', source)
         if not pairs:
             raise ValueError(f"No {group} options")
         items = ", ".join(f'@[@"{key}", @"{title}"]' for key, title in pairs)

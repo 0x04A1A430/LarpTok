@@ -27,7 +27,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
-                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Проверка"];
+                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Liquid Glass · iOS 26", @"Проверка"];
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
@@ -53,7 +53,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"player.speed3x", @"3,0× в меню долгого нажатия"],
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить горизонтальные свайпы в ленте"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
-        LTChatOptions, LTCommentsOptions, LTStoryOptions, LTDisplayOptions, LTMediaOptions,
+        LTChatOptions, LTCommentsOptions,
+        [LTStoryOptions arrayByAddingObject:@[@"story.ring", @"Цвет непросмотренных историй", @"ring"]],
+        LTDisplayOptions, LTMediaOptions,
+        [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]]
     ];
 }
@@ -100,6 +103,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 - (NSString *)display:(NSArray *)row {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:[@"larptok." stringByAppendingString:row[0]]];
     if ([row[2] isEqual:@"end"]) return @[@"Обычно", @"Пауза", @"Следующий"][MIN(2, [value unsignedIntegerValue])];
+    if ([row[2] isEqual:@"ring"]) return @[@"Оригинал", @"Розовый", @"Бирюзовый", @"Фиолетовый", @"Оранжевый", @"Зелёный"][MIN(5, [value unsignedIntegerValue])];
     if ([row[2] isEqual:@"date"] && [value doubleValue] > 0) {
         return [self.formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[value doubleValue]]];
     }
@@ -139,6 +143,12 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"post"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"ring"]) {
+        [prefs setInteger:([prefs integerForKey:key] + 1) % 6 forKey:key];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTOptionChanged" object:@"story.ring"];
+        [tableView reloadData];
         return;
     }
     if ([kind isEqual:@"end"]) {
