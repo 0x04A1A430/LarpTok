@@ -44,6 +44,9 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/preview.m -framework Foundation -o /tmp/ltpreview && /tmp/ltpreview
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/chatlock.m -framework Foundation -o /tmp/ltchatlock && /tmp/ltchatlock
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/clip.c -o /tmp/ltclip && /tmp/ltclip
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/wallpaper.m -framework Foundation -o /tmp/ltwallpaper && /tmp/ltwallpaper
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/folders.m -framework Foundation -o /tmp/ltfolders && /tmp/ltfolders
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/activity.m -framework Foundation -o /tmp/ltactivity && /tmp/ltactivity
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"

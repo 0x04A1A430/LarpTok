@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "StoryModel.h"
 
+extern void LTUpdateStorySeen(UIViewController *page);
 extern void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel);
 
 @interface LTStoryButton : UIButton
@@ -81,10 +82,12 @@ void LTInstallStoryButton(void) {
     __block __weak UIViewController *page;
     LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) {
         page = owner;
+        LTUpdateStorySeen(owner);
         updateStoryButton(owner);
     });
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isEqual:@"story.localSeen"]) LTUpdateStorySeen(page);
             if ([note.object isEqual:@"display.post"]) updateStoryButton(page);
         }];
 }

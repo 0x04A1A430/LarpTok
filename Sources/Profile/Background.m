@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "../Post/Formats.h"
 #import "Background.h"
+#import "Wallpaper.h"
 
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
@@ -91,6 +92,11 @@ static void layoutDownload(UIViewController *preview) {
 }
 
 void LTInstallBackground(void) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    BOOL flags = LTEnableWallpaper(object_getClass(NSClassFromString(@"TTKABTest")), prefs);
+    BOOL generated = LTEnableWallpaper(NSClassFromString(@"ABTestCodeGen"), prefs);
+    LTRecord(@"profile.enableBackground", (flags || generated) ? 0 : -1);
+
     Class coordinator = NSClassFromString(@"_TtC25TikTokProfilePlatformImpl31TTKProfileBackgroundCoordinator");
     NSString *preview = @"_TtC25TikTokProfilePlatformImpl41TTKProfileBackgroundPreviewViewController";
     SEL start = NSSelectorFromString(@"startEditFlowFrom:request:completion:");

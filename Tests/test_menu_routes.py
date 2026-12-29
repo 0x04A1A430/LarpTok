@@ -24,7 +24,9 @@ class MenuRoutesTests(unittest.TestCase):
     def test_device_menu_has_one_link_per_category(self):
         menu = (SOURCES.parent / "Tools/DeviceMenu.m").read_text(encoding="utf-8")
         titles = menu.split("self.headings = @[", 1)[1].split("];", 1)[0].count('@"')
-        order = menu.split("NSArray *order = @[", 1)[1].split(";", 1)[0]
+        order = menu.split("NSMutableArray *app = ", 1)[1].split("self.headings =", 1)[0]
+        self.assertIn('if (LTEnabled(@"show_all_settings")) [app addObject:@13]', order)
+        self.assertIn('if (i == 13 && !LTEnabled(@"show_all_settings")) continue', menu)
         self.assertEqual(list(range(titles)), sorted(map(int, re.findall(r"@(\d+)", order))))
 
     def test_every_module_row_has_one_route(self):

@@ -1,0 +1,78 @@
+#import "../Runtime.h"
+#import "StoryModel.h"
+#import "Seen.h"
+
+@interface LTStorySeen : UILabel
+@property(nonatomic, weak) UIViewController *page;
+@property(nonatomic, strong) NSTimer *timer;
+@property(nonatomic, copy) NSString *account, *item;
+@end
+
+@implementation LTStorySeen
+- (void)dealloc { [_timer invalidate]; }
+
+- (void)tick {
+    UIView *view = self.superview;
+    if (!view.window.isKeyWindow || self.page.presentedViewController || view.hidden || view.alpha < 0.01 ||
+        (self.page.navigationController && self.page.navigationController.visibleViewController != self.page) ||
+        !CGRectIntersectsRect(view.window.bounds, [view convertRect:view.bounds toView:view.window]) ||
+        view.window.windowScene.activationState != UISceneActivationStateForegroundActive ||
+        !LTEnabled(@"story.localSeen")) {
+        self.hidden = YES;
+        return;
+    }
+    NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+    NSString *item = LTObject(LTCurrentPublicStory(self.page), @"itemID");
+    if (![account isKindOfClass:NSString.class] || ![item isKindOfClass:NSString.class]) {
+        self.hidden = YES;
+        return;
+    }
+    if (![account isEqual:self.account] || ![item isEqual:self.item]) {
+        self.account = account;
+        self.item = item;
+        self.text = LTRememberStory(NSUserDefaults.standardUserDefaults, account, item, NSDate.date.timeIntervalSince1970)
+            ? LTTitle(@"Уже смотрели", @"Seen before") : nil;
+    }
+    self.hidden = !self.text.length;
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self.timer invalidate];
+    self.timer = nil;
+    if (!self.window) return;
+    __weak LTStorySeen *weak = self;
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:YES block:^(NSTimer *timer) {
+        [weak tick];
+    }];
+    self.timer.tolerance = 0.1;
+}
+@end
+
+void LTUpdateStorySeen(UIViewController *page) {
+    static char seenKey;
+    UIView *view = page.viewIfLoaded;
+    if (!view) return;
+    LTStorySeen *seen = objc_getAssociatedObject(view, &seenKey);
+    if (!LTEnabled(@"story.localSeen")) {
+        if (!seen) return;
+        [seen removeFromSuperview];
+        objc_setAssociatedObject(view, &seenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!seen) {
+        seen = [LTStorySeen new];
+        seen.hidden = YES;
+        seen.page = page;
+        seen.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        seen.textAlignment = NSTextAlignmentCenter;
+        seen.textColor = UIColor.whiteColor;
+        seen.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.5];
+        seen.layer.cornerRadius = 12;
+        seen.clipsToBounds = YES;
+        objc_setAssociatedObject(view, &seenKey, seen, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [view addSubview:seen];
+    }
+    CGRect safe = view.safeAreaLayoutGuide.layoutFrame;
+    seen.frame = CGRectMake(CGRectGetMinX(safe) + 12, CGRectGetMinY(safe) + 64, 112, 24);
+}

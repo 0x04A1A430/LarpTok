@@ -7,9 +7,11 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
+    "Modules/Preferences.swift": "SHOW_ALL_TABS",
     "Privacy/AppLock.m": "APP_LOCK",
     "Privacy/SearchHistory.m": "AUTO_CLEAR",
     "Chat/Options.m": "PIN_CHATS",
+    "Chat/Activity.h": "FULL_LAST_SEEN",
     "Privacy/ProfileLocks.m": "LOCKED_SAVED_ENABLE LOCKED_TAB_SAVED LOCKED_TAB_PRIVATE LOCKED_TAB_LIKED",
     "Comments/Expand.m": "AUTO_UNFOLD",
     "Player/SpeedPanel.m": "SPEED_3X",
@@ -52,6 +54,12 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "LOCAL_STORY_SEEN": "Stories/Seen.m отметка повторных просмотров публичных историй на 24 часа. Отправка событий TikTok не меняется",
+    "ADD_FOLDERS": "Privacy/Folders.m локальный экран папок для загруженных чатов",
+    "SAVE_DM_MEDIA": "Chat/MediaShortcut.m кнопка в просмотре медиа, если доступно штатное сохранение",
+    "ENABLE_PROFILE_BACKGROUND": "Profile/Background.m локальный флаг доступности. Значение группы и публикация не проверены",
+    "SHOW_DELETED_BADGE": "Chat/Options.m текстовая отметка у отозванных сообщений, пока ячейка остаётся в чате",
+    "EMBED_LINKS": "Post/Embed.h прямые ссылки на видео и фото в меню LarpTok. Встраивание зависит от получателя",
     **dict.fromkeys("FAKE_CHANGES FAKE_VERIFIED FOLLOWER_COUNT FOLLOWING_COUNT LIKES_COUNT".split(),
                     "Profile/Preview.m только локальный макет своего профиля"),
     "LOCKED_CHATS_ENABLE": "Privacy/ChatLocks.m локальный экран блокировки, серверное прочтение не меняется",
@@ -86,7 +94,6 @@ PARTIAL = {
     "HIDE_REPOSTS": "Feed/Adapter.m подписки и друзья, только при наличии разных ID автора и источника репоста",
     "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",
     "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
-    "SHOW_ALL_TABS": "Только SwiftUI, состав скрытых вкладок отличается",
     "AUDIO_ONLY": "Player/PictureInPicture.m для поддерживаемых роликов ленты при выключенной блокировке приложения",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
     "PROFILE_INFO_BUTTON": "Profile/Profile.m кнопка рядом с аватаром при наличии места. Сохранение историй отсутствует",

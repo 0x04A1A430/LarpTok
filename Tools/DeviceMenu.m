@@ -24,10 +24,18 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 @end
 
 @implementation LTDevicePanel
+- (void)applyAccent {
+    NSString *accent = [NSUserDefaults.standardUserDefaults stringForKey:@"larptok.accent"] ?: @"default";
+    NSDictionary *colors = @{@"violet": UIColor.systemPurpleColor, @"blue": UIColor.systemBlueColor,
+                             @"coral": UIColor.systemPinkColor};
+    UIColor *brand = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
+    self.navigationController.view.tintColor = LTEnabled(@"show_all_settings") ? (colors[accent] ?: brand) : brand;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
-    self.navigationController.view.tintColor = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
+    [self applyAccent];
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.tableView.estimatedRowHeight = 56;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
@@ -43,14 +51,16 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     search.delegate = self;
     self.tableView.tableHeaderView = search;
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
-                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Liquid Glass · iOS 26", @"Проверка"];
+                      @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Liquid Glass · iOS 26", @"Проверка", @"Эксперименты"];
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
           @[@"profile.info", @"Кнопка «Инфо» рядом с аватаром"],
+          @[@"show_all_settings", @"Показать все разделы"],
           @[@"profilePreview", @"Предпросмотр профиля", @"profilePreview"],
           @[@"appearance.keyboard", @"Тёмная клавиатура в тёмной теме"],
           @[@"history", @"Автоочистка истории поиска", @"history"],
+          @[@"profile.enableBackground", @"Включить фон профиля"],
           @[@"profile.background", @"Скачать фон в просмотре профиля"],
           @[@"privacy.appLock", @"Блокировка TikTok", @"lock"],
           @[@"menuEditor", @"Настроить меню загрузок", @"menuEditor"],
@@ -84,7 +94,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
         LTDisplayOptions, LTMediaOptions,
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
-        @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]]
+        @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]],
+        @[@[@"accent", @"Цвет акцента", @"accent"]]
     ];
     self.categories = self.groups;
     self.titles = self.headings;
@@ -110,11 +121,14 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.directory = !term.length;
     NSMutableArray *groups = [NSMutableArray array], *headings = [NSMutableArray array];
     if (self.directory) {
-        NSArray *order = @[@[@1, @2], @[@10, @9, @3, @8], @[@6, @7, @4], @[@0, @5, @11, @12]];
+        NSMutableArray *app = [@[@0, @5, @11, @12] mutableCopy];
+        if (LTEnabled(@"show_all_settings")) [app addObject:@13];
+        NSArray *order = @[@[@1, @2], @[@10, @9, @3, @8], @[@6, @7, @4], app];
         self.headings = @[@"Быстрый доступ", @"Видео и лента", @"Общение", @"Приложение"];
         self.groups = order;
     } else {
         for (NSUInteger i = 0; i < self.categories.count; i++) {
+            if (i == 13 && !LTEnabled(@"show_all_settings")) continue;
             NSMutableArray *matches = [NSMutableArray array];
             for (NSArray *row in self.categories[i])
                 if ([row[1] localizedCaseInsensitiveContainsString:term] ||
@@ -136,7 +150,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    if (self.directory) [self.tableView reloadData];
+    if (self.categories) {
+        UISearchBar *search = (UISearchBar *)self.tableView.tableHeaderView;
+        [self searchBar:search textDidChange:search.text];
+    }
 }
 - (void)closePanel { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.groups.count; }
@@ -149,6 +166,13 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 - (void)changed:(UISwitch *)sender {
     NSString *key = sender.accessibilityIdentifier;
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:[@"larptok." stringByAppendingString:key]];
+    if ([key isEqual:@"show_all_settings"]) {
+        [self applyAccent];
+        if (self.categories) {
+            UISearchBar *search = (UISearchBar *)self.tableView.tableHeaderView;
+            [self searchBar:search textDidChange:search.text];
+        } else [self.tableView reloadData];
+    }
     if (sender.on && [key isEqual:@"player.nativeScroll"]) {
         [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"larptok.player.end"];
         [self.tableView reloadData];
@@ -222,6 +246,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 - (NSString *)display:(NSArray *)row {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:[@"larptok." stringByAppendingString:row[0]]];
     if ([row[2] isEqual:@"end"]) return @[@"Обычно", @"Пауза", @"Следующий"][MIN(2, [value unsignedIntegerValue])];
+    if ([row[2] isEqual:@"accent"])
+        return (@{@"violet": @"Фиолетовый", @"blue": @"Синий", @"coral": @"Розовый"}[value ?: @"default"] ?: @"Как в TikTok");
     if ([row[2] isEqual:@"ring"]) return [NSString stringWithFormat:@"#%06X", [value unsignedIntValue] & 0xFFFFFF];
     if ([row[2] isEqual:@"date"] && [value doubleValue] > 0) {
         return [self.formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[value doubleValue]]];
@@ -244,6 +270,14 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if (row.count == 2) return;
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if ([kind isEqual:@"accent"]) {
+        NSArray *colors = @[@"default", @"blue", @"violet", @"coral"];
+        NSUInteger current = [colors indexOfObject:[prefs stringForKey:key] ?: @"default"];
+        [prefs setObject:colors[current == NSNotFound ? 0 : (current + 1) % colors.count] forKey:key];
+        [self applyAccent];
+        [tableView reloadData];
+        return;
+    }
     if ([kind isEqual:@"lock"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeLock" object:nil];
         return;

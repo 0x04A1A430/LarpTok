@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 
 #import "Menu.h"
+#import "Embed.h"
 #import "SoundBlock.h"
 #import "PostContext.h"
 #import "../Feed/UploadDate.h"
@@ -70,7 +71,9 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
     NSMutableDictionary *titles = [NSMutableDictionary dictionary];
     if (post) LTAddMediaActions(commands, titles, presenter, post);
     copyAction(commands, @"hideCaption", caption);
-    copyAction(commands, @"hideLink", videoURL);
+    NSString *embed = LTEnabled(@"media.embedLinks") ? LTPlayerLink(videoURL) : nil;
+    if (embed) titles[@"hideLink"] = LTTitle(@"Скопировать ссылку на плеер", @"Copy player link");
+    copyAction(commands, @"hideLink", embed ?: videoURL);
     copyAction(commands, @"hideMusic", linkValue(music));
     copyAction(commands, @"hideTrack", track);
     copyAction(commands, @"hideBio", textValue(author, @"signature"));

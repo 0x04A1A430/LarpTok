@@ -1,4 +1,5 @@
 #import "../Sources/Stories/StoryModel.h"
+#import "../Sources/Stories/Seen.h"
 #include <assert.h>
 
 // Use the arm64 iOS "B" getter encoding even on Intel macOS.
@@ -17,6 +18,14 @@
 
 int main(void) {
     @autoreleasepool {
+        NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+        assert(!LTRememberStory(prefs, nil, @"1", 50));
+        assert(!LTRememberStory(prefs, @"a", @"1", 50));
+        assert(!LTRememberStory(prefs, @"b", @"1", 51));
+        assert(LTRememberStory(prefs, @"a", @"1", 52));
+        assert(!LTRememberStory(prefs, @"a", @"2", 53));
+        assert(!LTRememberStory(prefs, @"a", @"1", 86450));
+        assert(!LTRememberStory(prefs, @"a", @"1", 42));
         LTStoryFixture *controller = [LTStoryFixture new];
         LTStoryFixture *collection = [LTStoryFixture new];
         LTStoryFixture *data = [LTStoryFixture new];

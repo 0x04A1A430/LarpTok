@@ -14,6 +14,8 @@ enum LTElements {
                 }
             },
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), [
+                LTOption("media.embedLinks", t("Копировать ссылку на плеер", "Copy embedded player link"),
+                         note: t("Для прямых ссылок на видео и фото в меню LarpTok.", "For direct video and photo links in the LarpTok menu.")),
                 LTOption("media.externalBrowser", t("Открывать соцпрофили вне TikTok", "Open social profiles outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
@@ -46,6 +48,10 @@ enum LTElements {
             },
             .options("chat", t("Чаты", "Chats"), [
                 LTOption("chat.pin", t("Закрепление личных чатов", "Pin direct chats")),
+                LTOption("chat.recalled", t("Отмечать отозванные сообщения", "Mark recalled messages")),
+                LTOption("chat.folders", t("Папки во входящих", "Inbox folders")),
+                LTOption("chat.saveMedia", t("Сохранить медиа в просмотре чата", "Save media in chat viewer"),
+                         note: t("Вторая кнопка снизу, когда доступна штатная загрузка.", "Bottom shortcut when native download is available.")),
                 LTOption("chat.voice", t("Кнопка голосовых сообщений", "Voice message button")),
                 LTOption("chat.showStreak", t("Показывать серии с друзьями", "Show streaks with friends")),
                 LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
@@ -54,6 +60,8 @@ enum LTElements {
                 LTOption("chat.report", t("Скрыть флажок в шапке личного чата", "Hide flag in direct chat header")),
                 LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
                 LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions")),
+                LTOption("chat.fullLastSeen", t("Дата и время последней активности", "Last active date and time"),
+                         note: t("Только для видимых статусов. Скрытие имеет приоритет.", "Visible statuses only. Hiding takes priority.")),
                 LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active")),
                 LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
@@ -92,6 +100,8 @@ enum LTElements {
                 LTStoryRingPicker(t: t)
             },
             .options("story", t("Истории", "Stories"), [
+                LTOption("story.localSeen", t("Отмечать повторные просмотры на устройстве", "Mark repeat views on this device"),
+                         note: t("Публичные истории за сутки. TikTok по-прежнему видит просмотр.", "Public stories for 24 hours. TikTok still sees views.")),
                 LTOption("story.customRing", t("Своё кольцо историй", "Custom story ring")),
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),
@@ -107,6 +117,7 @@ enum LTElements {
                 LTOption("profile.info", t("Кнопка «Инфо» рядом с аватаром", "Info button next to avatar")),
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
+                LTOption("profile.enableBackground", t("Включить фон профиля", "Enable profile background")),
                 LTOption("profile.background", t("Скачать фон в просмотре профиля", "Download profile background in preview"))
             ]),
             .options("hide", t("Скрыть в ленте", "Hide in feed"), [
