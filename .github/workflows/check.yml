@@ -47,6 +47,8 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/wallpaper.m -framework Foundation -o /tmp/ltwallpaper && /tmp/ltwallpaper
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/folders.m -framework Foundation -o /tmp/ltfolders && /tmp/ltfolders
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/activity.m -framework Foundation -o /tmp/ltactivity && /tmp/ltactivity
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/profile_stories.m Sources/Post/VideoSource.m -framework Foundation -o /tmp/ltprofilestories && /tmp/ltprofilestories
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/follow_search.m -framework Foundation -o /tmp/ltfollowsearch && /tmp/ltfollowsearch
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"

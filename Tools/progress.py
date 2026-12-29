@@ -7,6 +7,7 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
+    "Post/SharePanel.m": "SHARE_PANEL_ITEMS",
     "Modules/Preferences.swift": "SHOW_ALL_TABS",
     "Privacy/AppLock.m": "APP_LOCK",
     "Privacy/SearchHistory.m": "AUTO_CLEAR",
@@ -26,7 +27,7 @@ IMPLEMENTATIONS = {
     "Stories/StoryButton.m": "DOWNLOAD_BUTTON",
     "Post/PhotoSave.m": "SAVE_WITH_AUTHOR_NAME",
     "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS IPHONE_DUO_ADAPTIVE_FOLD",
-    "Glass/Areas.m": "LIQUID_GLASS LIQUID_GLASS_CONTROLS LIQUID_GLASS_FEED LIQUID_GLASS_SURFACES LIQUID_GLASS_NOTIFICATIONS LIQUID_GLASS_STORIES_STUDIO",
+    "Glass/Areas.m": "LIQUID_GLASS LIQUID_GLASS_CONTROLS LIQUID_GLASS_FEED LIQUID_GLASS_SURFACES LIQUID_GLASS_NOTIFICATIONS LIQUID_GLASS_STORIES_STUDIO LIQUID_GLASS_EXTRAS",
     "Stories/Ring.m": "STORY_RING",
     "Glass/Glass.m": """LIQUID_GLASS_TABBAR_SCROLL_SCALE HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
@@ -54,7 +55,9 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
-    "LOCAL_STORY_SEEN": "Stories/Seen.m отметка повторных просмотров публичных историй на 24 часа. Отправка событий TikTok не меняется",
+    "REMOVE_WATERMARK": "Post/VideoSource.m выбирает доступный оригинал видео и фото, если TikTok разрешил выгрузку без знака",
+    "LOCAL_STORY_SEEN": "Stories/Seen.m отметка повторных просмотров и серые кольца при совпадении историй за сутки. Отправка событий TikTok не меняется",
+    "BYPASS_FOLLOW_LIST_SEARCH": "Profile/FollowSearch.m поиск по загруженным подписчикам и подпискам без запроса к серверу",
     "ADD_FOLDERS": "Privacy/Folders.m локальный экран папок для загруженных чатов",
     "SAVE_DM_MEDIA": "Chat/MediaShortcut.m кнопка в просмотре медиа, если доступно штатное сохранение",
     "ENABLE_PROFILE_BACKGROUND": "Profile/Background.m локальный флаг доступности. Значение группы и публикация не проверены",
@@ -73,7 +76,6 @@ PARTIAL = {
     "EXTENDED_COMMENTS": "Comments/Input.h расширение ввода до 2200 символов. Серверный лимит не меняется",
     "DISABLE_AI_REPLIES": "Comments/Comments.m скрывает подсказки Tako и карточки идей в комментариях",
     "INBOX_READ_ALL": "Chat/ReadAll.m чаты и загруженные группы уведомлений, без подтверждения сервера по уведомлениям",
-    "LIQUID_GLASS_EXTRAS": "Glass/Areas.m магазин и превью эфиров, без опросов",
     "ALWAYS_OPEN_SAFARI": "Post/ExternalLinks.m только ссылки соцпрофилей, приложение выбирает iOS",
     "MASS_UNFOLD": "Comments/Expand.m загружает ответы видимых веток при прокрутке, до 3 запросов на ветку и 12 в минуту",
     "SMALL_EMOJI": "Comments/Expand.m меняет только локальное отображение эмодзи в чате",
@@ -88,7 +90,6 @@ PARTIAL = {
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
     "CUSTOM_FONT": "Appearance/Font.m системный, восемь шрифтов и импорт TTF, OTF и TTC. Замена только для TUXLabel",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
-    "SHARE_PANEL_ITEMS": "Post/SharePanel.m добавляет кнопку с действиями на панели, без встраивания в штатные ряды",
     "DOWNLOAD_PROFILE_BACKGROUND": "Profile/Background.m поддерживает фото в просмотре открытого профиля другого пользователя",
     "ADD_TRANSLATION": "Comments/Translate.h только текстовые комментарии, для которых доступен штатный перевод",
     "HIDE_REPOSTS": "Feed/Adapter.m подписки и друзья, только при наличии разных ID автора и источника репоста",
@@ -96,7 +97,7 @@ PARTIAL = {
     "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
     "AUDIO_ONLY": "Player/PictureInPicture.m для поддерживаемых роликов ленты при выключенной блокировке приложения",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
-    "PROFILE_INFO_BUTTON": "Profile/Profile.m кнопка рядом с аватаром при наличии места. Сохранение историй отсутствует",
+    "PROFILE_INFO_BUTTON": "Profile/Profile.m кнопка при наличии места. Сохранение загруженных публичных историй с разрешённым экспортом",
 }
 
 
@@ -105,6 +106,10 @@ def main():
     catalog = {k[5:]: v for k, v in rows.items() if v["action"]}
     by_key = {k: v for k, v in catalog.items() if not k.startswith("IPHONE_DUO_")}
     files = {}
+    for detail in PARTIAL.values():
+        path = detail.split()[0]
+        if "/" in path and path.endswith((".m", ".h", ".swift", ".c")) and not (BUILD.parent / "Sources" / path).is_file():
+            raise FileNotFoundError(path)
     for path, names in IMPLEMENTATIONS.items():
         if not (BUILD.parent / "Sources" / path).is_file():
             raise FileNotFoundError(path)

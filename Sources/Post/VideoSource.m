@@ -20,6 +20,14 @@ NSURL *LTMediaURL(id source) {
 }
 
 
+NSURL *LTOriginalMedia(id post, id photo) {
+    if (!LTFlag(post, @"allowDownloadWithoutWatermark") ||
+        LTFlag(post, @"shouldAddCreatorTTSWatermarkWhenDownloading")) return nil;
+    id address = photo ? LTObject(photo, @"originPhotoURL") :
+        LTObject(LTObject(post, @"video"), @"downloadNoWatermarkURL");
+    return LTMediaURL(address);
+}
+
 static NSInteger dimension(id model, NSString *field) {
     SEL sel = NSSelectorFromString(field);
     Method method = LTMethod(object_getClass(model), sel, "d16@0:8");

@@ -38,7 +38,10 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
         LTRecord(@"media.player", 1);
     };
     NSString *base = fileName(post);
-    NSURL *download = LTMediaURL(LTObject(video, @"downloadURL")) ?: stream;
+    BOOL preferOriginal = LTEnabled(@"media.original");
+    NSURL *original = preferOriginal ? LTOriginalMedia(post, nil) : nil;
+    NSURL *download = original ?: LTMediaURL(LTObject(video, @"downloadURL")) ?: stream;
+    if (original) titles[@"hideSave"] = LTTitle(@"Сохранить без водяного знака", @"Save without watermark");
     if (download) commands[@"hideSave"] = ^{ LTExportFiles(presenter, @[download], base, LTVideo); };
     NSInteger resolution = 0;
     NSURL *hd = LTHDVideo(video, &resolution);
@@ -58,7 +61,8 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
     NSMutableArray<NSURL *> *images = [NSMutableArray array];
     NSMutableArray<NSNumber *> *positions = [NSMutableArray array];
     for (NSUInteger i = 0; i < photos.count; i++) {
-        NSURL *image = LTMediaURL(LTObject(photos[i], @"userWatermarkedPhotoURL")) ?:
+        NSURL *image = (preferOriginal ? LTOriginalMedia(post, photos[i]) : nil) ?:
+                       LTMediaURL(LTObject(photos[i], @"userWatermarkedPhotoURL")) ?:
                        LTMediaURL(LTObject(photos[i], @"originPhotoURL"));
         if (!image) continue;
         [images addObject:image];

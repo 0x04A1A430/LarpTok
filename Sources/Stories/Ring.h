@@ -1,5 +1,6 @@
 #pragma once
 #import "../ModelAccess.h"
+#import "Seen.h"
 
 static inline unsigned LTRingRGB(NSInteger choice) {
     static const unsigned palette[] = {0, 0xFF397E, 0x00CDBF, 0x995BFF, 0xFF871F, 0x25C86A};
@@ -26,6 +27,35 @@ static inline BOOL LTUnseenStory(id owner) {
     if (!user || LTObject(model, @"user") != user) return NO;
     NSUInteger count = 0;
     return LTRingNumber(model, @"unviewedStoryCount", &count) && count > 0 && count != NSNotFound;
+}
+
+// A single local view must never dim a ring that also represents another unseen story.
+static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *prefs, NSString *account, NSTimeInterval now) {
+    if (!LTStoryIdentifier(account) || !LTUnseenStory(owner)) return 0;
+    id model = LTObject(owner, @"avatarViewModel");
+    id post = LTObject(model, @"aweme");
+    NSString *user = LTObject(LTObject(owner, @"user"), @"userID");
+    NSUInteger count = 0;
+    if (!post || !LTStoryIdentifier(user) || !LTRingNumber(model, @"unviewedStoryCount", &count)) return 0;
+    id source = LTObject(owner, @"aweme");
+    if (source && source != post) return 0;
+    NSArray *stories = LTObject(LTObject(post, @"userStory"), @"stories");
+    if (!stories && LTFlag(post, @"isStory")) stories = @[post];
+    if (![stories isKindOfClass:NSArray.class] || stories.count < count || stories.count > 512) return 0;
+    NSDictionary *saved = [prefs dictionaryForKey:LTSeenKey(account)];
+    if (!saved.count) return 0;
+    NSTimeInterval remaining = 86400;
+    NSMutableSet *identifiers = [NSMutableSet set];
+    for (id story in stories) {
+        NSString *item = LTObject(story, @"itemID");
+        if (!LTStoryIdentifier(item) || !LTFlag(story, @"isStory") ||
+            ![user isEqual:LTObject(LTObject(story, @"author"), @"userID")]) return 0;
+        NSTimeInterval time = LTStoryRemaining(saved[item], now);
+        if (!time) return 0;
+        remaining = MIN(remaining, time);
+        [identifiers addObject:item];
+    }
+    return identifiers.count >= count ? remaining : 0;
 }
 
 // Other avatar badges (including live broadcasts) use the same ring view.

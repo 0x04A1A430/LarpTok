@@ -11,7 +11,7 @@ struct LTGlassAreas: View {
             LTOption("glass.area.surfaces", text("Окна и диалоги", "Sheets and dialogs")),
             LTOption("glass.area.notifications", text("Уведомления в приложении", "In-app notifications")),
             LTOption("glass.area.stories", text("Истории и редактор", "Stories and editor")),
-            LTOption("glass.area.extras", text("Магазин и превью эфиров", "Shop and LIVE previews"))
+            LTOption("glass.area.extras", text("Магазин, опросы и превью эфиров", "Shop, polls and LIVE previews"))
         ]
     }
 
@@ -19,6 +19,7 @@ struct LTGlassAreas: View {
         for option in groups {
             UserDefaults.standard.set(value, forKey: "larptok." + option.id)
         }
+        NotificationCenter.default.post(name: Notification.Name("LarpTokGlassChanged"), object: nil)
     }
 
     var body: some View {
@@ -36,6 +37,9 @@ struct LTGlassAreas: View {
             }.disabled(!enabled)
         }
         .navigationTitle("Liquid Glass")
+        .onChange(of: enabled) { _ in
+            NotificationCenter.default.post(name: Notification.Name("LarpTokGlassChanged"), object: nil)
+        }
         .navigationBarTitleDisplayMode(.inline)
     }
 }

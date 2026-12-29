@@ -4,6 +4,7 @@
 static NSMapTable<UIView *, id> *storyAdapters;
 static NSHashTable<UIView *> *avatars;
 static char ringOverlayKey;
+static NSTimer *nextExpiration;
 
 static id storyOwner(UIView *view) {
     return [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")] ? view : [storyAdapters objectForKey:view];
@@ -20,9 +21,17 @@ static void updateRing(UIView *view) {
     unsigned rgb = [NSUserDefaults.standardUserDefaults integerForKey:@"larptok.story.ringRGB"] & 0xFFFFFF;
     UIView *border = nil;
     CGFloat width = 0;
-    if (LTEnabled(@"story.customRing") && view.window) {
+    BOOL custom = LTEnabled(@"story.customRing");
+    BOOL local = LTEnabled(@"story.localSeen");
+    NSTimeInterval remaining = 0;
+    if ((custom || local) && view.window) {
         BOOL legacy = [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")];
-        if (LTUnseenStory(storyOwner(view))) {
+        id owner = storyOwner(view);
+        if (local && owner) {
+            id account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+            remaining = LTLocalRingRemaining(owner, NSUserDefaults.standardUserDefaults, account, NSDate.date.timeIntervalSince1970);
+        }
+        if (remaining > 0 || (custom && LTUnseenStory(owner))) {
             id source = legacy ? LTObject(view, @"border") : LTObject(view, @"backgroundColorBorder");
             border = legacy ? LTObject(source, @"gradientColorBorder") : source;
             width = ringWidth(source);
@@ -48,7 +57,15 @@ static void updateRing(UIView *view) {
     overlay.frame = border.bounds;
     overlay.layer.cornerRadius = MIN(CGRectGetWidth(border.bounds), CGRectGetHeight(border.bounds)) / 2;
     overlay.layer.borderWidth = width;
-    overlay.layer.borderColor = [UIColor colorWithRed:(rgb >> 16) / 255.0 green:((rgb >> 8) & 255) / 255.0
+    if (remaining && (!nextExpiration || nextExpiration.fireDate.timeIntervalSinceNow > remaining + 0.1)) {
+        [nextExpiration invalidate];
+        nextExpiration = [NSTimer scheduledTimerWithTimeInterval:remaining repeats:NO block:^(NSTimer *timer) {
+            nextExpiration = nil;
+            for (UIView *avatar in avatars.allObjects) updateRing(avatar);
+        }];
+    }
+    overlay.layer.borderColor = remaining ? UIColor.systemGray3Color.CGColor :
+        [UIColor colorWithRed:(rgb >> 16) / 255.0 green:((rgb >> 8) & 255) / 255.0
         blue:(rgb & 255) / 255.0 alpha:1].CGColor;
 }
 
@@ -67,7 +84,10 @@ void LTInstallRing(void) {
             ((void(*)(id,SEL,id))prior)(view, configure, node);
             id avatar = LTObject(LTObject(view, @"context"), @"avatar");
             id owner = LTStoryAdapter(node, avatar, adapter);
-            if (owner) [storyAdapters setObject:owner forKey:view];
+            if (owner) {
+                [storyAdapters setObject:owner forKey:view];
+                [avatars addObject:view];
+            }
             updateRing(view);
         }), method_getTypeEncoding(method));
     }
@@ -86,7 +106,7 @@ void LTInstallRing(void) {
         IMP prior = method_getImplementation(setter);
         class_replaceMethod(model, count, imp_implementationWithBlock(^(id owner, NSUInteger value) {
             ((void(*)(id,SEL,NSUInteger))prior)(owner, count, value);
-            if (!LTEnabled(@"story.customRing")) return;
+            if (!LTEnabled(@"story.customRing") && !LTEnabled(@"story.localSeen")) return;
             dispatch_async(dispatch_get_main_queue(), ^{
                 for (UIView *view in avatars.allObjects) {
                     if (LTObject(storyOwner(view), @"avatarViewModel") == owner) updateRing(view);
@@ -96,7 +116,16 @@ void LTInstallRing(void) {
     }
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            if (![note.object isEqual:@"story.ringRGB"] && ![note.object isEqual:@"story.customRing"]) return;
+            if (![note.object isEqual:@"story.ringRGB"] && ![note.object isEqual:@"story.customRing"] &&
+                ![note.object isEqual:@"story.localSeen"]) return;
+            if (!LTEnabled(@"story.localSeen")) {
+                [nextExpiration invalidate];
+                nextExpiration = nil;
+            }
+            for (UIView *view in avatars.allObjects) updateRing(view);
+        }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTStorySeenChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             for (UIView *view in avatars.allObjects) updateRing(view);
         }];
 }

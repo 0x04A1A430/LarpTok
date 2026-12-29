@@ -6,6 +6,7 @@
 @property(nonatomic, weak) UIViewController *page;
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, copy) NSString *account, *item;
+@property(nonatomic) NSTimeInterval expiration;
 @end
 
 @implementation LTStorySeen
@@ -23,23 +24,29 @@
     }
     NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
     NSString *item = LTObject(LTCurrentPublicStory(self.page), @"itemID");
-    if (![account isKindOfClass:NSString.class] || ![item isKindOfClass:NSString.class]) {
+    if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item)) {
         self.hidden = YES;
         return;
     }
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     if (![account isEqual:self.account] || ![item isEqual:self.item]) {
         self.account = account;
         self.item = item;
-        self.text = LTRememberStory(NSUserDefaults.standardUserDefaults, account, item, NSDate.date.timeIntervalSince1970)
-            ? LTTitle(@"Уже смотрели", @"Seen before") : nil;
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        BOOL replay = LTRememberStory(prefs, account, item, now);
+        self.expiration = now + LTStoryRemainingForItem(prefs, account, item, now);
+        self.text = replay ? LTTitle(@"Уже смотрели", @"Seen before") : nil;
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTStorySeenChanged" object:nil];
     }
-    self.hidden = !self.text.length;
+    self.hidden = !self.text.length || now >= self.expiration || now < self.expiration - 86400;
 }
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self.timer invalidate];
     self.timer = nil;
+    self.hidden = YES;
+    self.item = nil;
     if (!self.window) return;
     __weak LTStorySeen *weak = self;
     self.timer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:YES block:^(NSTimer *timer) {

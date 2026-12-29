@@ -26,6 +26,16 @@ int main(void) {
         assert(!LTRememberStory(prefs, @"a", @"2", 53));
         assert(!LTRememberStory(prefs, @"a", @"1", 86450));
         assert(!LTRememberStory(prefs, @"a", @"1", 42));
+        assert(!LTRememberStory(prefs, @"0", @"1", 42));
+        assert(!LTRememberStory(prefs, @"a", @"1", NAN));
+        assert(!LTStoryRemainingForItem(prefs, @"a", @"1", 41));
+        assert(LTStoryRemainingForItem(prefs, @"a", @"1", 43) == 86399);
+        NSMutableDictionary *full = [NSMutableDictionary dictionary];
+        for (NSInteger i = 1; i <= 512; i++) full[@(i).stringValue] = @42;
+        [prefs setObject:full forKey:LTSeenKey(@"full")];
+        assert(!LTRememberStory(prefs, @"full", @"new", 42));
+        assert([prefs dictionaryForKey:LTSeenKey(@"full")].count == 512);
+        assert(LTRememberStory(prefs, @"full", @"new", 42));
         LTStoryFixture *controller = [LTStoryFixture new];
         LTStoryFixture *collection = [LTStoryFixture new];
         LTStoryFixture *data = [LTStoryFixture new];

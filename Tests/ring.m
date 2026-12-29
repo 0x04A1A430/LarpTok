@@ -4,6 +4,10 @@
 @interface TestRingModel : NSObject
 @property(nonatomic) NSUInteger businessTag, unviewedStoryCount;
 @property(nonatomic, strong) id user, avatarViewModel;
+@property(nonatomic, strong) id aweme, author, userStory;
+@property(nonatomic, copy) NSArray *stories;
+@property(nonatomic, copy) NSString *userID, *itemID;
+@property(nonatomic) _Bool isStory;
 @property(nonatomic, copy) NSDictionary *adapters;
 @end
 @implementation TestRingModel
@@ -46,5 +50,30 @@ int main(void) {
         assert(LTStoryAdapter(node, avatar, TestRingModel.class) == owner);
         assert(!LTStoryAdapter(node, avatar, NSString.class));
         assert(!LTStoryAdapter(nil, avatar, TestRingModel.class));
+        TestRingModel *author = [TestRingModel new], *first = [TestRingModel new], *second = [TestRingModel new];
+        owner.user = model.user = author;
+        author.userID = @"author";
+        first.author = second.author = author;
+        first.isStory = second.isStory = 1;
+        first.itemID = @"first";
+        second.itemID = @"second";
+        model.unviewedStoryCount = 1;
+        model.aweme = owner.aweme = first;
+        assert(!LTRememberStory(prefs, @"account", @"first", 10));
+        assert(LTLocalRingRemaining(owner, prefs, @"account", 11) == 86399);
+        assert(!LTLocalRingRemaining(owner, prefs, @"other", 11));
+        model.unviewedStoryCount = 2;
+        assert(!LTLocalRingRemaining(owner, prefs, @"account", 11));
+        first.userStory = node;
+        node.stories = @[first, second];
+        assert(!LTLocalRingRemaining(owner, prefs, @"account", 11));
+        assert(!LTRememberStory(prefs, @"account", @"second", 12));
+        assert(LTLocalRingRemaining(owner, prefs, @"account", 13) == 86397);
+        assert(!LTLocalRingRemaining(owner, prefs, @"account", 86410));
+        second.author = avatar;
+        assert(!LTLocalRingRemaining(owner, prefs, @"account", 13));
+        node.stories = @[first, first];
+        assert(!LTLocalRingRemaining(owner, prefs, @"account", 13));
+        node.stories = nil;
     }
 }

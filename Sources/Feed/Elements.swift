@@ -20,6 +20,9 @@ enum LTElements {
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
+                LTOption("media.original", t("Без водяного знака, если доступно", "Prefer watermark-free downloads"),
+                         note: t("Для обычной загрузки видео и фото. При отсутствии оригинала сохраняется доступная версия.",
+                                 "For standard video and photo downloads. Falls back to the available version.")),
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
                 LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
             ]),
@@ -117,6 +120,8 @@ enum LTElements {
                 LTOption("profile.info", t("Кнопка «Инфо» рядом с аватаром", "Info button next to avatar")),
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
+                LTOption("profile.followSearch", t("Поиск по подписчикам и подпискам", "Search followers and following"),
+                         note: t("По имени и нику среди загруженных профилей.", "Search loaded profiles by name or username.")),
                 LTOption("profile.enableBackground", t("Включить фон профиля", "Enable profile background")),
                 LTOption("profile.background", t("Скачать фон в просмотре профиля", "Download profile background in preview"))
             ]),

@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OptionsTests(unittest.TestCase):
+    def test_manual_check_references_existing_native_tests(self):
+        workflow = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        referenced = re.findall(r"\bTests/([\w-]+\.[mc])\b", workflow)
+        native = [p.name for p in (ROOT / "Tests").glob("*") if p.suffix in {".m", ".c"}]
+        self.assertCountEqual(referenced, native)
+
     def test_removal_reasons_match_the_statistics_screen(self):
         feed = ROOT / "Sources/Feed"
         checks = (feed / "Rules.c").read_text(encoding="utf-8").split("checks[] = {", 1)[1]

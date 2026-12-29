@@ -1,6 +1,12 @@
 #pragma once
 #import "../ModelAccess.h"
 
+static inline BOOL LTUsePollGlass(NSUserDefaults *settings) {
+    if (![settings boolForKey:@"larptok.glass.overrideAreas"]) return NO;
+    id extras = [settings objectForKey:@"larptok.glass.area.extras"];
+    return ![extras isKindOfClass:NSNumber.class] || [extras boolValue];
+}
+
 static inline BOOL LTGlassAreaFlag(Class cls, NSString *getter, NSString *area, NSUserDefaults *settings) {
     SEL sel = NSSelectorFromString(getter);
     Method method = LTMethod(cls, sel, "B16@0:8");

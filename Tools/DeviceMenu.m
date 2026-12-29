@@ -60,6 +60,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"profilePreview", @"Предпросмотр профиля", @"profilePreview"],
           @[@"appearance.keyboard", @"Тёмная клавиатура в тёмной теме"],
           @[@"history", @"Автоочистка истории поиска", @"history"],
+          @[@"profile.followSearch", @"Поиск по загруженным подписчикам и подпискам"],
           @[@"profile.enableBackground", @"Включить фон профиля"],
           @[@"profile.background", @"Скачать фон в просмотре профиля"],
           @[@"privacy.appLock", @"Блокировка TikTok", @"lock"],

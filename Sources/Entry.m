@@ -21,6 +21,7 @@ extern void LTInstallFolders(void);
 extern void LTInstallChatMedia(void);
 extern void LTInstallLimit(void);
 extern void LTInstallProfile(void);
+extern void LTInstallFollowSearch(void);
 extern void LTInstallComments(void);
 extern void LTInstallStories(void);
 extern void LTInstallDisplay(void);
@@ -85,6 +86,7 @@ static void LTStart(void) {
             LTInstallRing();
             LTInstallLimit();
             LTInstallProfile();
+            LTInstallFollowSearch();
             LTInstallProfileLocks();
             LTInstallComments();
             LTInstallStories();

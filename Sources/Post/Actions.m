@@ -45,7 +45,7 @@ static void addItems(UIAlertController *sheet, NSArray *keys, LTCommands *comman
     }
 }
 
-void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
+static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDictionary *titles) {
     BOOL en = [[NSUserDefaults.standardUserDefaults stringForKey:@"larptok.selected_language"] isEqual:@"en"];
     id author = LTObject(post, @"author"), music = LTObject(post, @"music");
     id stats = LTObject(post, @"statistics");
@@ -68,7 +68,6 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
     NSString *title = textValue(music, @"musicName");
     if (title) [details addObject:[@"♫ " stringByAppendingString:title]];
     LTCommands *commands = [NSMutableDictionary dictionary];
-    NSMutableDictionary *titles = [NSMutableDictionary dictionary];
     if (post) LTAddMediaActions(commands, titles, presenter, post);
     copyAction(commands, @"hideCaption", caption);
     NSString *embed = LTEnabled(@"media.embedLinks") ? LTPlayerLink(videoURL) : nil;
@@ -106,6 +105,51 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
         sheetSource(share.popoverPresentationController, presenter.view);
         [presenter presentViewController:share animated:YES completion:nil];
     };
+    return commands;
+}
+
+static void presentGroup(UIViewController *presenter, NSString *group, NSArray *items, LTCommands *commands, NSDictionary *titles) {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTMenuTitle(group)
+        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    addItems(sheet, items, commands, titles);
+    presentSheet(presenter, sheet);
+}
+
+NSArray<UIAction *> *LTPanelActions(UIViewController *panel, id post) {
+    NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+    LTCommands *available = postActions(panel, post, titles);
+    NSMutableArray *actions = [NSMutableArray array];
+    __weak UIViewController *weakPanel = panel;
+    __weak id weakPost = post;
+    for (NSString *group in LTMenuGroups(YES)) {
+        NSArray *items = LTVisibleItems(YES, group, available);
+        if (!items.count) continue;
+        BOOL submenu = [NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(YES, [@"sub." stringByAppendingString:group])];
+        for (NSString *key in submenu ? @[group] : items) {
+            NSString *title = titles[key] ?: LTMenuTitle(key);
+            [actions addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
+                UIViewController *current = weakPanel;
+                id model = weakPost;
+                if (!current.viewIfLoaded.window.isKeyWindow || current.presentedViewController || !model ||
+                    !LTEnabled(@"media.panel") || LTPanelPost(current, NSClassFromString(@"AWEAwemeModel")) != model) return;
+                // Recompute actions on tap. Retaining them on the header would also retain its presenter.
+                NSMutableDictionary *labels = [NSMutableDictionary dictionary];
+                LTCommands *commands = postActions(current, model, labels);
+                NSArray *visible = LTVisibleItems(YES, group, commands);
+                if (submenu && visible.count) {
+                    presentGroup(current, group, visible, commands, labels);
+                } else if ([visible containsObject:key]) {
+                    commands[key]();
+                }
+            }]];
+        }
+    }
+    return actions;
+}
+
+void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
+    NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+    LTCommands *commands = postActions(presenter, post, titles);
     NSString *quick = tap ? LTQuickItem(commands) : nil;
     if (quick) { commands[quick](); return; }
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:panel ? @"LarpTok" : LTTitle(@"Текущий пост", @"Current post")
@@ -119,10 +163,7 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
         }
         [sheet addAction:[UIAlertAction actionWithTitle:LTMenuTitle(group) style:UIAlertActionStyleDefault
             handler:^(UIAlertAction *action) {
-                UIAlertController *sub = [UIAlertController alertControllerWithTitle:LTMenuTitle(group)
-                    message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-                addItems(sub, items, commands, titles);
-                presentSheet(presenter, sub);
+                presentGroup(presenter, group, items, commands, titles);
             }]];
     }
     if (!sheet.actions.count) sheet.message = post ?

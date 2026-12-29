@@ -2,15 +2,58 @@
 #import "PostContext.h"
 
 extern void LTShowPost(UIViewController *, id, BOOL, BOOL);
+extern NSArray<UIAction *> *LTPanelActions(UIViewController *panel, id post);
 
 static char panelButton;
+static char panelRow;
+
+static void detach(UIViewController *panel) {
+    UIView *row = objc_getAssociatedObject(panel, &panelRow);
+    if (!row) return;
+    UITableView *table = LTObject(panel, @"tableView");
+    if ([table isKindOfClass:UITableView.class] && table.tableHeaderView == row) table.tableHeaderView = nil;
+    objc_setAssociatedObject(panel, &panelRow, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL addRow(UIViewController *panel, id post) {
+    UITableView *table = LTObject(panel, @"tableView");
+    if (![table isKindOfClass:UITableView.class] || table.tableHeaderView || table.bounds.size.width < 160) return NO;
+    NSArray *actions = LTPanelActions(panel, post);
+    if (!actions.count) return NO;
+    UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, table.bounds.size.width, 60)];
+    scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    scroll.directionalLockEnabled = YES;
+    scroll.showsHorizontalScrollIndicator = NO;
+    CGFloat x = 14;
+    for (UIAction *action in actions) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:action];
+        button.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        button.tintColor = UIColor.labelColor;
+        button.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        button.layer.cornerRadius = 16;
+        button.frame = CGRectMake(x, 8, MAX(72, ceil(button.intrinsicContentSize.width) + 24), 44);
+        [scroll addSubview:button];
+        x = CGRectGetMaxX(button.frame) + 8;
+    }
+    scroll.contentSize = CGSizeMake(x + 6, 60);
+    objc_setAssociatedObject(panel, &panelRow, scroll, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    table.tableHeaderView = scroll;
+    return YES;
+}
 
 static void attach(UIViewController *panel) {
     UIButton *button = objc_getAssociatedObject(panel, &panelButton);
+    detach(panel);
     if (!LTEnabled(@"media.panel")) { button.hidden = YES; return; }
-    if (!LTPanelPost(panel, NSClassFromString(@"AWEAwemeModel"))) {
+    id model = LTPanelPost(panel, NSClassFromString(@"AWEAwemeModel"));
+    if (!model) {
         LTRecord(@"panel.noPost", 1);
         button.hidden = YES;
+        return;
+    }
+    if (addRow(panel, model)) {
+        button.hidden = YES;
+        LTRecord(@"panel.inline", 1);
         return;
     }
     if (!button) {
@@ -27,14 +70,14 @@ static void attach(UIViewController *panel) {
         button.backgroundColor = UIColor.secondarySystemBackgroundColor;
         button.tintColor = UIColor.labelColor;
         button.layer.cornerRadius = 22;
-        [button setImage:[UIImage systemImageNamed:@"arrow.down.to.line"] forState:UIControlStateNormal];
+        [button setTitle:@"LarpTok" forState:UIControlStateNormal];
         button.translatesAutoresizingMaskIntoConstraints = NO;
         [panel.view addSubview:button];
         UILayoutGuide *safe = panel.view.safeAreaLayoutGuide;
         [NSLayoutConstraint activateConstraints:@[
             [button.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
             [button.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
-            [button.widthAnchor constraintEqualToConstant:44],
+            [button.widthAnchor constraintEqualToConstant:84],
             [button.heightAnchor constraintEqualToConstant:44]
         ]];
         objc_setAssociatedObject(panel, &panelButton, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -55,5 +98,13 @@ void LTInstallSharePanel(void) {
             ((void(*)(id, SEL, BOOL))prior)(owner, sel, animated);
             attach(owner);
         }), method_getTypeEncoding(method));
+        SEL hide = @selector(viewDidDisappear:);
+        Method end = LTMethod(cls, hide, "v20@0:8B16");
+        if (!end) continue;
+        IMP previous = method_getImplementation(end);
+        class_replaceMethod(cls, hide, imp_implementationWithBlock(^(UIViewController *owner, BOOL animated) {
+            ((void(*)(id, SEL, BOOL))previous)(owner, hide, animated);
+            detach(owner);
+        }), method_getTypeEncoding(end));
     }
 }

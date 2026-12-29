@@ -3,6 +3,8 @@
 #include <assert.h>
 
 @interface TestModel : NSObject
+@property(nonatomic) _Bool allowDownloadWithoutWatermark, shouldAddCreatorTTSWatermarkWhenDownloading;
+@property(nonatomic, strong) TestModel *video, *downloadNoWatermarkURL, *originPhotoURL;
 @property(nonatomic, strong) NSArray *URLList, *bitrateModels;
 @property(nonatomic, strong) NSNumber *width, *height, *bitrate;
 @property(nonatomic) double imageWidth, imageHeight;
@@ -29,6 +31,18 @@ static TestModel *variant(NSString *url, NSInteger size, NSInteger bitrate) {
 int main(void) {
     @autoreleasepool {
         TestModel *video = [TestModel new];
+        TestModel *post = [TestModel new];
+        post.video = video;
+        video.downloadNoWatermarkURL = variant(@"https://example.invalid/original", 720, 1).playAddr;
+        assert(!LTOriginalMedia(post, nil));
+        post.allowDownloadWithoutWatermark = 1;
+        assert([LTOriginalMedia(post, nil).lastPathComponent isEqual:@"original"]);
+        TestModel *photo = [TestModel new];
+        assert(!LTOriginalMedia(post, photo));
+        photo.originPhotoURL = variant(@"https://example.invalid/picture", 0, 0).playAddr;
+        assert([LTOriginalMedia(post, photo).lastPathComponent isEqual:@"picture"]);
+        post.shouldAddCreatorTTSWatermarkWhenDownloading = 1;
+        assert(!LTOriginalMedia(post, nil));
         NSInteger resolution = -1;
         assert(!LTHDVideo(video, &resolution) && resolution == 0);
         TestModel *sd = variant(@"https://example.invalid/sd", 540, 8000);

@@ -1,4 +1,9 @@
 #import "../Runtime.h"
+#import "Stories.h"
+#import "../Post/Formats.h"
+#import "../Post/Filenames.h"
+
+extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
 extern void LTInstallBackground(void);
 extern void LTShowProfilePreview(UIViewController *presenter, id user);
@@ -35,6 +40,42 @@ static NSString *stringField(id object, NSString *field) {
     return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
 }
 
+static NSArray *storiesForPage(UIViewController *page, NSString *owner) {
+    if (page != profile || !page.viewIfLoaded.window.isKeyWindow || page.view.hidden ||
+        ![owner isEqual:stringField(profileUser(page), @"userID")]) return @[];
+    return LTProfileStories(LTObject(LTObject(page, @"headerAdaptor"), @"storyAvatar"), owner);
+}
+
+static void selectStory(UIViewController *page, UIViewController *top, NSString *owner) {
+    NSArray *stories = storiesForPage(page, owner);
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Сохранить историю", @"Save story")
+        message:stories.count ? nil : LTTitle(@"Нет доступных историй.", @"No available stories.")
+        preferredStyle:UIAlertControllerStyleAlert];
+    for (id post in stories) {
+        NSString *identifier = [stringField(post, @"itemID") copy];
+        NSString *kind = LTFlag(post, @"isStoryPhoto") ? LTTitle(@"Фото", @"Photo") : LTTitle(@"Видео", @"Video");
+        NSString *date = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
+        NSString *title = [NSString stringWithFormat:@"%@ · %@", kind, date];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            // A profile may refresh while the chooser is open. Never export from a stale URL.
+            for (id current in storiesForPage(page, owner)) {
+                if (![identifier isEqual:stringField(current, @"itemID")]) continue;
+                NSArray *urls = LTProfileStoryURLs(current, owner);
+                if (!urls.count) break;
+                NSString *base = LTPostName(stringField(profileUser(page), @"nickname"), identifier);
+                LTExportFiles(top, urls, base, LTFlag(current, @"isStoryPhoto") ? LTImage : LTVideo);
+                return;
+            }
+            UIAlertController *error = [UIAlertController alertControllerWithTitle:LTTitle(@"История больше недоступна", @"Story no longer available")
+                message:nil preferredStyle:UIAlertControllerStyleAlert];
+            [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+            [top presentViewController:error animated:YES completion:nil];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
+    [top presentViewController:sheet animated:YES completion:nil];
+}
+
 static void profileInfo(UIViewController *page) {
     UIWindow *window = page.viewIfLoaded.window;
     UIViewController *top = LTTopController(window);
@@ -54,11 +95,19 @@ static void profileInfo(UIViewController *page) {
     }
     NSString *bio = stringField(user, @"signature");
     if (bio) [details addObject:bio];
+    NSString *owner = [stringField(user, @"userID") copy];
+    NSUInteger count = storiesForPage(page, owner).count;
     NSString *title = stringField(user, @"nickname") ?: LTTitle(@"Профиль", @"Profile");
     NSString *summary = details.count ? [details componentsJoinedByString:@"\n"]
         : LTTitle(@"Сначала откройте страницу профиля.", @"Open a profile first.");
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:summary
         preferredStyle:UIAlertControllerStyleAlert];
+    if (count) {
+        NSString *save = [NSString stringWithFormat:LTTitle(@"Сохранить историю (%lu)", @"Save story (%lu)"), (unsigned long)count];
+        [sheet addAction:[UIAlertAction actionWithTitle:save style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            selectStory(page, top, owner);
+        }]];
+    }
     if (details.count) {
         [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Скопировать сведения", @"Copy details")
             style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
