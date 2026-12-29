@@ -3,9 +3,12 @@
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallFeed(void);
 extern void LTInstallAppLock(void);
+extern void LTInstallProfileLocks(void);
 extern void LTInstallGlass(void);
 extern void LTInstallElements(void);
 extern void LTInstallConfirmations(void);
+extern void LTInstallRefresh(void);
+extern void LTInstallExpand(void);
 extern void LTInstallPlayer(void);
 extern void LTInstallPost(void);
 extern void LTInstallLimit(void);
@@ -58,10 +61,13 @@ static void LTStart(void) {
             LTInstallGlass();
             LTInstallElements();
             LTInstallConfirmations();
+            LTInstallRefresh();
+            LTInstallExpand();
             LTInstallPlayer();
             LTInstallPost();
             LTInstallLimit();
             LTInstallProfile();
+            LTInstallProfileLocks();
             LTInstallComments();
             LTInstallStories();
             LTInstallDisplay();

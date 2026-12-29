@@ -28,6 +28,7 @@ enum LTElements {
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
             .options("chat", t("Чаты", "Chats"), "message", [
+                LTOption("chat.smallEmoji", t("Маленькие эмодзи на этом устройстве", "Small emoji on this device")),
                 LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
                 LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
                 LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions")),
@@ -36,6 +37,8 @@ enum LTElements {
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
             .options("comments", t("Комментарии", "Comments"), "text.bubble", [
+                LTOption("comments.expand", t("Разворачивать длинные комментарии", "Expand long comments")),
+                LTOption("comments.expandAll", t("Загружать видимые ветки ответов", "Load visible reply threads")),
                 LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
@@ -75,6 +78,9 @@ enum LTElements {
                 LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused"))
             ]),
             .options("confirm", t("Запросить подтверждение", "Ask before"), "checkmark.shield", [
+                LTOption("confirm.refreshFeed", t("Обновление ленты свайпом", "Pull to refresh feed")),
+                LTOption("confirm.refreshInbox", t("Обновление входящих свайпом", "Pull to refresh inbox")),
+                LTOption("confirm.refreshHome", t("Повторное нажатие «Главная»", "Tap Home again")),
                 LTOption("confirm.like", t("Лайк поста", "Like post")),
                 LTOption("confirm.favorite", t("В избранное", "Add to favorites")),
                 LTOption("confirm.follow", t("Подписка", "Follow")),
