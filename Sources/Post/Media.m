@@ -67,7 +67,8 @@ void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id
             }]];
     }
     NSString *base = fileName(post);
-    NSURL *download = mediaURL(LTObject(video, @"downloadURL"));
+    // Some posts expose a direct video file only through the player.
+    NSURL *download = mediaURL(LTObject(video, @"downloadURL")) ?: stream;
     if (download && !LTEnabled(@"media.hideSave")) {
         [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Сохранить видео", @"Save video")
             style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
