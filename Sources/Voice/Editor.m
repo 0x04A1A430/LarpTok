@@ -1,9 +1,12 @@
 #import "../Runtime.h"
 #import "Render.h"
+#import "Capture.h"
+#import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-@interface LTVoiceEditor : UIViewController <UIDocumentPickerDelegate, AVAudioPlayerDelegate>
+@interface LTVoiceEditor : UIViewController <UIDocumentPickerDelegate, PHPickerViewControllerDelegate, AVAudioPlayerDelegate>
 @property(nonatomic, strong) AVURLAsset *asset;
+@property(nonatomic, strong) AVURLAsset *loadingAsset;
 @property(nonatomic, strong) AVAssetTrack *track;
 @property(nonatomic, strong) AVAssetExportSession *job;
 @property(nonatomic, strong) AVAudioPlayer *player;
@@ -12,9 +15,14 @@
 @property(nonatomic, strong) UISlider *start, *end;
 @property(nonatomic, strong) UISegmentedControl *rate, *effect;
 @property(nonatomic, strong) UIButton *selectFile, *preview, *share;
+@property(nonatomic, strong) UIButton *record, *photos;
+@property(nonatomic, strong) LTVoiceCapture *capture;
+@property(nonatomic, strong) NSTimer *clock;
+@property(nonatomic, strong) NSURL *temporaryInput;
+@property(nonatomic, strong) NSProgress *importProgress;
 @property(nonatomic, strong) UIStackView *controls;
 @property(nonatomic) double duration;
-- (void)pick;
+- (void)loadInput:(NSURL *)url temporary:(BOOL)temporary;
 @end
 
 static void removeClip(NSURL *url) {
@@ -25,10 +33,15 @@ static void removeClip(NSURL *url) {
 
 @implementation LTVoiceEditor
 - (void)dealloc {
+    [_clock invalidate];
+    [_importProgress cancel];
+    [_asset cancelLoading];
+    [_loadingAsset cancelLoading];
     [_job cancelExport];
     [_player stop];
     [_access stopAccessingSecurityScopedResource];
     removeClip(_output);
+    removeClip(_temporaryInput);
 }
 
 - (UIButton *)button:(NSString *)title action:(SEL)action {
@@ -42,6 +55,7 @@ static void removeClip(NSURL *url) {
 
 - (void)pauseForBackground:(NSNotification *)note {
     [self stop];
+    if (self.capture) [self finishRecording];
 }
 
 - (void)viewDidLoad {
@@ -56,6 +70,8 @@ static void removeClip(NSURL *url) {
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:scroll];
     self.selectFile = [self button:LTTitle(@"Выбрать аудио или видео", @"Choose audio or video") action:@selector(pick)];
+    self.record = [self button:LTTitle(@"Записать голос", @"Record voice") action:@selector(recordTapped)];
+    self.photos = [self button:LTTitle(@"Видео из «Фото»", @"Video from Photos") action:@selector(pickVideo)];
     self.preview = [self button:LTTitle(@"Прослушать", @"Preview") action:@selector(play)];
     self.share = [self button:LTTitle(@"Экспорт M4A", @"Export M4A") action:@selector(exportFile)];
     self.status = [UILabel new];
@@ -78,7 +94,7 @@ static void removeClip(NSURL *url) {
         [field addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
     self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.times, self.start, self.end, self.rate, self.effect, self.preview, self.share]];
     self.controls.hidden = YES;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.selectFile, self.status, self.controls]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.record, self.photos, self.selectFile, self.status, self.controls]];
     stack.axis = self.controls.axis = UILayoutConstraintAxisVertical;
     stack.spacing = self.controls.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -94,6 +110,11 @@ static void removeClip(NSURL *url) {
 }
 
 - (void)closePanel {
+    [self.loadingAsset cancelLoading];
+    self.loadingAsset = nil;
+    [self.clock invalidate];
+    self.capture = nil;
+    [self.importProgress cancel];
     [self.job cancelExport];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
@@ -108,6 +129,109 @@ static void removeClip(NSURL *url) {
     if (player == self.player) [self stop];
 }
 
+- (void)setBusy:(BOOL)busy {
+    self.record.enabled = !busy || self.capture != nil;
+    self.selectFile.enabled = self.photos.enabled = self.controls.userInteractionEnabled = !busy;
+}
+
+- (void)recordTapped {
+    if (self.capture) { [self finishRecording]; return; }
+    if (!self.view.window.isKeyWindow || self.presentedViewController || self.job || self.importProgress) return;
+    [self stop];
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    if (![NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"] ||
+        session.recordPermission == AVAudioSessionRecordPermissionDenied) {
+        self.status.text = LTTitle(@"Микрофон недоступен. Проверьте разрешение TikTok в настройках iPhone.",
+                                   @"Microphone unavailable. Check TikTok permissions in iPhone settings.");
+        return;
+    }
+    if (session.recordPermission == AVAudioSessionRecordPermissionUndetermined) {
+        __weak LTVoiceEditor *weak = self;
+        [session requestRecordPermission:^(BOOL granted) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                weak.status.text = granted ? LTTitle(@"Нажмите «Записать голос», чтобы начать.", @"Tap Record voice to start.")
+                                           : LTTitle(@"Нет доступа к микрофону.", @"Microphone access denied.");
+            });
+        }];
+        return;
+    }
+    LTVoiceCapture *capture = [LTVoiceCapture new];
+    NSError *issue = nil;
+    if (![capture start:&issue]) {
+        self.status.text = issue.localizedDescription ?: LTTitle(@"Запись недоступна.", @"Recording unavailable.");
+        return;
+    }
+    self.capture = capture;
+    [self setBusy:YES];
+    [self.record setTitle:LTTitle(@"Остановить запись", @"Stop recording") forState:UIControlStateNormal];
+    self.status.text = LTTitle(@"Идёт запись…", @"Recording…");
+    __weak LTVoiceEditor *weak = self;
+    self.clock = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) {
+        LTVoiceEditor *editor = weak;
+        if (!editor.capture) { [timer invalidate]; return; }
+        double seconds = editor.capture.duration;
+        if (seconds < 0 || !editor.view.window.isKeyWindow) { [editor finishRecording]; return; }
+        editor.status.text = [NSString stringWithFormat:LTTitle(@"Запись · %.1f с", @"Recording · %.1f s"), seconds];
+    }];
+}
+
+- (void)finishRecording {
+    [self.clock invalidate];
+    self.clock = nil;
+    NSURL *url = [self.capture finish];
+    self.capture = nil;
+    [self setBusy:NO];
+    [self.record setTitle:LTTitle(@"Записать голос", @"Record voice") forState:UIControlStateNormal];
+    if (url) [self loadInput:url temporary:YES];
+}
+
+- (void)pickVideo {
+    [self stop];
+    PHPickerConfiguration *config = [PHPickerConfiguration new];
+    config.filter = PHPickerFilter.videosFilter;
+    config.selectionLimit = 1;
+    PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *provider = results.firstObject.itemProvider;
+    if (!provider) return;
+    [self setBusy:YES];
+    self.status.text = LTTitle(@"Загружаю видео…", @"Loading video…");
+    __weak LTVoiceEditor *weak = self;
+    self.importProgress = [provider loadFileRepresentationForTypeIdentifier:UTTypeMovie.identifier
+        completionHandler:^(NSURL *source, NSError *error) {
+            NSURL *url = nil;
+            NSError *issue = error;
+            if (source.isFileURL && !issue && weak) {
+                NSString *suffix = source.pathExtension.length ? source.pathExtension : @"mov";
+                NSURL *copy = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+                    URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:suffix]];
+                // Photos releases the source as soon as this callback returns.
+                if ([NSFileManager.defaultManager copyItemAtURL:source toURL:copy error:&issue]) url = copy;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                LTVoiceEditor *editor = weak;
+                if (!editor || editor.importProgress.cancelled || editor.navigationController.isBeingDismissed) {
+                    removeClip(url);
+                    [editor setBusy:NO];
+                    editor.importProgress = nil;
+                    return;
+                }
+                editor.importProgress = nil;
+                [editor setBusy:NO];
+                if (url) [editor loadInput:url temporary:YES];
+                else {
+                    LTRecord(@"voice.importError", 1);
+                    editor.status.text = issue.localizedDescription ?: LTTitle(@"Не удалось открыть видео.", @"Could not open video.");
+                }
+            });
+        }];
+}
+
 - (void)pick {
     [self stop];
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
@@ -117,29 +241,42 @@ static void removeClip(NSURL *url) {
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSURL *url = urls.firstObject;
+    [self loadInput:urls.firstObject temporary:NO];
+}
+
+- (void)loadInput:(NSURL *)url temporary:(BOOL)temporary {
     if (!url.isFileURL) return;
-    removeClip(self.output);
-    self.output = nil;
-    [self.asset cancelLoading];
-    self.controls.hidden = YES;
-    [self.access stopAccessingSecurityScopedResource];
-    self.access = [url startAccessingSecurityScopedResource] ? url : nil;
-    self.track = nil;
+    [self setBusy:YES];
+    // Keep the current edit intact until the new source has a usable audio track.
+    [self.loadingAsset cancelLoading];
+    BOOL scoped = !temporary && [url startAccessingSecurityScopedResource];
     self.status.text = LTTitle(@"Читаю аудиодорожку…", @"Reading audio track…");
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
-    self.asset = asset;
+    self.loadingAsset = asset;
     __weak LTVoiceEditor *weak = self;
     [asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *error) {
         AVAssetTrack *track = tracks.firstObject;
         double duration = track ? CMTimeGetSeconds(track.timeRange.duration) : 0;
         dispatch_async(dispatch_get_main_queue(), ^{
             LTVoiceEditor *editor = weak;
-            if (editor.asset != asset) return;
-            if (!isfinite(duration) || duration < 0.2 || error) {
+            if (editor.loadingAsset != asset || !LTUsableVoiceDuration(duration) || error) {
+                if (scoped) [url stopAccessingSecurityScopedResource];
+                if (temporary) removeClip(url);
+                if (editor.loadingAsset != asset) return;
+                LTRecord(@"voice.importError", 1);
+                editor.loadingAsset = nil;
+                [editor setBusy:NO];
                 editor.status.text = error.localizedDescription ?: LTTitle(@"Нет подходящей аудиодорожки.", @"No usable audio track.");
                 return;
             }
+            editor.loadingAsset = nil;
+            [editor setBusy:NO];
+            [editor.access stopAccessingSecurityScopedResource];
+            removeClip(editor.temporaryInput);
+            editor.temporaryInput = temporary ? url : nil;
+            editor.access = scoped ? url : nil;
+            editor.asset = asset;
+            LTRecord(@"voice.imported", 1);
             editor.track = track;
             editor.duration = duration;
             editor.start.maximumValue = editor.end.maximumValue = (float)duration;
@@ -166,7 +303,7 @@ static void removeClip(NSURL *url) {
     if (sender == self.end) self.end.value = MAX(self.end.value, self.start.value + 0.15);
     LTClip clip = [self clip];
     self.times.text = [NSString stringWithFormat:@"%.2f – %.2f   ·   %.2f s", clip.start, clip.end, LTClipDuration(clip, self.duration)];
-    self.status.text = self.asset.URL.lastPathComponent;
+    self.status.text = self.temporaryInput ? LTTitle(@"Звук готов к обработке", @"Audio ready to edit") : self.asset.URL.lastPathComponent;
 }
 
 - (void)play {
@@ -193,7 +330,7 @@ static void removeClip(NSURL *url) {
         return;
     }
     self.job = job;
-    self.selectFile.enabled = self.controls.userInteractionEnabled = NO;
+    [self setBusy:YES];
     self.status.text = LTTitle(@"Обработка…", @"Processing…");
     __weak LTVoiceEditor *weak = self;
     [job exportAsynchronouslyWithCompletionHandler:^{
@@ -201,7 +338,7 @@ static void removeClip(NSURL *url) {
             LTVoiceEditor *editor = weak;
             if (editor.job != job) { removeClip(url); return; }
             editor.job = nil;
-            editor.selectFile.enabled = editor.controls.userInteractionEnabled = YES;
+            [editor setBusy:NO];
             if (job.status != AVAssetExportSessionStatusCompleted) {
                 if (job.status == AVAssetExportSessionStatusFailed) LTRecord(@"voice.exportError", 1);
                 removeClip(url);
@@ -210,7 +347,7 @@ static void removeClip(NSURL *url) {
             }
             editor.output = url;
             LTRecord(@"voice.exported", 1);
-            editor.status.text = editor.asset.URL.lastPathComponent;
+            editor.status.text = LTTitle(@"Аудио готово", @"Audio ready");
             [editor useClip:listen];
         });
     }];
@@ -244,10 +381,7 @@ static void openEditor(UIView *source) {
          [((UINavigationController *)top).topViewController isKindOfClass:LTVoiceEditor.class])) return;
     LTVoiceEditor *editor = [LTVoiceEditor new];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:editor];
-    BOOL pickImmediately = source != nil;
-    [top presentViewController:nav animated:YES completion:^{
-        if (pickImmediately && editor.view.window.isKeyWindow && !editor.presentedViewController) [editor pick];
-    }];
+    [top presentViewController:nav animated:YES completion:nil];
 }
 
 @interface LTVoiceShortcut : UITapGestureRecognizer <UIGestureRecognizerDelegate>

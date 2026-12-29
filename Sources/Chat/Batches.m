@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "Batches.h"
+#import <PhotosUI/PhotosUI.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -9,22 +10,47 @@ static void discardPart(NSURL *url) {
         LTRecord(@"batches.cleanupError", 1);
 }
 
-@interface LTBatchList : UITableViewController <UIDocumentPickerDelegate>
-@property(nonatomic) BOOL pickingMovie, busy;
-@property(nonatomic, copy) NSArray<NSURL *> *photos, *scoped;
+@interface LTMediaPart : NSObject
+@property(nonatomic, strong) NSMutableArray<NSURL *> *photos;
 @property(nonatomic, strong) AVURLAsset *movie;
+@property(nonatomic) CMTimeRange range;
+@property(nonatomic) NSUInteger index, count, source;
+@property(nonatomic) BOOL shared;
+@end
+@implementation LTMediaPart
+@end
+
+@interface LTBatchList : UITableViewController <UIDocumentPickerDelegate, PHPickerViewControllerDelegate>
+@property(nonatomic) BOOL pickingMovie, busy;
+@property(nonatomic, strong) NSMutableArray<LTMediaPart *> *parts;
+@property(nonatomic, strong) NSMutableArray<NSURL *> *scoped, *temporary;
+@property(nonatomic, strong) AVURLAsset *loading;
 @property(nonatomic, strong) AVAssetExportSession *job;
-@property(nonatomic, strong) NSMutableIndexSet *shared;
+@property(nonatomic, strong) NSProgress *progress;
+@property(nonatomic, copy) NSArray *inputs;
 @property(nonatomic, copy) NSString *status;
-@property(nonatomic) NSUInteger count;
-@property(nonatomic) CMTime duration;
+@property(nonatomic) NSUInteger generation;
+- (void)importNext:(NSUInteger)index;
 @end
 
 @implementation LTBatchList
-- (void)dealloc {
-    [_movie cancelLoading];
-    [_job cancelExport];
+- (void)discardSelection {
+    _generation++;
+    [_progress cancel];
+    _progress = nil;
+    [_loading cancelLoading];
+    _loading = nil;
+    _inputs = nil;
+    _parts = nil;
     for (NSURL *url in _scoped) [url stopAccessingSecurityScopedResource];
+    _scoped = nil;
+    for (NSURL *url in _temporary) discardPart(url);
+    _temporary = nil;
+}
+
+- (void)dealloc {
+    [_job cancelExport];
+    [self discardSelection];
 }
 
 - (void)viewDidLoad {
@@ -37,58 +63,153 @@ static void discardPart(NSURL *url) {
 - (void)closePanel {
     [self.job cancelExport];
     self.job = nil;
-    [self.movie cancelLoading];
-    self.movie = nil;
+    [self discardSelection];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)finish:(NSString *)status {
     self.busy = NO;
+    self.navigationItem.leftBarButtonItem = nil;
     self.status = status;
     [self.tableView reloadData];
 }
 
+- (void)cancelWork {
+    if (!self.busy) return;
+    if (self.job) {
+        [self.job cancelExport];
+        self.job = nil;
+    } else [self discardSelection];
+    [self finish:LTTitle(@"Отменено", @"Cancelled")];
+}
+
+- (void)showCancel {
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
+        target:self action:@selector(cancelWork)];
+}
+
+- (void)startImport:(NSArray *)inputs {
+    if (!inputs.count || self.busy) return;
+    [self discardSelection];
+    self.busy = YES;
+    self.inputs = inputs;
+    self.parts = [NSMutableArray array];
+    self.scoped = [NSMutableArray array];
+    self.temporary = [NSMutableArray array];
+    [self showCancel];
+    [self importNext:0];
+}
+
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    if (!urls.count || self.busy) return;
-    for (NSURL *url in self.scoped) [url stopAccessingSecurityScopedResource];
-    NSMutableArray *scoped = [NSMutableArray array];
-    for (NSURL *url in urls) if ([url startAccessingSecurityScopedResource]) [scoped addObject:url];
-    self.scoped = scoped;
-    self.shared = [NSMutableIndexSet indexSet];
-    self.movie = nil;
-    self.photos = nil;
-    if (!self.pickingMovie) {
-        self.photos = urls;
-        self.count = LTPhotoGroups(urls.count);
-        [self finish:nil];
+    [self startImport:urls];
+}
+
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:^{ [self startImport:results]; }];
+}
+
+- (void)failedAt:(NSUInteger)index reason:(NSString *)reason {
+    [self discardSelection];
+    [self finish:[NSString stringWithFormat:LTTitle(@"Файл %lu. %@", @"File %lu. %@"), (unsigned long)index + 1,
+        reason ?: LTTitle(@"Не удалось открыть медиа.", @"Could not open media.")]];
+}
+
+- (void)addFile:(NSURL *)url movie:(BOOL)movie index:(NSUInteger)index {
+    if (!url.isFileURL) { [self failedAt:index reason:nil]; return; }
+    if (!movie) {
+        LTMediaPart *part = self.parts.lastObject;
+        if (LTStartPhotoGroup(part.photos.count)) {
+            part = [LTMediaPart new];
+            part.photos = [NSMutableArray array];
+            part.source = index;
+            [self.parts addObject:part];
+        }
+        [part.photos addObject:url];
+        NSUInteger generation = self.generation;
+        __weak LTBatchList *weak = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LTBatchList *list = weak;
+            if (list.generation == generation) [list importNext:index + 1];
+        });
         return;
     }
-    self.count = 0;
-    self.busy = YES;
-    self.status = LTTitle(@"Проверяю видео…", @"Checking video…");
-    [self.tableView reloadData];
-    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:urls.firstObject options:nil];
-    self.movie = asset;
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+    self.loading = asset;
     __weak LTBatchList *weak = self;
     [asset loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray *tracks, NSError *error) {
         CMTime duration = tracks.count ? asset.duration : kCMTimeInvalid;
         dispatch_async(dispatch_get_main_queue(), ^{
             LTBatchList *list = weak;
-            if (list.movie != asset) return;
-            list.duration = duration;
-            list.count = error ? 0 : LTVideoParts(CMTimeGetSeconds(duration));
-            [list finish:list.count ? nil : (error.localizedDescription ?: LTTitle(@"Нет доступной видеодорожки.", @"No usable video track."))];
+            if (list.loading != asset) return;
+            list.loading = nil;
+            NSUInteger count = error ? 0 : LTVideoParts(CMTimeGetSeconds(duration));
+            if (!count) {
+                [list failedAt:index reason:error.localizedDescription ?: LTTitle(@"Проверьте видеодорожку и длительность до 24 ч.",
+                                                                                  @"Check the video track and 24-hour duration limit.")];
+                return;
+            }
+            CMTime first = kCMTimeZero;
+            for (NSUInteger i = 0; i < count; ++i) {
+                CMTime last = CMTimeMultiplyByRatio(duration, (int32_t)i + 1, (int32_t)count);
+                LTMediaPart *part = [LTMediaPart new];
+                part.movie = asset;
+                part.range = CMTimeRangeFromTimeToTime(first, last);
+                part.source = index;
+                part.index = i;
+                part.count = count;
+                [list.parts addObject:part];
+                first = last;
+            }
+            [list importNext:index + 1];
         });
     }];
 }
 
-- (CMTimeRange)rangeForPart:(NSInteger)row {
-    CMTime first = CMTimeMultiplyByRatio(self.duration, (int32_t)row, (int32_t)self.count);
-    CMTime last = CMTimeMultiplyByRatio(self.duration, (int32_t)row + 1, (int32_t)self.count);
-    return CMTimeRangeFromTimeToTime(first, last);
+- (void)importNext:(NSUInteger)index {
+    if (index >= self.inputs.count) {
+        self.inputs = nil;
+        [self finish:nil];
+        return;
+    }
+    self.status = [NSString stringWithFormat:LTTitle(@"Подготовка %lu из %lu…", @"Preparing %lu of %lu…"),
+                   (unsigned long)index + 1, (unsigned long)self.inputs.count];
+    [self.tableView reloadData];
+    id input = self.inputs[index];
+    if ([input isKindOfClass:NSURL.class]) {
+        if ([input startAccessingSecurityScopedResource]) [self.scoped addObject:input];
+        [self addFile:input movie:self.pickingMovie index:index];
+        return;
+    }
+    NSItemProvider *provider = ((PHPickerResult *)input).itemProvider;
+    BOOL movie = [provider hasItemConformingToTypeIdentifier:UTTypeMovie.identifier];
+    NSString *type = movie ? UTTypeMovie.identifier : UTTypeImage.identifier;
+    if (![provider hasItemConformingToTypeIdentifier:type]) { [self failedAt:index reason:nil]; return; }
+    NSUInteger generation = self.generation;
+    __weak LTBatchList *weak = self;
+    self.progress = [provider loadFileRepresentationForTypeIdentifier:type completionHandler:^(NSURL *source, NSError *error) {
+        NSError *issue = error;
+        NSURL *url = nil;
+        if (source.isFileURL && !issue && weak) {
+            // The picker owns its file only until this callback returns.
+            NSString *ext = source.pathExtension.length ? source.pathExtension : (movie ? @"mov" : @"jpg");
+            NSURL *copy = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+                URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:ext]];
+            if ([NSFileManager.defaultManager copyItemAtURL:source toURL:copy error:&issue]) url = copy;
+            else discardPart(copy);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LTBatchList *list = weak;
+            if (!list || generation != list.generation) { discardPart(url); return; }
+            list.progress = nil;
+            if (!url) { [list failedAt:index reason:issue.localizedDescription]; return; }
+            [list.temporary addObject:url];
+            [list addFile:url movie:movie index:index];
+        });
+    }];
 }
 
 - (void)share:(NSArray<NSURL *> *)files path:(NSIndexPath *)path temporary:(NSURL *)part {
+    self.navigationItem.leftBarButtonItem = nil;
     if (!self.view.window.isKeyWindow || self.presentedViewController || self.navigationController.isBeingDismissed) {
         discardPart(part);
         [self finish:LTTitle(@"Откройте часть снова.", @"Select the part again.")];
@@ -99,20 +220,19 @@ static void discardPart(NSURL *url) {
     sheet.popoverPresentationController.sourceRect = [self.tableView rectForRowAtIndexPath:path];
     sheet.completionWithItemsHandler = ^(UIActivityType type, BOOL done, NSArray *items, NSError *error) {
         discardPart(part);
-        if (done && !error) [self.shared addIndex:path.row];
+        if (done && !error && path.row < self.parts.count) self.parts[path.row].shared = YES;
         [self finish:error.localizedDescription];
     };
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)prepare:(NSIndexPath *)path {
+    if (path.row >= self.parts.count) return;
     self.busy = YES;
-    if (self.photos.count) {
-        [self share:[self.photos subarrayWithRange:LTPhotoGroup(self.photos.count, path.row)] path:path temporary:nil];
-        return;
-    }
-    if (self.count == 1) { [self share:@[self.movie.URL] path:path temporary:nil]; return; }
-    AVAssetExportSession *job = [[AVAssetExportSession alloc] initWithAsset:self.movie presetName:AVAssetExportPresetHighestQuality];
+    LTMediaPart *part = self.parts[path.row];
+    if (part.photos.count) { [self share:part.photos.copy path:path temporary:nil]; return; }
+    if (part.count == 1) { [self share:@[part.movie.URL] path:path temporary:nil]; return; }
+    AVAssetExportSession *job = [[AVAssetExportSession alloc] initWithAsset:part.movie presetName:AVAssetExportPresetHighestQuality];
     if (![job.supportedFileTypes containsObject:AVFileTypeMPEG4]) {
         [self finish:LTTitle(@"Экспорт MP4 недоступен.", @"MP4 export unavailable.")];
         return;
@@ -121,8 +241,9 @@ static void discardPart(NSURL *url) {
         URLByAppendingPathComponent:[NSString stringWithFormat:@"%@-%03ld.mp4", NSUUID.UUID.UUIDString, (long)path.row + 1]];
     job.outputURL = url;
     job.outputFileType = AVFileTypeMPEG4;
-    job.timeRange = [self rangeForPart:path.row];
+    job.timeRange = part.range;
     self.job = job;
+    [self showCancel];
     self.status = LTTitle(@"Готовлю фрагмент…", @"Preparing clip…");
     [self.tableView reloadData];
     __weak LTBatchList *weak = self;
@@ -142,26 +263,29 @@ static void discardPart(NSURL *url) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section ? self.count : 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section ? (self.inputs ? 0 : self.parts.count) : 3; }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section) return nil;
-    return self.status ?: LTTitle(@"Из Файлов. До 9 фото или минуты видео в каждой части. Нажмите на часть и выберите приложение. Отметка означает завершение действия iOS, а не доставку.",
-        @"From Files. Up to 9 photos or one minute per clip. Tap a part and choose an app. Completion reflects the iOS action, not delivery.");
+    return self.status ?: LTTitle(@"До 9 фото или минуты видео в каждой части. Нажмите на часть и выберите приложение. Отметка означает завершение действия iOS, а не доставку.",
+        @"Up to 9 photos or one minute per clip. Tap a part and choose an app. Completion reflects the iOS action, not delivery.");
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"part"] ?:
         [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"part"];
-    cell.detailTextLabel.text = path.section && [self.shared containsIndex:path.row] ? LTTitle(@"Готово", @"Done") : nil;
-    if (!path.section) cell.textLabel.text = path.row ? LTTitle(@"Выбрать видео", @"Choose video") : LTTitle(@"Выбрать фото", @"Choose photos");
-    else if (self.photos.count) {
-        NSRange range = LTPhotoGroup(self.photos.count, path.row);
+    LTMediaPart *part = path.section ? self.parts[path.row] : nil;
+    cell.detailTextLabel.text = part.shared ? LTTitle(@"Готово", @"Done") : nil;
+    if (!part) {
+        cell.textLabel.text = @[LTTitle(@"Фото и видео из медиатеки", @"Photos and videos from library"),
+                                LTTitle(@"Фото из Файлов", @"Photos from Files"),
+                                LTTitle(@"Видео из Файлов", @"Videos from Files")][path.row];
+    } else if (part.photos.count) {
         cell.textLabel.text = [NSString stringWithFormat:LTTitle(@"Фото %lu–%lu", @"Photos %lu–%lu"),
-            (unsigned long)range.location + 1, (unsigned long)NSMaxRange(range)];
+            (unsigned long)part.source + 1, (unsigned long)(part.source + part.photos.count)];
     } else {
-        CMTimeRange part = [self rangeForPart:path.row];
-        cell.textLabel.text = [NSString stringWithFormat:LTTitle(@"Часть %ld · %.1f с", @"Part %ld · %.1f s"),
-            (long)path.row + 1, CMTimeGetSeconds(part.duration)];
+        cell.textLabel.text = [NSString stringWithFormat:LTTitle(@"Видео %lu · %lu/%lu · %.1f с", @"Video %lu · %lu/%lu · %.1f s"),
+            (unsigned long)part.source + 1, (unsigned long)part.index + 1, (unsigned long)part.count,
+            CMTimeGetSeconds(part.range.duration)];
     }
     return cell;
 }
@@ -170,10 +294,20 @@ static void discardPart(NSURL *url) {
     [tableView deselectRowAtIndexPath:path animated:YES];
     if (self.busy || self.presentedViewController) return;
     if (path.section) { [self prepare:path]; return; }
-    self.pickingMovie = path.row == 1;
+    if (!path.row) {
+        PHPickerConfiguration *config = [PHPickerConfiguration new];
+        config.filter = [PHPickerFilter anyFilterMatchingSubfilters:@[PHPickerFilter.imagesFilter, PHPickerFilter.videosFilter]];
+        config.selectionLimit = 0;
+        config.selection = PHPickerConfigurationSelectionOrdered;
+        PHPickerViewController *library = [[PHPickerViewController alloc] initWithConfiguration:config];
+        library.delegate = self;
+        [self presentViewController:library animated:YES completion:nil];
+        return;
+    }
+    self.pickingMovie = path.row == 2;
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[self.pickingMovie ? UTTypeMovie : UTTypeImage] asCopy:NO];
-    picker.allowsMultipleSelection = !self.pickingMovie;
+    picker.allowsMultipleSelection = YES;
     picker.delegate = self;
     [self presentViewController:picker animated:YES completion:nil];
 }

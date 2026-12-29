@@ -2,14 +2,9 @@
 #import <Foundation/Foundation.h>
 #include <math.h>
 
-static inline NSUInteger LTPhotoGroups(NSUInteger count) {
-    return count / 9 + (count % 9 != 0);
-}
-
-static inline NSRange LTPhotoGroup(NSUInteger count, NSUInteger index) {
-    if (index >= LTPhotoGroups(count)) return NSMakeRange(NSNotFound, 0);
-    NSUInteger first = index * 9;
-    return NSMakeRange(first, MIN(count - first, 9));
+// A movie ends the preceding photo group, even when it still has space.
+static inline BOOL LTStartPhotoGroup(NSUInteger previousPhotoCount) {
+    return previousPhotoCount == 0 || previousPhotoCount >= 9;
 }
 
 // Leave room for frame rounding, distribute the tail instead of exporting a tiny final clip.

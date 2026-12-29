@@ -6,6 +6,10 @@ typedef struct {
     int effect;
 } LTClip;
 
+static inline int LTUsableVoiceDuration(double duration) {
+    return isfinite(duration) && duration >= 0.2;
+}
+
 static inline double LTClipDuration(LTClip clip, double duration) {
     if (!isfinite(duration) || !isfinite(clip.start) || !isfinite(clip.end) || !isfinite(clip.rate) ||
         clip.start < 0 || clip.end > duration || clip.end - clip.start < 0.1 ||

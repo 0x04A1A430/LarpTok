@@ -50,7 +50,7 @@ def main():
     subprocess.run([*cc, "-dynamiclib", "-L", out, "-L", lib, "-lobjc", "-framework", "Foundation",
                     "-framework", "UIKit", "-framework", "QuartzCore", "-framework", "CoreGraphics",
                     "-framework", "AVKit", "-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "QuickLook",
-                    "-framework", "CoreText", "-framework", "Photos",
+                    "-framework", "CoreText", "-framework", "Photos", "-framework", "PhotosUI",
                     "-framework", "LocalAuthentication", "-framework", "UniformTypeIdentifiers", "-Wl,-install_name,@rpath/LarpTok.dylib",
                     *objects, "-o", out / "LarpTok.dylib"], check=True)
 
