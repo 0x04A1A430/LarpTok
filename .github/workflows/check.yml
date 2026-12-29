@@ -13,6 +13,10 @@ jobs:
       - run: python3 -m unittest discover -s Tests
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/filenames.m -framework Foundation -o /tmp/ltnames && /tmp/ltnames
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/Menu.m Tests/menu.m -framework Foundation -o /tmp/ltmenu && /tmp/ltmenu
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Sources/Post/VideoSource.m Sources/Post/PostContext.m Tests/post.m -framework Foundation -o /tmp/ltpost && /tmp/ltpost
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/story.m -framework Foundation -o /tmp/ltstory && /tmp/ltstory
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/date.m -framework Foundation -o /tmp/ltdate && /tmp/ltdate
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/VideoSource.m Tests/profile.m -framework Foundation -o /tmp/ltprofile && /tmp/ltprofile
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/media.c -o /tmp/ltmedia && /tmp/ltmedia
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/version.c -o /tmp/ltversion && /tmp/ltversion
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/budget.c -o /tmp/ltbudget && /tmp/ltbudget

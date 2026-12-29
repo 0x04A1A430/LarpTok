@@ -3,8 +3,9 @@
 
 @interface LTProfileFixture : NSObject
 @property(nonatomic, copy) NSString *userID;
-@property(nonatomic) BOOL isPrivateAccount, privateAccount, forcePrivateAccount, isGeoBlockedProfile;
-@property(nonatomic) BOOL isCurrentUser, isPhoto;
+// Match the iPhone's B encoding even on Intel macOS where BOOL is signed char.
+@property(nonatomic) _Bool isPrivateAccount, privateAccount, forcePrivateAccount, isGeoBlockedProfile;
+@property(nonatomic) _Bool isCurrentUser, isPhoto;
 @property(nonatomic, strong) LTProfileFixture *bgInfo;
 @property(nonatomic, copy) NSArray *imageUrlList, *previewURLStrings;
 @end
