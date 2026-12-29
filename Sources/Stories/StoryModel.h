@@ -7,6 +7,23 @@ static inline BOOL LTStoryFlagIsOff(id model, SEL selector) {
     return getter && !((_Bool (*)(id, SEL))method_getImplementation(getter))(model, selector);
 }
 
+// For local labels only. Return an identifier, never a post usable by export actions.
+static inline NSString *LTDisplayedStoryIdentifier(id controller) {
+    id collection = LTObject(controller, @"collectionViewService");
+    if (!LTStoryFlagIsOff(collection, NSSelectorFromString(@"isDraggingInProgress"))) return nil;
+    id service = LTObject(controller, @"dataService") ?: LTObject(collection, @"dataService");
+    Class cls = NSClassFromString(@"AWEAwemeModel");
+    id displayed = LTObject(service, @"currentDisplayingAweme");
+    if (![displayed isKindOfClass:cls]) return nil;
+    id post = LTObject(displayed, @"currentPlayingStory") ?: displayed;
+    if (![post isKindOfClass:cls] || !(LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory")) ||
+        LTFlag(post, @"isStoryPublishing") || LTFlag(post, @"isStoryPublishFailed") ||
+        LTFlag(post, @"isExpiredNow") || LTFlag(post, @"isExpired") || LTFlag(LTObject(post, @"status"), @"deleted"))
+        return nil;
+    id item = LTObject(post, @"itemID");
+    return [item isKindOfClass:NSString.class] ? [item copy] : nil;
+}
+
 static inline id LTCurrentPublicStory(id controller) {
     id collection = LTObject(controller, @"collectionViewService");
     if (!LTStoryFlagIsOff(collection, NSSelectorFromString(@"isDraggingInProgress"))) return nil;

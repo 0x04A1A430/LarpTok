@@ -12,6 +12,13 @@
 @implementation LTStorySeen
 - (void)dealloc { [_timer invalidate]; }
 
+- (void)historyReset:(NSNotification *)note {
+    self.hidden = YES;
+    self.text = nil;
+    self.expiration = 0;
+    // Keep the current item until the user actually opens another story.
+}
+
 - (void)tick {
     UIView *view = self.superview;
     if (!view.window.isKeyWindow || self.page.presentedViewController || view.hidden || view.alpha < 0.01 ||
@@ -23,8 +30,9 @@
         return;
     }
     NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
-    NSString *item = LTObject(LTCurrentPublicStory(self.page), @"itemID");
-    if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item)) {
+    NSString *item = LTDisplayedStoryIdentifier(self.page);
+    if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item) ||
+        (self.account && ![self.account isEqual:account] && [self.item isEqual:item])) {
         self.hidden = YES;
         return;
     }
@@ -69,6 +77,8 @@ void LTUpdateStorySeen(UIViewController *page) {
     }
     if (!seen) {
         seen = [LTStorySeen new];
+        [NSNotificationCenter.defaultCenter addObserver:seen selector:@selector(historyReset:)
+            name:@"LTStoryHistoryReset" object:nil];
         seen.hidden = YES;
         seen.page = page;
         seen.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];

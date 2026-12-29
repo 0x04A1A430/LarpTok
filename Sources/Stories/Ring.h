@@ -39,17 +39,23 @@ static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *pref
     if (!post || !LTStoryIdentifier(user) || !LTRingNumber(model, @"unviewedStoryCount", &count)) return 0;
     id source = LTObject(owner, @"aweme");
     if (source && source != post) return 0;
-    NSArray *stories = LTObject(LTObject(post, @"userStory"), @"stories");
-    if (!stories && LTFlag(post, @"isStory")) stories = @[post];
+    id group = LTObject(post, @"userStory");
+    NSArray *stories = LTObject(group, @"stories") ?: LTObject(group, @"immutableStories");
+    if (!stories && (LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory"))) stories = @[post];
     if (![stories isKindOfClass:NSArray.class] || stories.count < count || stories.count > 512) return 0;
     NSDictionary *saved = [prefs dictionaryForKey:LTSeenKey(account)];
     if (!saved.count) return 0;
     NSTimeInterval remaining = 86400;
     NSMutableSet *identifiers = [NSMutableSet set];
     for (id story in stories) {
+        if (LTFlag(story, @"isExpiredNow") || LTFlag(story, @"isExpired") ||
+            LTFlag(LTObject(story, @"status"), @"deleted")) continue;
         NSString *item = LTObject(story, @"itemID");
-        if (!LTStoryIdentifier(item) || !LTFlag(story, @"isStory") ||
+        if (!LTStoryIdentifier(item) || !(LTFlag(story, @"isStory") || LTFlag(story, @"isTikTokStory")) ||
             ![user isEqual:LTObject(LTObject(story, @"author"), @"userID")]) return 0;
+        // An already watched item is not part of TikTok's remaining count.
+        // If the flags conflict with the count, leave the original ring intact.
+        if (LTFlag(story, @"hasViewedBefore")) continue;
         NSTimeInterval time = LTStoryRemaining(saved[item], now);
         if (!time) return 0;
         remaining = MIN(remaining, time);

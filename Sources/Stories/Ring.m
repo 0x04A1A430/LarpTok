@@ -6,6 +6,31 @@ static NSHashTable<UIView *> *avatars;
 static char ringOverlayKey;
 static NSTimer *nextExpiration;
 
+static NSString *viewerAccount(void) {
+    return LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+}
+
+static void resetHistory(void) {
+    UIViewController *top = LTTopController(nil);
+    if (!top.viewIfLoaded.window.isKeyWindow || [top isKindOfClass:UIAlertController.class]) return;
+    NSString *account = viewerAccount();
+    BOOL valid = LTStoryIdentifier(account);
+    NSString *message = valid ?
+        LTTitle(@"Удалить отметки только для текущего аккаунта на этом устройстве? История просмотров TikTok останется без изменений.",
+                @"Clear marks for the current account on this device? TikTok’s viewing history will remain unchanged.") :
+        LTTitle(@"Войдите в аккаунт TikTok.", @"Sign in to TikTok.");
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Локальные отметки историй", @"Local story marks")
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    if (valid) [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Сбросить", @"Reset")
+        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            if (!LTResetStoryHistory(NSUserDefaults.standardUserDefaults, account, viewerAccount())) return;
+            [NSNotificationCenter.defaultCenter postNotificationName:@"LTStoryHistoryReset" object:nil];
+            [NSNotificationCenter.defaultCenter postNotificationName:@"LTStorySeenChanged" object:nil];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
+    [top presentViewController:sheet animated:YES completion:nil];
+}
+
 static id storyOwner(UIView *view) {
     return [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")] ? view : [storyAdapters objectForKey:view];
 }
@@ -28,8 +53,7 @@ static void updateRing(UIView *view) {
         BOOL legacy = [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")];
         id owner = storyOwner(view);
         if (local && owner) {
-            id account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
-            remaining = LTLocalRingRemaining(owner, NSUserDefaults.standardUserDefaults, account, NSDate.date.timeIntervalSince1970);
+            remaining = LTLocalRingRemaining(owner, NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
         }
         if (remaining > 0 || (custom && LTUnseenStory(owner))) {
             id source = legacy ? LTObject(view, @"border") : LTObject(view, @"backgroundColorBorder");
@@ -61,6 +85,7 @@ static void updateRing(UIView *view) {
         [nextExpiration invalidate];
         nextExpiration = [NSTimer scheduledTimerWithTimeInterval:remaining repeats:NO block:^(NSTimer *timer) {
             nextExpiration = nil;
+            LTPruneStoryHistory(NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
             for (UIView *avatar in avatars.allObjects) updateRing(avatar);
         }];
     }
@@ -124,8 +149,16 @@ void LTInstallRing(void) {
             }
             for (UIView *view in avatars.allObjects) updateRing(view);
         }];
-    [NSNotificationCenter.defaultCenter addObserverForName:@"LTStorySeenChanged" object:nil
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            for (UIView *view in avatars.allObjects) updateRing(view);
-        }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTResetStorySeen" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { resetHistory(); }];
+    for (NSString *name in @[@"LTStorySeenChanged", UIApplicationDidBecomeActiveNotification, UIApplicationSignificantTimeChangeNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                [nextExpiration invalidate];
+                nextExpiration = nil;
+                if (![note.name isEqual:@"LTStorySeenChanged"])
+                    LTPruneStoryHistory(NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
+                for (UIView *view in avatars.allObjects) updateRing(view);
+            }];
+    }
 }

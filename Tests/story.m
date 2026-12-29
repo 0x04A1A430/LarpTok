@@ -1,9 +1,14 @@
 #import "../Sources/Stories/StoryModel.h"
 #import "../Sources/Stories/Seen.h"
+#import "../Sources/Stories/Ring.h"
 #include <assert.h>
 
 // Use the arm64 iOS "B" getter encoding even on Intel macOS.
 @interface LTStoryFixture : NSObject
+@property(nonatomic, copy) NSString *userID;
+@property(nonatomic) NSUInteger unviewedStoryCount;
+@property(nonatomic, strong) id user, avatarViewModel, aweme;
+@property(nonatomic, copy) NSArray *stories;
 @property(nonatomic) _Bool isPrivate, isNotPublic, isFriendVisible, deleted, isDraggingInProgress;
 @property(nonatomic, strong) id currentDisplayingAweme, dataService, collectionViewService;
 @end
@@ -12,6 +17,9 @@
 
 @interface AWEAwemeModel : NSObject
 @property(nonatomic, strong) id status;
+@property(nonatomic, weak) id author, userStory, currentPlayingStory;
+@property(nonatomic, copy) NSString *itemID;
+@property(nonatomic) _Bool isStory, hasViewedBefore, isExpiredNow;
 @end
 @implementation AWEAwemeModel
 @end
@@ -27,6 +35,10 @@ int main(void) {
         assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 12));
         assert(LTStoryRemainingForItem(prefs, @"preview", @"story", 12) == 86399);
         assert(!LTStoryRemainingForItem(prefs, @"other", @"story", 12));
+        assert(!LTResetStoryHistory(prefs, @"preview", @"other"));
+        assert(LTStoryRemainingForItem(prefs, @"preview", @"story", 12));
+        assert(LTResetStoryHistory(prefs, @"preview", @"preview"));
+        assert(!LTStoryRemainingForItem(prefs, @"preview", @"story", 12));
         assert(!LTRememberStory(prefs, nil, @"1", 50));
         assert(!LTRememberStory(prefs, @"a", @"1", 50));
         assert(!LTRememberStory(prefs, @"b", @"1", 51));
@@ -60,17 +72,54 @@ int main(void) {
         assert(!LTCurrentPublicStory(controller));
         post.status = flags;
         assert(LTCurrentPublicStory(controller) == post);
+        post.itemID = @"first";
+        assert(!LTDisplayedStoryIdentifier(controller));
+        post.isStory = YES;
         for (NSString *key in @[@"isPrivate", @"isNotPublic", @"isFriendVisible", @"deleted"]) {
             [flags setValue:@YES forKey:key];
             assert(!LTCurrentPublicStory(controller));
+            if ([key isEqual:@"deleted"]) assert(!LTDisplayedStoryIdentifier(controller));
+            else assert([LTDisplayedStoryIdentifier(controller) isEqual:@"first"]);
             [flags setValue:@NO forKey:key];
         }
         collection.isDraggingInProgress = YES;
         assert(!LTCurrentPublicStory(controller));
+        assert(!LTDisplayedStoryIdentifier(controller));
         collection.isDraggingInProgress = NO;
         controller.dataService = nil;
         collection.dataService = data;
         assert(LTCurrentPublicStory(controller) == post);
+        AWEAwemeModel *second = [AWEAwemeModel new];
+        second.isStory = YES;
+        second.itemID = @"second";
+        post.currentPlayingStory = second;
+        assert([LTDisplayedStoryIdentifier(controller) isEqual:@"second"]);
+        second.isExpiredNow = YES;
+        assert(!LTDisplayedStoryIdentifier(controller));
+        second.isExpiredNow = NO;
+        LTStoryFixture *avatar = [LTStoryFixture new], *model = [LTStoryFixture new], *author = [LTStoryFixture new];
+        author.userID = @"author";
+        avatar.avatarViewModel = model;
+        avatar.user = model.user = author;
+        model.unviewedStoryCount = 1;
+        model.aweme = post;
+        post.author = second.author = author;
+        post.userStory = collection;
+        collection.stories = @[post, second];
+        assert(!LTRememberStory(prefs, @"viewer", @"second", 100));
+        assert(!LTLocalRingRemaining(avatar, prefs, @"viewer", 101));
+        post.hasViewedBefore = YES;
+        assert(LTLocalRingRemaining(avatar, prefs, @"viewer", 101) == 86399);
+        assert(!LTLocalRingRemaining(avatar, prefs, @"other", 101));
+        model.unviewedStoryCount = 2;
+        assert(!LTLocalRingRemaining(avatar, prefs, @"viewer", 101));
+        model.unviewedStoryCount = 1;
+        post.hasViewedBefore = NO;
+        post.isExpiredNow = YES;
+        assert(LTLocalRingRemaining(avatar, prefs, @"viewer", 101) == 86399);
+        LTPruneStoryHistory(prefs, @"viewer", 86500);
+        assert(![prefs dictionaryForKey:LTSeenKey(@"viewer")]);
+        assert(!LTLocalRingRemaining(avatar, prefs, @"viewer", 86500));
         data.currentDisplayingAweme = [NSObject new];
         assert(!LTCurrentPublicStory(controller));
         data.currentDisplayingAweme = nil;

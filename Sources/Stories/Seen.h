@@ -16,6 +16,31 @@ static inline NSString *LTSeenKey(NSString *account) {
     return [@"larptok.story.seen." stringByAppendingString:account];
 }
 
+static inline BOOL LTResetStoryHistory(NSUserDefaults *prefs, NSString *account, NSString *current) {
+    if (!LTStoryIdentifier(account) || ![account isEqual:current]) return NO;
+    [prefs removeObjectForKey:LTSeenKey(account)];
+    return YES;
+}
+
+static inline NSMutableDictionary *LTActiveStoryEntries(NSDictionary *saved, NSTimeInterval now) {
+    NSMutableDictionary *entries = [NSMutableDictionary dictionary];
+    for (NSString *identifier in saved) {
+        if (LTStoryIdentifier(identifier) && LTStoryRemaining(saved[identifier], now))
+            entries[identifier] = saved[identifier];
+    }
+    return entries;
+}
+
+static inline void LTPruneStoryHistory(NSUserDefaults *prefs, NSString *account, NSTimeInterval now) {
+    if (!LTStoryIdentifier(account) || !isfinite(now)) return;
+    NSString *key = LTSeenKey(account);
+    NSDictionary *saved = [prefs dictionaryForKey:key];
+    NSDictionary *entries = LTActiveStoryEntries(saved, now);
+    if (entries.count == saved.count) return;
+    if (entries.count) [prefs setObject:entries forKey:key];
+    else [prefs removeObjectForKey:key];
+}
+
 static inline NSTimeInterval LTStoryRemainingForItem(NSUserDefaults *prefs, NSString *account, NSString *item, NSTimeInterval now) {
     if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item)) return 0;
     return LTStoryRemaining([prefs dictionaryForKey:LTSeenKey(account)][item], now);
@@ -26,11 +51,7 @@ static inline BOOL LTRememberStory(NSUserDefaults *prefs, NSString *account, NSS
     if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item) || !isfinite(now)) return NO;
     NSString *key = LTSeenKey(account);
     NSDictionary *saved = [prefs dictionaryForKey:key];
-    NSMutableDictionary *entries = [NSMutableDictionary dictionary];
-    for (NSString *identifier in saved) {
-        NSNumber *stamp = saved[identifier];
-        if (LTStoryIdentifier(identifier) && LTStoryRemaining(stamp, now)) entries[identifier] = stamp;
-    }
+    NSMutableDictionary *entries = LTActiveStoryEntries(saved, now);
     BOOL replay = entries[item] != nil;
     if (entries.count >= 512) {
         [entries removeObjectForKey:item];

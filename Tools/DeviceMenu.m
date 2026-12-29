@@ -98,7 +98,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
                                                        @[@"batches", @"Медиа по частям", @"batches"],
                                                        @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
         [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
-        [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
+        [LTStoryOptions arrayByAddingObjectsFromArray:@[@[@"story.ringRGB", @"Цвет кольца историй", @"ring"],
+                                                       @[@"resetStorySeen", @"Сбросить локальные отметки историй", @"resetStorySeen"]]],
         LTDisplayOptions, LTMediaOptions,
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"],
@@ -296,6 +297,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"visitSettings"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTVisitSettings" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"resetStorySeen"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTResetStorySeen" object:nil];
         return;
     }
     if ([kind isEqual:@"receipts"]) {

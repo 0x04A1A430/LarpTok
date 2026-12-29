@@ -19,9 +19,9 @@ enum LTElements {
                 }
             },
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), [
-                LTOption("media.embedLinks", t("Копировать ссылку на плеер", "Copy embedded player link"),
-                         note: t("В меню LarpTok для прямых и коротких ссылок на видео и фото.",
-                                 "Use direct and short video or photo links in the LarpTok menu.")),
+                LTOption("media.embedLinks", t("Встраивать плеер при копировании", "Embed player when copying"),
+                         note: t("Плеер отображается там, где поддерживается HTML. В остальных приложениях вставится ссылка.",
+                                 "The player requires HTML support. Other apps can paste the link.")),
                 LTOption("media.externalBrowser", t("Открывать веб-ссылки вне TikTok", "Open web links outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
@@ -139,9 +139,14 @@ enum LTElements {
             LTRow("storyRing", t("Цвет непросмотренных историй", "Unseen story color")) {
                 LTStoryRingPicker(t: t)
             },
+            LTRow("resetStorySeen", t("Сбросить локальные отметки историй", "Clear local story views")) {
+                Button(t("Сбросить локальные отметки историй", "Clear local story views")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTResetStorySeen"), object: nil)
+                }
+            },
             .options("story", t("Истории", "Stories"), [
                 LTOption("story.localSeen", t("Отмечать повторные просмотры на устройстве", "Mark repeat views on this device"),
-                         note: t("Публичные истории за сутки. TikTok по-прежнему видит просмотр.", "Public stories for 24 hours. TikTok still sees views.")),
+                         note: t("Отметки на этом устройстве до 24 часов. TikTok по-прежнему видит просмотр.", "Local marks last up to 24 hours. TikTok still sees views.")),
                 LTOption("story.customRing", t("Своё кольцо историй", "Custom story ring")),
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),

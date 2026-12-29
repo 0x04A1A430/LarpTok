@@ -22,7 +22,7 @@ struct LTMenuGroup: Identifiable {
                             keys: ["elements.media", "elements.menuEditor", "elements.panelEditor"]),
                 LTMenuRoute(title: t("Интерфейс видео", "Video controls"),
                             keys: ["elements.display", "elements.hide"]),
-                LTMenuRoute(title: t("Истории", "Stories"), keys: ["elements.story", "elements.storyRing"]),
+                LTMenuRoute(title: t("Истории", "Stories"), keys: ["elements.story", "elements.storyRing", "elements.resetStorySeen"]),
                 LTMenuRoute(title: t("Лимит просмотра", "Viewing limit"), keys: ["feed.budget"])
             ]),
             Self(title: t("Общение", "Social"), routes: [
