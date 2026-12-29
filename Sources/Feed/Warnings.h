@@ -12,6 +12,9 @@ static inline NSString *LTNoticeLine(NSString *text) {
 }
 
 static inline LTNoticeType LTNoticeKind(NSString *line) {
+    if (!line.length) return LTNoticeOther;
+    if ([line isEqual:@"info_bar_dangerous_acts"]) return LTNoticeStunt;
+    if ([line isEqual:@"sensitive_content_inline"] || [line isEqual:@"inappropriate_content"]) return LTNoticeSensitive;
     for (NSString *phrase in @[@"inappropriate content", @"sensitive content", @"неприемлемый контент",
         @"неприемлемом контенте", @"чувствительный контент", @"контент может быть неприятен",
         @"делікатний контент", @"неприйнятний контент", @"contenido sensible", @"contenido inapropiado",
@@ -21,7 +24,9 @@ static inline LTNoticeType LTNoticeKind(NSString *line) {
         @"민감한 콘텐츠", @"敏感内容", @"敏感內容"])
         if ([line containsString:phrase]) return LTNoticeSensitive;
     for (NSString *phrase in @[@"performed by professionals", @"performed by trained professionals",
-        @"dangerous activity", @"dangerous actions", @"опасные действия", @"опасные трюки",
+        @"dangerous activity", @"dangerous actions", @"dangerous acts", @"do not attempt",
+        @"could result in serious injury", @"опасные действия", @"опасные трюки",
+        @"трюки выполнены", @"не повторяйте", @"профессиональными спортсменами",
         @"выполнены профессионалами", @"выполняют профессионалы", @"не пытайтесь повторить",
         @"небезпечні дії", @"не намагайтеся повторити", @"realizadas por profesionales",
         @"actividades peligrosas", @"realizadas por profissionais", @"ações perigosas",
@@ -31,6 +36,13 @@ static inline LTNoticeType LTNoticeKind(NSString *line) {
         @"위험한 행동", @"危险动作", @"危險動作"])
         if ([line containsString:phrase]) return LTNoticeStunt;
     return LTNoticeOther;
+}
+
+static inline LTNoticeType LTLocalizedNotice(NSString *line, NSString *danger, NSString *sensitive) {
+    if (!line.length) return LTNoticeOther;
+    if ([line isEqual:LTNoticeLine(danger)]) return LTNoticeStunt;
+    if ([line isEqual:LTNoticeLine(sensitive)]) return LTNoticeSensitive;
+    return LTNoticeKind(line);
 }
 
 static inline BOOL LTHidePassiveNotice(id text, NSString *identifier, BOOL all, BOOL sensitive, BOOL stunt) {
@@ -49,8 +61,13 @@ static inline BOOL LTHidePassiveNotice(id text, NSString *identifier, BOOL all, 
         if ([line containsString:phrase]) return NO;
     if (all) return YES;
     if ([identifier isEqual:@"info_bar_dangerous_acts"]) return stunt;
-    if ([identifier isEqual:@"sensitive_content_inline"]) return sensitive;
-    LTNoticeType kind = LTNoticeKind(line);
+    if ([identifier isEqual:@"sensitive_content_inline"] || [identifier isEqual:@"inappropriate_content"]) return sensitive;
+    NSBundle *bundle = NSBundle.mainBundle;
+    if ([line isEqual:LTNoticeLine([bundle localizedStringForKey:@"inappropriate_content" value:nil table:nil])])
+        return sensitive;
+    LTNoticeType kind = LTLocalizedNotice(line,
+        [bundle localizedStringForKey:@"info_bar_dangerous_acts" value:nil table:nil],
+        [bundle localizedStringForKey:@"sensitive_content_inline" value:nil table:nil]);
     return (kind == LTNoticeSensitive && sensitive) || (kind == LTNoticeStunt && stunt);
 }
 

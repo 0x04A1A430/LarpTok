@@ -2,6 +2,28 @@
 #import "../ModelAccess.h"
 #import <TargetConditionals.h>
 
+typedef enum {
+    LTTranslationHidden, LTTranslationBelowAvatar, LTTranslationAccessory, LTTranslationShortcut
+} LTTranslationPlacement;
+
+static inline LTTranslationPlacement LTTranslationPosition(BOOL eligible, BOOL editing,
+                                                            BOOL belowAvatar, BOOL reserved) {
+    if (!eligible || editing) return LTTranslationHidden;
+    if (belowAvatar) return LTTranslationBelowAvatar;
+    return reserved ? LTTranslationShortcut : LTTranslationAccessory;
+}
+
+// Other actions can have the same localized title. Only change our instance.
+static inline NSArray *LTTranslationActions(NSArray *current, id action, BOOL enabled) {
+    if (!action) return current;
+    NSUInteger index = current ? [current indexOfObjectIdenticalTo:action] : NSNotFound;
+    if (enabled) return index == NSNotFound ? [(current ?: @[]) arrayByAddingObject:action] : current;
+    if (index == NSNotFound) return current;
+    NSMutableArray *kept = current.mutableCopy;
+    [kept removeObjectAtIndex:index];
+    return kept.count ? kept.copy : nil;
+}
+
 static inline NSString *LTCommentTranslationSource(id cell) {
     id model = LTObject(cell, @"commentModel");
     if (!model || LTFlag(model, @"isTranslateDNTMatched") || LTFlag(cell, @"isAnyPartTranslating") ||

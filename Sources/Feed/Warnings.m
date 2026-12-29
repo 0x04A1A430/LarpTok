@@ -21,16 +21,23 @@ static BOOL interactiveNotice(UIView *view) {
 
 // Only the passive text and icon container. Don't touch interstitials, consent or playback.
 static void refreshNotice(UIView *view) {
-    restoreNotice(view);
+    if (!view || !NSThread.isMainThread) return;
     UILabel *label = LTObject(view, @"warningLabel");
-    if (![label isKindOfClass:UILabel.class] || ![label isDescendantOfView:view]) return;
-    if (interactiveNotice(view)) return;
-    NSString *identifier = label.accessibilityIdentifier ?: view.accessibilityIdentifier;
-    if (!LTHidePassiveNotice(label.text ?: label.attributedText.string, identifier, LTEnabled(@"hide.feedWarnings"),
-        LTEnabled(@"hide.sensitiveNotice"), LTEnabled(@"hide.stuntNotice"))) return;
+    BOOL all = LTEnabled(@"hide.feedWarnings");
+    BOOL sensitive = LTEnabled(@"hide.sensitiveNotice"), stunt = LTEnabled(@"hide.stuntNotice");
+    if (!(all || sensitive || stunt) || ![label isKindOfClass:UILabel.class] ||
+        ![label isDescendantOfView:view] || interactiveNotice(view) ||
+        !LTHidePassiveNotice(label.text.length ? label.text : label.attributedText.string,
+            label.accessibilityIdentifier.length ? label.accessibilityIdentifier : view.accessibilityIdentifier,
+            all, sensitive, stunt)) {
+        restoreNotice(view);
+        return;
+    }
+    if (objc_getAssociatedObject(view, &originalAlpha) && view.alpha == 0) return;
     objc_setAssociatedObject(view, &originalAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     view.alpha = 0;
-    LTRecord(@"hide.feedWarnings", 1);
+    LTRecord(all ? @"hide.feedWarnings" : sensitive && !stunt ? @"hide.sensitiveNotice" :
+        stunt && !sensitive ? @"hide.stuntNotice" : @"hide.noticeFiltered", 1);
 }
 
 void LTInstallFeedNotices(void) {
@@ -60,6 +67,26 @@ void LTInstallFeedNotices(void) {
             refreshNotice(view);
         }), method_getTypeEncoding(method));
     }
+    // Both renderers can attach a cached label after the initial model update.
+    for (NSString *type in @[@"AWEPlayInteractionWarningElementView", name]) {
+        if (![NSClassFromString(type) isSubclassOfClass:UIView.class]) continue;
+        LTAfter(type, @"didMoveToWindow", ^(UIView *view) {
+            if (view.window) {
+                [notices addObject:view];
+                refreshNotice(view);
+            } else {
+                restoreNotice(view);
+                [notices removeObject:view];
+            }
+        });
+        LTAfter(type, @"layoutSubviews", ^(UIView *view) {
+            if (view.window) refreshNotice(view);
+        });
+    }
+    LTAfter(@"TTKPlayInteractionWarningElement", @"fadeWhenShowingWarning", ^(id owner) {
+        UIView *view = LTObject(owner, @"warningView");
+        if ([view isKindOfClass:current]) refreshNotice(view);
+    });
     LTRecord(@"hide.feedWarnings", content || method ? 0 : -1);
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) {

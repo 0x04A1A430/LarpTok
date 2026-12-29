@@ -24,7 +24,7 @@ private struct TranslationAnchor: View {
 @objc(LTCommentTranslationPresenter)
 final class LTCommentTranslationPresenter: NSObject {
     @objc(presentFrom:text:source:)
-    static func present(from parent: UIViewController, text: String, source: UIButton) {
+    static func present(from parent: UIViewController, text: String, source: UIView) {
         guard source.window != nil, parent.viewIfLoaded?.window === source.window,
               !parent.children.contains(where: { $0 is UIHostingController<TranslationAnchor> }) else { return }
         let anchor = TranslationAnchor(text: text) { [weak parent] in
