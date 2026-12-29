@@ -22,6 +22,8 @@ IMPLEMENTATIONS = {
     "Stories/StoryButton.m": "DOWNLOAD_BUTTON",
     "Post/PhotoSave.m": "SAVE_WITH_AUTHOR_NAME",
     "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS IPHONE_DUO_ADAPTIVE_FOLD",
+    "Glass/Areas.m": "LIQUID_GLASS LIQUID_GLASS_CONTROLS LIQUID_GLASS_FEED LIQUID_GLASS_SURFACES LIQUID_GLASS_NOTIFICATIONS LIQUID_GLASS_STORIES_STUDIO",
+    "Stories/Ring.m": "STORY_RING",
     "Glass/Glass.m": """LIQUID_GLASS_TABBAR_SCROLL_SCALE HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE PROGRESS_BAR START_FYP_IN_FOLLOWING""",
@@ -46,6 +48,9 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "INBOX_READ_ALL": "Chat/ReadAll.m чаты и загруженные группы уведомлений, без подтверждения сервера по уведомлениям",
+    "LIQUID_GLASS_EXTRAS": "Glass/Areas.m магазин и превью эфиров, без опросов",
+    "ALWAYS_OPEN_SAFARI": "Post/ExternalLinks.m только ссылки соцпрофилей, приложение выбирает iOS",
     "MASS_UNFOLD": "Comments/Expand.m загружает ответы видимых веток при прокрутке, до 3 запросов на ветку и 12 в минуту",
     "SMALL_EMOJI": "Comments/Expand.m меняет только локальное отображение эмодзи в чате",
     "CONFIRM_PULL_REFRESH_FEED": "Feed/Refresh.m обрабатывает запросы во время жеста на главной и в подписках, отложенные вызовы не подтверждены",

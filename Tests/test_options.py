@@ -8,6 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OptionsTests(unittest.TestCase):
+    def test_native_installers_have_one_definition_and_call(self):
+        native = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "Sources").rglob("*.m"))
+        definitions = re.findall(r"\bvoid (LTInstall\w+)\(void\)\s*\{", native)
+        calls = re.findall(r"\b(LTInstall\w+)\(\);", native)
+        self.assertIn("LTInstallFeed", definitions)
+        self.assertEqual(len(definitions), len(set(definitions)))
+        self.assertCountEqual(definitions, calls)
+
     def test_device_controls_cover_swift_options(self):
         swift = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "Sources").glob("*/*.swift"))
         ios = (ROOT / "Tools/DeviceMenu.m").read_text(encoding="utf-8")
