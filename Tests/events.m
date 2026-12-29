@@ -16,6 +16,12 @@ int main(void) {
         assert([LTLogVersion(@"18.1\nsecret") isEqual:@"0"]);
         assert([LTEventKind(@"menu.accountTap") isEqual:@"call"]);
         assert([LTEventKind(@"chat.readNowRequested") isEqual:@"call"]);
+        assert([LTEventKind(@"chat.readAll.refreshed") isEqual:@"ok"]);
+        assert([LTEventKind(@"chat.readAll.unverified") isEqual:@"error"]);
+        assert([LTEventKind(@"player.audioStarted") isEqual:@"ok"]);
+        assert([LTEventKind(@"player.audioRestoreError") isEqual:@"error"]);
+        assert([LTEventKind(@"player.audioFailed") isEqual:@"error"]);
+        assert([LTEventKind(@"profile.editBackground") isEqual:@"call"]);
         assert([LTEventKind(@"chat.replyReadRequested") isEqual:@"call"]);
         assert([LTEventKind(@"profile.followPage") isEqual:@"call"]);
         assert([LTEventKind(@"voice.imported") isEqual:@"ok"]);

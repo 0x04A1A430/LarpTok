@@ -110,8 +110,8 @@ enum LTElements {
                 LTOption("comments.longInput", t("Ввод до 2200 символов в редакторе", "Allow 2,200 characters in the editor"),
                          note: t("TikTok может отклонить длинный комментарий.", "TikTok may reject longer comments.")),
                 LTOption("comments.translate", t("Кнопка перевода", "Translation button"),
-                         note: t("Перевод текста и расшифровок. Если кнопки TikTok нет, на iOS 17.4 и новее доступен системный перевод при наличии места.",
-                                 "Translate text and transcripts. On iOS 17.4 or later, show Apple Translate when there’s room and TikTok has no button.")),
+                         note: t("Перевод текста и расшифровок. На iOS 17.4 и новее, если кнопке нет места, коснитесь строки двумя пальцами.",
+                                 "Translate text and transcripts. On iOS 17.4 or later, tap the row with two fingers if there’s no room for a button.")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.hideAI", t("Скрыть ответы и подсказки Tako", "Hide Tako replies and suggestions")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
@@ -171,7 +171,9 @@ enum LTElements {
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
                 LTOption("profile.followSearch", t("Поиск по подписчикам и подпискам", "Search followers and following"),
                          note: t("По имени или нику. В результатах можно загрузить следующую страницу.", "Search by name or username and load more results.")),
-                LTOption("profile.enableBackground", t("Включить фон профиля", "Enable profile background")),
+                LTOption("profile.enableBackground", t("Редактор фона профиля", "Profile background editor"),
+                         note: t("В своём профиле откройте «Изменить профиль» → «Фон профиля». Сохранение зависит от TikTok.",
+                                 "Open Edit profile → Profile background on your own profile. Saving depends on TikTok.")),
                 LTOption("profile.background", t("Сохранять фото и видео фона профиля", "Save profile background photos and videos"))
             ]),
             .options("hide", t("Скрыть в ленте", "Hide in feed"), [

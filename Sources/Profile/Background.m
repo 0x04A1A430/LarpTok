@@ -99,11 +99,88 @@ static void layoutDownload(UIViewController *preview) {
     objc_setAssociatedObject(preview, &buttonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static NSString *editorAccount(void) {
+    return LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+}
+
+static BOOL needsEditorEntry(UIViewController *page) {
+    if (!LTWallpaperOwner(page, editorAccount(), NSUserDefaults.standardUserDefaults)) return NO;
+    UIView *native = LTObject(page, @"profileBackgroundChangeButton");
+    if (!native) return YES;
+    if (![native isKindOfClass:UIView.class] ||
+        ([native isKindOfClass:UIControl.class] && ![(UIControl *)native isEnabled])) return NO;
+    return native.hidden || !native.superview;
+}
+
+static void layoutEditor(UIViewController *page) {
+    static char footerKey, barKey;
+    UIButton *button = objc_getAssociatedObject(page, &footerKey);
+    UIBarButtonItem *item = objc_getAssociatedObject(page, &barKey);
+    if (!button && !item && !LTEnabled(@"profile.enableBackground")) return;
+    UITableView *table = LTObject(page, @"tableView");
+    if (![table isKindOfClass:UITableView.class]) return;
+    NSArray *items = page.navigationItem.rightBarButtonItems ?: @[];
+    BOOL show = needsEditorEntry(page);
+    BOOL footer = show && (!table.tableFooterView || table.tableFooterView == button);
+    BOOL bar = show && !footer && page.navigationController && !page.navigationController.navigationBarHidden;
+    if (!footer && button && table.tableFooterView == button) table.tableFooterView = nil;
+    if (!bar && item && [items containsObject:item]) {
+        NSMutableArray *other = items.mutableCopy;
+        [other removeObjectIdenticalTo:item];
+        page.navigationItem.rightBarButtonItems = other.count ? other : nil;
+    }
+    if ((!footer && !bar) || (footer && button && table.tableFooterView == button) ||
+        (bar && item && [items containsObject:item])) return;
+    __weak UIViewController *weakPage = page;
+    UIAction *edit = [UIAction actionWithTitle:LTTitle(@"Фон профиля", @"Profile background") image:nil
+        identifier:nil handler:^(UIAction *action) {
+            UIViewController *owner = weakPage;
+            UIWindow *window = owner.viewIfLoaded.window;
+            if (!window.isKeyWindow || window.windowScene.activationState != UISceneActivationStateForegroundActive ||
+                owner.presentedViewController || owner.isBeingDismissed || owner.isMovingFromParentViewController ||
+                (owner.navigationController && owner.navigationController.visibleViewController != owner) ||
+                !needsEditorEntry(owner)) return;
+            if (LTStartWallpaperEditor(owner, editorAccount(), NSUserDefaults.standardUserDefaults))
+                LTRecord(@"profile.editBackground", 1);
+        }];
+    if (footer) {
+        if (!button) {
+            button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:edit];
+            button.frame = CGRectMake(0, 0, CGRectGetWidth(table.bounds), 52);
+            button.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            objc_setAssociatedObject(page, &footerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        table.tableFooterView = button;
+    } else if (bar) {
+        if (!item) {
+            item = [[UIBarButtonItem alloc] initWithPrimaryAction:edit];
+            objc_setAssociatedObject(page, &barKey, item, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        page.navigationItem.rightBarButtonItems = [items arrayByAddingObject:item];
+    }
+}
+
+static BOOL installEditor(void) {
+    NSString *name = @"TIKTOKProfileEditMainViewController";
+    Class cls = NSClassFromString(name);
+    if (![cls isSubclassOfClass:UIViewController.class] || !LTWallpaperEditorSupported(cls) ||
+        !LTMethod(cls, NSSelectorFromString(@"tableView"), "@16@0:8") ||
+        !LTMethod(cls, @selector(viewDidLayoutSubviews), "v16@0:8")) return NO;
+    NSHashTable *pages = NSHashTable.weakObjectsHashTable;
+    LTAfter(name, @"viewDidLayoutSubviews", ^(UIViewController *page) {
+        [pages addObject:page];
+        layoutEditor(page);
+    });
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isEqual:@"profile.enableBackground"])
+                for (UIViewController *page in pages.allObjects) [page.viewIfLoaded setNeedsLayout];
+        }];
+    return YES;
+}
+
 void LTInstallBackground(void) {
-    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    BOOL flags = LTEnableWallpaper(object_getClass(NSClassFromString(@"TTKABTest")), prefs);
-    BOOL generated = LTEnableWallpaper(NSClassFromString(@"ABTestCodeGen"), prefs);
-    LTRecord(@"profile.enableBackground", (flags || generated) ? 0 : -1);
+    LTRecord(@"profile.enableBackground", installEditor() ? 0 : -1);
 
     Class coordinator = NSClassFromString(@"_TtC25TikTokProfilePlatformImpl31TTKProfileBackgroundCoordinator");
     NSString *preview = @"_TtC25TikTokProfilePlatformImpl41TTKProfileBackgroundPreviewViewController";
