@@ -20,6 +20,9 @@ enum LTElements {
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
+                LTOption("media.draftSource", t("Исходник в своих черновиках", "Source video in my drafts"),
+                         note: t("Копия MP4 или MOV в Файлы. Монтаж и музыка могут отсутствовать.",
+                                 "Copy MP4 or MOV to Files. Edits and music may be missing.")),
                 LTOption("media.original", t("Без водяного знака, если доступно", "Prefer watermark-free downloads"),
                          note: t("Для обычной загрузки видео и фото. При отсутствии оригинала сохраняется доступная версия.",
                                  "For standard video and photo downloads. Falls back to the available version.")),
@@ -44,6 +47,11 @@ enum LTElements {
                     NotificationCenter.default.post(name: Notification.Name("LTVoiceEditor"), object: nil)
                 }
             },
+            LTRow("streakHub", t("Мои серии", "My streaks")) {
+                Button(t("Мои серии", "My streaks")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTStreakHub"), object: nil)
+                }
+            },
             LTRow("chatLocks", t("Защита чатов", "Chat locks")) {
                 Button(t("Защита чатов", "Chat locks")) {
                     NotificationCenter.default.post(name: Notification.Name("LTChangeChatLocks"), object: nil)
@@ -51,6 +59,7 @@ enum LTElements {
             },
             .options("chat", t("Чаты", "Chats"), [
                 LTOption("chat.pin", t("Закрепление личных чатов", "Pin direct chats")),
+                LTOption("chat.noTyping", t("Не показывать, что я печатаю", "Hide my typing indicator")),
                 LTOption("chat.recalled", t("Отмечать отозванные сообщения", "Mark recalled messages")),
                 LTOption("chat.folders", t("Папки во входящих", "Inbox folders")),
                 LTOption("chat.saveMedia", t("Сохранить медиа в просмотре чата", "Save media in chat viewer"),
@@ -92,7 +101,7 @@ enum LTElements {
                 LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button"))
             ]),
             .options("commentStyle", t("Оформление", "Appearance"), [
-                LTOption("comments.typography", t("Новый шрифт и интервалы между абзацами", "New font and paragraph spacing")),
+                LTOption("comments.typography", t("Новый дизайн комментариев", "Redesigned comments")),
                 LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),

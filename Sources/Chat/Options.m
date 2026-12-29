@@ -37,6 +37,8 @@ void LTInstallChatOptions(void) {
     LTAfter(cell, @"prepareForReuse", ^(id view) { markRecalled(view, YES); });
     Class config = NSClassFromString(@"AWEIMConfigManager");
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    BOOL typing = LTOverrideFlag(config, @"enableReportTypingIndicator", @"chat.noTyping", NO, prefs);
+    LTRecord(@"chat.noTyping", typing ? 0 : -1);
     BOOL dates = LTInstallActivityLabelsForClass(NSClassFromString(@"AWEIMActivityStatusModel"), prefs);
     LTRecord(@"chat.fullLastSeen", dates ? 0 : -1);
     NSDictionary *options = @{

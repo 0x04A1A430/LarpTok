@@ -90,6 +90,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить горизонтальные свайпы в ленте"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
         [LTChatOptions arrayByAddingObjectsFromArray:@[@[@"chatLocks", @"Защита чатов", @"chatLocks"],
+                                                       @[@"streakHub", @"Мои серии", @"streakHub"],
                                                        @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
         [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
         [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
@@ -285,6 +286,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"history"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeSearchHistory" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"streakHub"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTStreakHub" object:nil];
         return;
     }
     if ([kind isEqual:@"voiceEditor"]) {

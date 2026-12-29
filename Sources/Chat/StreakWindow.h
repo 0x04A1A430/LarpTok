@@ -1,5 +1,21 @@
 #pragma once
 #import "../ModelAccess.h"
+#import "../Privacy/ChatAccess.h"
+
+static inline NSString *LTStreakAccount(void) {
+    id account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+    return [account isKindOfClass:NSString.class] && [account length] && ![account isEqual:@"0"] ? account : nil;
+}
+
+static inline NSArray *LTActiveStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now, NSTimeInterval limit) {
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSString *chat in entries) {
+        NSDictionary *entry = entries[chat];
+        NSTimeInterval left = [entry[@"end"] doubleValue] - now;
+        if (left > 0 && left <= limit && !LTNeedsChatLock(locks, chat)) [result addObject:entry];
+    }
+    return [result sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"end" ascending:YES]]];
+}
 
 static inline NSTimeInterval LTStreakTime(id model, NSString *field) {
     SEL sel = NSSelectorFromString(field);

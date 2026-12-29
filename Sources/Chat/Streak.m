@@ -2,21 +2,26 @@
 #import "StreakWindow.h"
 
 extern UIViewController *LTVisibleChatPage(NSString *identifier);
+extern void LTShowStreakHub(void);
+extern void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTimeInterval end);
 
 static void checkReminder(id component) {
     if (!LTEnabled(@"chat.streakReminder")) return;
     __weak id weak = component;
     dispatch_async(dispatch_get_main_queue(), ^{
         id owner = weak;
-        if (!LTEnabled(@"chat.streakReminder") || !LTFlag(owner, @"hasValidStreak")) return;
+        if (!LTEnabled(@"chat.streakReminder")) return;
         id model = LTObject(owner, @"streakModel");
         NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-        NSTimeInterval end = LTStreakDeadline(model, now);
-        if (!end) return;
+        NSTimeInterval end = LTFlag(owner, @"hasValidStreak") ? LTStreakDeadline(model, now) : 0;
         NSString *chat = LTObject(model, @"conversationID");
         UIViewController *page = LTVisibleChatPage(chat);
         if (!page) return;
-        NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+        NSString *account = LTStreakAccount();
+        if (!account) return;
+        NSString *title = page.navigationItem.title ?: page.title;
+        LTUpdateStreakHub(account, chat, title, end);
+        if (!end) return;
         if (!LTClaimStreakReminder(NSUserDefaults.standardUserDefaults, account, chat, now, end)) return;
         NSString *time = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:end]
             dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
@@ -55,6 +60,8 @@ static NSString *metric(id model, NSString *getter, NSString *label) {
 }
 
 void LTInstallStreak(void) {
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTStreakHub" object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { LTShowStreakHub(); }];
     Class cls = NSClassFromString(@"AWEIMChatRoomStreakComponent");
     for (NSString *event in @[@"chatRoomDidSettle", @"streakDidUpdate"])
         LTAfter(@"AWEIMChatRoomStreakComponent", event, ^(id owner) { checkReminder(owner); });

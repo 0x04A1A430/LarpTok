@@ -13,6 +13,7 @@ extern void LTInstallExpand(void);
 extern void LTInstallPlayer(void);
 extern void LTInstallPhotoPosition(void);
 extern void LTInstallPost(void);
+extern void LTInstallDraftExport(void);
 extern void LTInstallPublishQuality(void);
 extern void LTInstallExternalLinks(void);
 extern void LTInstallRing(void);
@@ -81,6 +82,7 @@ static void LTStart(void) {
             LTInstallPlayer();
             LTInstallPhotoPosition();
             LTInstallPost();
+            LTInstallDraftExport();
             LTInstallPublishQuality();
             LTInstallExternalLinks();
             LTInstallRing();

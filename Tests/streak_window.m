@@ -29,5 +29,13 @@ int main(void) {
         assert(LTClaimStreakReminder(prefs, @"b", @"1", now + 1, now + 60));
         assert(LTClaimStreakReminder(prefs, @"a", @"1", now + 60, now + 120));
         assert(!LTClaimStreakReminder(prefs, nil, @"1", now, now + 60));
+        NSDictionary *active = @{@"one": @{@"end": @(now + 7200)}, @"two": @{@"end": @(now + 3600)},
+                                 @"expired": @{@"end": @(now)}, @"future": @{@"end": @(now + 86401)}};
+        NSArray *all = LTActiveStreaks(active, nil, now, 86400);
+        assert(all.count == 2 && all.firstObject == active[@"two"]);
+        assert(LTActiveStreaks(active, nil, now, 3600).count == 1);
+        NSDictionary *selected = @{@"enabled": @YES, @"selected": @YES, @"entries": @[@"two"]};
+        assert(LTActiveStreaks(active, selected, now, 86400).firstObject == active[@"one"]);
+        assert(!LTActiveStreaks(active, @{@"enabled": @YES}, now, 86400).count);
     }
 }

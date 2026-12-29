@@ -26,7 +26,8 @@ struct LTMenuGroup: Identifiable {
                 LTMenuRoute(title: t("Лимит просмотра", "Viewing limit"), keys: ["feed.budget"])
             ]),
             Self(title: t("Общение", "Social"), routes: [
-                LTMenuRoute(title: t("Сообщения", "Messages"), keys: ["elements.chat", "elements.chatLocks", "elements.voiceEditor"]),
+                LTMenuRoute(title: t("Сообщения", "Messages"),
+                            keys: ["elements.chat", "elements.chatLocks", "elements.streakHub", "elements.voiceEditor"]),
                 LTMenuRoute(title: t("Комментарии", "Comments"),
                             keys: ["elements.comments", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
                 LTMenuRoute(title: t("Подтверждения", "Confirmations"), keys: ["elements.confirm"]),

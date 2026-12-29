@@ -11,7 +11,7 @@ IMPLEMENTATIONS = {
     "Modules/Preferences.swift": "SHOW_ALL_TABS",
     "Privacy/AppLock.m": "APP_LOCK",
     "Privacy/SearchHistory.m": "AUTO_CLEAR",
-    "Chat/Options.m": "PIN_CHATS",
+    "Chat/Options.m": "PIN_CHATS DISABLE_TYPING",
     "Chat/Activity.h": "FULL_LAST_SEEN",
     "Privacy/ProfileLocks.m": "LOCKED_SAVED_ENABLE LOCKED_TAB_SAVED LOCKED_TAB_PRIVATE LOCKED_TAB_LIKED",
     "Comments/Expand.m": "AUTO_UNFOLD",
@@ -55,7 +55,8 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
-    "STREAK_KEEPER": "Chat/Streak.m локальное напоминание в открытом чате по срокам TikTok. Нет автоотправки, хаба и пресетов",
+    "STREAK_KEEPER": "Chat/StreakHub.m локальные напоминания, фильтры и шаблоны за сеанс. Без автоотправки",
+    "REMOVE_DRAFT_WATERMARK": "Post/Draft.m экспорт своего локального исходника MP4/MOV без рендера монтажа и добавления знака",
     "REMOVE_WATERMARK": "Post/VideoSource.m выбирает доступный оригинал видео и фото, если TikTok разрешил выгрузку без знака",
     "LOCAL_STORY_SEEN": "Stories/Seen.m отметка повторных просмотров и серые кольца при совпадении историй за сутки. Отправка событий TikTok не меняется",
     "BYPASS_FOLLOW_LIST_SEARCH": "Profile/FollowSearch.m поиск по загруженным подписчикам и подпискам без запроса к серверу",
@@ -73,7 +74,7 @@ PARTIAL = {
     "VOICE_MESSAGES": "Chat/Options.m кнопка голосового сообщения. Отправка зависит от аккаунта и разрешений",
     "ENABLE_STREAKS": "Chat/Options.m штатное отображение серий без изменения серверного статуса",
     "OLED_KEYBOARD": "Appearance/Keyboard.m тёмный вид системной клавиатуры в поддерживаемых полях. Чистый чёрный цвет не гарантирован",
-    "COMMENT_REDESIGN": "Comments/Comments.m новый шрифт и межабзацные интервалы. Сохранены существующие ячейки",
+    "COMMENT_REDESIGN": "Comments/Comments.m интервалы, подложки, оформление ответов. Штатный рендерер фото и перевода",
     "EXTENDED_COMMENTS": "Comments/Input.h расширение ввода до 2200 символов. Серверный лимит не меняется",
     "DISABLE_AI_REPLIES": "Comments/Comments.m скрывает подсказки Tako и карточки идей в комментариях",
     "INBOX_READ_ALL": "Chat/ReadAll.m чаты и загруженные группы уведомлений, без подтверждения сервера по уведомлениям",

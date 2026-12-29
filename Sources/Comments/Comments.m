@@ -5,6 +5,7 @@
 #import "Translate.h"
 #import "Input.h"
 #import "CommentPhotos.h"
+#import "Style.h"
 #import "../Post/Formats.h"
 
 extern NSURL *LTStickerURL(id comment);
@@ -37,6 +38,45 @@ static void stickerButton(UIView *cell) {
 
 static char photoKey;
 static NSHashTable<UIView *> *commentCells;
+
+static char styleKey;
+
+static void styleCell(UIView *cell, BOOL enabled) {
+    UIView *card = objc_getAssociatedObject(cell, &styleKey);
+    if (!enabled && !card) return;
+    LTCommentStyle style = LTCommentStyleForCell(cell, enabled);
+    UIView *content = enabled ? LTObject(cell, @"contentView") : nil;
+    if (style == LTCommentPlain || ![content isKindOfClass:UIView.class] ||
+        ![content isDescendantOfView:cell] || content.bounds.size.width < 160 || content.bounds.size.height < 32) {
+        if (card) {
+            [card removeFromSuperview];
+            objc_setAssociatedObject(cell, &styleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    if (!card) {
+        card = [UIView new];
+        card.userInteractionEnabled = NO;
+        card.accessibilityElementsHidden = YES;
+        UIView *rail = [UIView new];
+        rail.layer.cornerRadius = 1;
+        rail.backgroundColor = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:0.55];
+        [card addSubview:rail];
+        objc_setAssociatedObject(cell, &styleKey, card, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        LTRecord(@"comments.style", 1);
+    }
+    // Leave TikTok's text, media, gestures and accessibility ordering untouched.
+    if (card.superview != content) [content insertSubview:card atIndex:0];
+    BOOL reply = style == LTCommentReply;
+    BOOL rtl = content.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat inset = reply ? 32 : 6;
+    card.frame = UIEdgeInsetsInsetRect(content.bounds, UIEdgeInsetsMake(2, rtl ? 6 : inset, 2, rtl ? inset : 6));
+    card.layer.cornerRadius = reply ? 10 : 14;
+    card.backgroundColor = reply ? UIColor.quaternarySystemFillColor : UIColor.tertiarySystemFillColor;
+    UIView *rail = card.subviews.firstObject;
+    rail.hidden = !reply;
+    if (reply) rail.frame = CGRectMake(rtl ? card.bounds.size.width - 6 : 4, 8, 2, card.bounds.size.height - 16);
+}
 
 static void photoButton(UIView *cell) {
     UIButton *button = objc_getAssociatedObject(cell, &photoKey);
@@ -145,6 +185,7 @@ void LTInstallComments(void) {
     LTRecord(@"comments.longInput", limit && editor ? 0 : -1);
     Class cells = object_getClass(NSClassFromString(@"TTKCommentNewCellABTestConfig"));
     // Keep the existing renderer for sticker, translation and photo controls.
+    LTRecord(@"comments.spacing", LTCommentSpacing(cells, prefs) ? 0 : -1);
     LTOverrideFlag(cells, @"commentPanelEnableNewFont", @"comments.typography", YES, prefs);
     LTOverrideFlag(cells, @"commentEnableMoreSpaceBetweenParagraph", @"comments.typography", YES, prefs);
     LTOverrideFlag(cells, @"longCommentShowAllEnable", @"comments.expand", YES, prefs);
@@ -170,6 +211,14 @@ void LTInstallComments(void) {
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.comments.transparency": @38}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isEqual:@"comments.typography"]) {
+                BOOL enabled = LTEnabled(@"comments.typography");
+                for (UIView *cell in commentCells.allObjects) {
+                    if (!enabled) styleCell(cell, NO);
+                    [cell setNeedsLayout];
+                }
+                return;
+            }
             if ([note.object isEqual:@"comments.photo"] || [note.object isEqual:@"comments.sticker"]) {
                 for (UIView *cell in commentCells.allObjects) [cell setNeedsLayout];
                 return;
@@ -200,11 +249,13 @@ void LTInstallComments(void) {
     LTRecord(@"comments.tooltip", tips ? 0 : -1);
     LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) {
         [commentCells addObject:cell];
+        styleCell(cell, LTEnabled(@"comments.typography"));
         flagForCell(cell);
         stickerButton(cell);
         photoButton(cell);
     });
     LTAfter(@"AWECommentPanelBaseCell", @"prepareForReuse", ^(id cell) {
+        styleCell(cell, NO);
         UILabel *label = objc_getAssociatedObject(cell, &flagKey);
         label.hidden = YES;
         UIButton *button = objc_getAssociatedObject(cell, &stickerKey);

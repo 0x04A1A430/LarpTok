@@ -11,7 +11,8 @@ static inline BOOL LTHorizontalMotion(double x, double y) {
 static inline BOOL LTNeedsTripleSpeed(id values) {
     if (![values isKindOfClass:NSArray.class] || ![values count]) return NO;
     BOOL hasNormal = NO, hasFast = NO;
-    for (id value in values) {
+    for (id raw in values) {
+        id value = raw;
         if ([value isKindOfClass:NSString.class]) value = [value stringByReplacingOccurrencesOfString:@"," withString:@"."];
         else if (![value isKindOfClass:NSNumber.class]) return NO;
         double rate = [value doubleValue];

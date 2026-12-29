@@ -50,6 +50,8 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/profile_stories.m Sources/Post/VideoSource.m -framework Foundation -o /tmp/ltprofilestories && /tmp/ltprofilestories
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/follow_search.m -framework Foundation -o /tmp/ltfollowsearch && /tmp/ltfollowsearch
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/streak_window.m -framework Foundation -o /tmp/ltstreakwindow && /tmp/ltstreakwindow
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/style.m -framework Foundation -o /tmp/ltstyle && /tmp/ltstyle
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/draft.m -framework Foundation -o /tmp/ltdraft && /tmp/ltdraft
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
