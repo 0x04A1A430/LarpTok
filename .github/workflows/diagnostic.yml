@@ -17,7 +17,7 @@ jobs:
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           mkdir -p build
           xcrun clang -target arm64-apple-ios15.0 -isysroot "$sdk" -fobjc-arc -fblocks -Os \
-            -dynamiclib -Wl,-install_name,@rpath/LarpTok.dylib -framework UIKit -framework Foundation \
+            -dynamiclib -Wl,-install_name,@rpath/LarpTok.dylib -framework UIKit -framework Foundation -framework CoreGraphics \
             Tools/LaunchProbe.m Sources/Runtime/Compatibility.m Sources/Feed/Rules.c -o build/LarpTok.dylib
           cd build
           xcrun lipo LarpTok.dylib -verify_arch arm64
