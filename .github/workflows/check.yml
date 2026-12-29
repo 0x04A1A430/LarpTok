@@ -11,6 +11,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
+      - run: clang -std=c11 -Wall -Wextra -Werror Sources/Feed/Rules.c Tests/feed.c -o /tmp/ltfeed && /tmp/ltfeed
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -18,7 +19,12 @@ jobs:
           mkdir -p build
           xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks \
             -c Sources/Entry.m -o build/Entry.o
+          xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks \
+            -c Sources/Feed/Adapter.m -o build/Adapter.o
+          xcrun clang -target "$target" -isysroot "$sdk" \
+            -c Sources/Feed/Rules.c -o build/Rules.o
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 \
             -emit-library -module-name LarpTok -o build/LarpTok.dylib \
-            Sources/Menu/*.swift Sources/Modules/*.swift build/Entry.o
+            Sources/Menu/*.swift Sources/Modules/*.swift Sources/Feed/*.swift \
+            build/Entry.o build/Adapter.o build/Rules.o
           xcrun lipo -verify_arch arm64 build/LarpTok.dylib

@@ -1,4 +1,5 @@
 build/
+feed-test.exe
 .theos/
 packages/
 __pycache__/

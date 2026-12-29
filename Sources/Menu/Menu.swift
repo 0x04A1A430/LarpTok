@@ -30,6 +30,7 @@ private struct LarpTokMenu: View {
 
     private var sections: [LTSection] {
         let modules = [
+            LTFeed.section(text),
             LTPreferences.section(text, language: $language, showAll: $showAll, theme: $theme),
             LTPalette.section(text, accent: $accent)
         ]

@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 extern void LTPresentMenu(UIWindow *window);
+extern void LTInstallFeed(void);
 
 @interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
 @end
@@ -35,6 +36,7 @@ static void LTAttach(UIWindow *window) {
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        LTInstallFeed();
         [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 LTAttach(note.object);
