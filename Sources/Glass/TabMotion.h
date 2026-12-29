@@ -1,6 +1,17 @@
 #pragma once
 #include <math.h>
 
+typedef enum {
+    LTTabSkip, LTTabHide, LTTabShow, LTTabRestore
+} LTTabAction;
+
+// A reused button can change type without a settings change.
+static inline LTTabAction LTTabVisibility(unsigned mask, long type, int hidden, int owned) {
+    if (hidden && !owned) return LTTabSkip;
+    if (type >= 0 && type <= 6 && (mask & (1u << type))) return LTTabHide;
+    return owned ? LTTabRestore : LTTabShow;
+}
+
 static inline int LTBarReservation(double offset, double height, double safe) {
     if (offset < 40 || height < 44 || height > 130 || safe < 0 || safe > height) return 0;
     return fabs(offset - height) < 1 || fabs(offset - (height - safe)) < 1;

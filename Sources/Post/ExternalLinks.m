@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "ExternalLinks.h"
+#import "LinkRequest.h"
 #if __has_include(<WebKit/WKNavigationDelegate.h>)
 #import <WebKit/WKNavigationDelegate.h>
 #import <WebKit/WKNavigationAction.h>
@@ -32,15 +33,14 @@ static BOOL optedIn(void) {
 static void openExternal(NSURL *url, void (^completion)(BOOL)) {
     // Both profile delegates can resolve the same tap. A failed external
     // launch must fall back locally, without another attempt by the caller.
-    static NSMutableSet *opening;
-    if (!opening) opening = [NSMutableSet set];
-    if ([opening containsObject:url]) { completion(NO); return; }
-    [opening addObject:url];
+    static NSMutableDictionary *opening;
+    if (!opening) opening = [NSMutableDictionary dictionary];
+    if (!LTBeginLink(opening, url, completion)) return;
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
         LTRecord(success ? @"media.externalBrowser" : @"media.externalFailed", 1);
-        completion(success);
+        LTFinishLink(opening, url, success);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            [opening removeObject:url];
+            [opening removeObjectForKey:url];
         });
     }];
 }

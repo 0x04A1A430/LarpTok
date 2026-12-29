@@ -2,6 +2,16 @@
 #include <assert.h>
 
 int main(void) {
+    unsigned mask = (1u << 2) | (1u << 6);
+    assert(LTTabVisibility(mask, 2, 0, 0) == LTTabHide);
+    assert(LTTabVisibility(mask, 6, 1, 1) == LTTabHide);
+    assert(LTTabVisibility(mask, 3, 1, 1) == LTTabRestore);
+    assert(LTTabVisibility(mask, 3, 0, 1) == LTTabRestore);
+    assert(LTTabVisibility(mask, 3, 1, 0) == LTTabSkip);
+    assert(LTTabVisibility(mask, 6, 1, 0) == LTTabSkip);
+    assert(LTTabVisibility(0, 6, 1, 1) == LTTabRestore);
+    assert(LTTabVisibility(mask, -1, 0, 0) == LTTabShow);
+    assert(LTTabVisibility(mask, 66, 0, 0) == LTTabShow);
     assert(LTBarReservation(83, 83, 34));
     assert(LTBarReservation(49, 83, 34));
     assert(LTBarReservation(49, 49, 0));

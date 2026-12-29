@@ -2,6 +2,7 @@
 #import "../Runtime/Visibility.h"
 
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *observed;
+static NSMutableSet<NSString *> *enabledKeys;
 static char savedAlpha;
 static BOOL collapsed;
 static __weak UIViewController *page;
@@ -18,7 +19,7 @@ static char stripKey;
 
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
-    if (LTEnabled(key) || (collapsed && [key hasPrefix:@"hide."])) {
+    if ([enabledKeys containsObject:key] || (collapsed && [key hasPrefix:@"hide."])) {
         // A reused cell or entrance animation can replace our zero with a new native alpha.
         if (!prior || view.alpha != 0)
             objc_setAssociatedObject(view, &savedAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -103,7 +104,7 @@ static void configureStrip(UIViewController *controller) {
     UIView *view = controller.viewIfLoaded;
     if (!view) return;
     UIStackView *strip = objc_getAssociatedObject(controller, &stripKey);
-    BOOL eye = LTEnabled(@"display.eye"), post = LTEnabled(@"display.post");
+    BOOL eye = [enabledKeys containsObject:@"display.eye"], post = [enabledKeys containsObject:@"display.post"];
     if (!eye && collapsed) toggleOverlay(NO);
     if (!strip && (eye || post)) {
         strip = [UIStackView new];
@@ -146,14 +147,22 @@ static void configureStrip(UIViewController *controller) {
         objc_setAssociatedObject(controller, &stripKey, strip, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (!strip) return;
-    strip.arrangedSubviews.firstObject.hidden = !eye;
-    [(UIButton *)strip.arrangedSubviews.firstObject setSelected:collapsed];
-    strip.arrangedSubviews.lastObject.hidden = !post;
-    strip.hidden = !eye && !post;
+    UIButton *toggle = (UIButton *)strip.arrangedSubviews.firstObject;
+    UIView *actions = strip.arrangedSubviews.lastObject;
+    if (toggle.hidden != !eye) toggle.hidden = !eye;
+    if (toggle.selected != collapsed) toggle.selected = collapsed;
+    if (actions.hidden != !post) actions.hidden = !post;
+    if (strip.hidden != (!eye && !post)) strip.hidden = !eye && !post;
+}
+
+static void refreshElement(NSString *key) {
+    if (LTEnabled(key)) [enabledKeys addObject:key];
+    else [enabledKeys removeObject:key];
 }
 
 void LTInstallElements(void) {
     observed = [NSMutableDictionary dictionary];
+    enabledKeys = [NSMutableSet set];
     bindReportButton();
     bindFeedExtras();
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -219,10 +228,18 @@ void LTInstallElements(void) {
     bind(@"AWEIMActivityStatusView", @"p_updateDot", @"dotView", @"chat.status");
     bind(@"AWEIMRecentActivityStatusView", @"p_updateLayout", @"labelBgView", @"chat.status");
     bind(@"AWEIMRecentActivityStatusView", @"p_updateLayout", @"timeLabel", @"chat.status");
+    // Layout callbacks can run many times per frame. Read preferences only on changes.
+    for (NSString *key in observed) refreshElement(key);
+    refreshElement(@"display.eye");
+    refreshElement(@"display.post");
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *key = note.object;
-            if ([key hasPrefix:@"display."]) configureStrip(page);
+            if (![key isKindOfClass:NSString.class]) return;
+            BOOL strip = [key isEqual:@"display.eye"] || [key isEqual:@"display.post"];
+            if (!strip && !observed[key]) return;
+            refreshElement(key);
+            if (strip) configureStrip(page);
             for (UIView *view in observed[key].allObjects) apply(view, key);
         }];
 }

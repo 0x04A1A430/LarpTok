@@ -313,11 +313,36 @@ private struct LTDetail: View {
     let rows: [String: LTRow]
     let text: LTLabels
 
-    private func changeClutter(_ hidden: Bool) {
-        for option in route.keys.compactMap({ rows[$0] }).flatMap(\.options) {
-            UserDefaults.standard.set(hidden, forKey: "larptok." + option.id)
-            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
+    @State private var previous: [String: Bool] = [:]
+
+    private var visibilityOptions: [LTOption] {
+        let keys = route.id == "elements.clutter"
+            ? ["elements.clutter", "elements.suggestions"]
+            : ["elements.hide", "elements.actions", "elements.chrome"]
+        return keys.compactMap { rows[$0] }.flatMap(\.options)
+    }
+
+    private func setVisibility(_ values: [String: Bool]) {
+        let prefs = UserDefaults.standard
+        var changed: [String] = []
+        for (id, value) in values where prefs.bool(forKey: "larptok." + id) != value {
+            prefs.set(value, forKey: "larptok." + id)
+            changed.append(id)
         }
+        for id in changed {
+            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: id)
+        }
+    }
+
+    private func changeVisibility(_ hidden: Bool) {
+        let prefs = UserDefaults.standard
+        var changes: [String: Bool] = [:]
+        for option in visibilityOptions where prefs.bool(forKey: "larptok." + option.id) != hidden {
+            changes[option.id] = hidden
+        }
+        guard !changes.isEmpty else { return }
+        previous = changes.mapValues { !$0 }
+        setVisibility(changes)
     }
 
     @ViewBuilder private var content: some View {
@@ -325,10 +350,20 @@ private struct LTDetail: View {
             rows[route.id]?.control
         } else {
             Form {
-                if route.id == "elements.clutter" {
+                if route.id == "elements.clutter" || route.id == "elements.hide" {
                     Section {
-                        Button(text("Скрыть всё в этом разделе", "Hide everything in this section")) { changeClutter(true) }
-                        Button(text("Вернуть как в TikTok", "Restore TikTok defaults")) { changeClutter(false) }
+                        Button(route.id == "elements.clutter"
+                               ? text("Скрыть подсказки и предложения", "Hide hints and suggestions")
+                               : text("Скрыть описание, кнопки и навигацию", "Hide captions, buttons and navigation")) {
+                            changeVisibility(true)
+                        }
+                        Button(text("Вернуть как в TikTok", "Restore TikTok defaults")) { changeVisibility(false) }
+                        if !previous.isEmpty {
+                            Button(text("Отменить последнее групповое изменение", "Undo last group change")) {
+                                setVisibility(previous)
+                                previous = [:]
+                            }.foregroundColor(.primary)
+                        }
                     }
                 }
                 ForEach(route.keys, id: \.self) { key in

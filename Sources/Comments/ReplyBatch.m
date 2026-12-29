@@ -11,6 +11,7 @@ static __weak UIViewController *panel;
 @property(nonatomic, strong) NSIndexPath *anchor;
 @property(nonatomic) CGFloat offset;
 @property(nonatomic) NSInteger section, total, retries;
+@property(nonatomic) NSUInteger missing;
 @property(nonatomic) BOOL positioned;
 @end
 
@@ -77,7 +78,7 @@ static UIView *replyView(UIView *root, CGRect area) {
     if (!self.active) { [self finish]; return; }
     NSInteger end = MIN(self.total, table.numberOfSections);
     if (self.section >= end) { [self finish]; return; }
-    LTReplyResult result = LTReplyFinished;
+    LTReplyResult result = LTReplyWaiting;
     CGRect rect = CGRectNull;
     for (int scanned = 0; scanned < LTReplyScanLimit && !table.hasUncommittedUpdates; ++scanned) {
         rect = [table rectForFooterInSection:self.section];
@@ -91,16 +92,18 @@ static UIView *replyView(UIView *root, CGRect area) {
         }
         rect = CGRectNull;
     }
-    if (CGRectIsNull(rect)) result = LTReplyWaiting;
-    else if (rect.size.height > 1) {
-        if (!self.positioned || !CGRectIntersectsRect(table.bounds, rect)) {
+    if (!CGRectIsNull(rect)) {
+        if (rect.size.height > 1 && (!self.positioned || !CGRectIntersectsRect(table.bounds, rect))) {
             self.positioned = YES;
             [table scrollRectToVisible:CGRectInset(rect, 0, -6) animated:NO];
-            result = LTReplyWaiting;
         } else {
-            UIView *footer = replyView(table, rect);
-            if (footer) result = LTStepReply(footer);
-            else if (self.retries < 2) result = LTReplyWaiting;
+            UIView *footer = rect.size.height > 1 ? replyView(table, rect) : nil;
+            if (footer) {
+                self.missing = 0;
+                result = LTStepReply(footer);
+            } else {
+                result = LTReplyMissingFooter(&_missing);
+            }
         }
     }
     NSString *status = result == LTReplyLimited ? LTTitle(@"Ожидание · Стоп", @"Waiting · Stop") : LTTitle(@"Стоп", @"Stop");
@@ -112,6 +115,7 @@ static UIView *replyView(UIView *root, CGRect area) {
     if (advance) {
         self.section++;
         self.positioned = NO;
+        self.missing = 0;
     }
     NSTimeInterval delay = result == LTReplyLimited ? 1 : result == LTReplySent ? 0.6 : 0.2;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

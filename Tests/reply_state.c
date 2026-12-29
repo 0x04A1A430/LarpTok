@@ -19,6 +19,21 @@ int main(void) {
         assert(index == (tick == 0 ? LTReplyScanLimit : 2 * LTReplyScanLimit));
     }
     size_t retries = 0;
+    // A visible footer disappears during insertion and returns on the same thread.
+    size_t missing = 0;
+    assert(!LTReplySkipEmpty(44, retries, true));
+    assert(!LTReplyAdvance(LTReplySent, &retries));
+    for (int i = 0; i < 5; ++i) {
+        assert(!LTReplySkipEmpty(0, retries, true));
+        assert(!LTReplyAdvance(LTReplyMissingFooter(&missing), &retries));
+    }
+    assert(!LTReplySkipEmpty(44, retries, true));
+    missing = 0;
+    assert(!LTReplyAdvance(LTReplySent, &retries) && !retries);
+    // A genuinely removed footer must not stall the batch.
+    for (int i = 0; i < 6; ++i)
+        assert(!LTReplyAdvance(LTReplyMissingFooter(&missing), &retries));
+    assert(LTReplyAdvance(LTReplyMissingFooter(&missing), &retries) && !retries);
     for (int i = 0; i < 39; ++i) assert(!LTReplyAdvance(LTReplyWaiting, &retries));
     for (int i = 0; i < 60; ++i) assert(!LTReplyAdvance(LTReplyLimited, &retries));
     assert(retries == 39);

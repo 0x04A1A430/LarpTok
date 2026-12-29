@@ -119,7 +119,12 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? LTSoundID(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
         BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || rules.hideTCM || checkShop) && LTFeedAdvertisement(item);
-        id ad = advertised && (rules.hideMovieAds || rules.hideTCM) ? LTObject(item, @"originAdInfo") : nil;
+        // VSA and rewarded placements can omit all generic ad flags.
+        BOOL fallback = rules.hideAds && !advertised;
+        BOOL shopping = (checkShop || fallback) && shopAd(item, advertised);
+        BOOL checkReward = rules.hideRewards || (fallback && !shopping);
+        id ad = checkReward || (advertised && (rules.hideMovieAds || rules.hideTCM)) ? LTObject(item, @"originAdInfo") : nil;
+        id reward = checkReward ? LTObject(ad, @"rewardADData") : nil;
         LTFeedPost post = {
             .sharedInChat = rules.keepChatPosts && sharedInChat(item),
             .soundID = sound.UTF8String,
@@ -127,11 +132,11 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
             .seconds = rules.minSeconds || rules.maxSeconds ? durationSeconds(LTObject(item, @"video")) : 0,
             .generated = rules.hideAI && LTFlag(LTObject(item, @"aigcInfoModel"), @"createByAI"),
             .advertisement = advertised,
-            .shopAd = checkShop && shopAd(item, advertised),
+            .shopAd = shopping,
             .shopProducts = rules.hideShopVideos && shopProducts(item),
             .commission = rules.hideCommission && LTCommissionPost(item),
             .movieLink = rules.hideMovieAds && advertised && LTMoviePromotion(item, ad),
-            .rewardAd = rules.hideRewards && LTObject(LTObject(item, @"originAdInfo"), @"rewardADData") != nil,
+            .rewardAd = reward != nil && reward != NSNull.null,
             .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),
             .tcm = rules.hideTCM && advertised && LTAppPromotion(ad),
             .location = rules.hidePOI && LTObject(LTObject(item, @"poiData"), @"poiId") != nil,

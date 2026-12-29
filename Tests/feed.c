@@ -120,6 +120,13 @@ int main(void) {
     assert(!LTShouldHide((LTFeedRules){.hideTCM = true}, post));
     assert(LTShouldHide((LTFeedRules){.hideRecommendations = true}, post));
     assert(LTShouldHide((LTFeedRules){.hideRewards = true}, post));
+    r = (LTFeedRules){.hideAds = true};
+    assert(LTShouldHide(r, (LTFeedPost){.rewardAd = true}));
+    assert(LTShouldHide(r, (LTFeedPost){.shopAd = true}));
+    assert(!LTShouldHide(r, (LTFeedPost){.shopProducts = true, .commission = true}));
+    assert(!LTShouldHide(r, (LTFeedPost){.recommendation = true, .movieLink = true}));
+    r.keepChatPosts = true;
+    assert(!LTShouldHide(r, (LTFeedPost){.sharedInChat = true, .rewardAd = true}));
     r = (LTFeedRules){.hideShopAds = true};
     post = (LTFeedPost){.advertisement = true};
     assert(!LTShouldHide(r, post));

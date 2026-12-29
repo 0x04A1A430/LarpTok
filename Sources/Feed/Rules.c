@@ -77,7 +77,7 @@ bool LTFeedMatches(LTFeedRules rules, LTFeedPost post, LTReasonHandler notify, v
         {"tcm", rules.hideTCM && post.advertisement && post.tcm},
         {"poi", rules.hidePOI && post.location && post.advertisement},
         {"ai", rules.hideAI && post.generated},
-        {"ads", rules.hideAds && post.advertisement},
+        {"ads", rules.hideAds && (post.advertisement || post.shopAd || post.rewardAd)},
         {"reposts", rules.hideReposts && post.repost},
         {"live", rules.hideLive && post.live},
         {"likes", post.likes >= 0 && post.likes < rules.minimumLikes},

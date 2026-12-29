@@ -123,6 +123,7 @@ static NSInteger positionRank(UIButton *button) {
         _backgrounds = [NSMapTable weakToStrongObjectsMapTable];
         _hidden = [NSHashTable weakObjectsHashTable];
         _selected = -1;
+        if (!style.enabled) return self;
         UIVisualEffect *effect = nil;
         Class glass = NSClassFromString(@"UIGlassEffect");
         SEL factory = NSSelectorFromString(@"effectWithStyle:");
@@ -139,6 +140,7 @@ static NSInteger positionRank(UIButton *button) {
         _surface.userInteractionEnabled = NO;
         _surface.clipsToBounds = YES;
         _highlight = [UIView new];
+        _highlight.accessibilityIdentifier = @"LarpTok.GlassHighlight";
         [self updateColors];
         [_surface.contentView addSubview:_highlight];
     }
@@ -164,6 +166,12 @@ static NSInteger positionRank(UIButton *button) {
     view.hidden = YES;
 }
 
+- (void)reveal:(UIView *)view {
+    if (![self.hidden containsObject:view]) return;
+    [self.hidden removeObject:view];
+    if (view.hidden) view.hidden = NO;
+}
+
 - (void)place:(UIView *)view frame:(CGRect)frame {
     if (CGRectEqualToRect(view.frame, frame)) return;
     NSValue *last = [self.placed objectForKey:view];
@@ -185,6 +193,7 @@ static NSInteger positionRank(UIButton *button) {
     if (![view isKindOfClass:UIView.class] || view == self.surface) return;
     for (UIButton *button in buttons) {
         if ([button isDescendantOfView:view]) {
+            [self reveal:view];
             [self clearBackdrop:view];
             return;
         }
@@ -227,28 +236,37 @@ static void layoutGlass(UITabBar *bar) {
     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
     if (state.busy) return;
     [bars addObject:bar];
-    NSArray *allButtons = LTObject(bar, @"buttons");
-    CGFloat width = CGRectGetWidth(bar.bounds), height = CGRectGetHeight(bar.bounds);
     BOOL floating = style.enabled;
     if (state && state.floating != floating) {
         [state restore:bar];
         state = nil;
     }
+    if (!floating && !style.hidden && !style.labels && !style.reordered) {
+        [state restore:bar];
+        return;
+    }
+    NSArray *allButtons = LTObject(bar, @"buttons");
+    CGFloat width = CGRectGetWidth(bar.bounds), height = CGRectGetHeight(bar.bounds);
     if (width < 300 || height < 44 ||
         ![allButtons isKindOfClass:NSArray.class]) {
         [state restore:bar];
         return;
     }
     NSMutableArray *buttons = [NSMutableArray array], *excluded = [NSMutableArray array];
+    NSMutableArray *restored = nil;
     for (UIButton *button in allButtons) {
         if (![button isKindOfClass:UIButton.class] || ![button isDescendantOfView:bar]) {
             [state restore:bar];
             return;
         }
-        if (button.hidden && ![state.hidden containsObject:button]) continue;
         NSInteger type = style.hidden ? tabType(button) : -1;
-        if (type >= 0 && type <= 6 && (style.hidden & (1u << type))) [excluded addObject:button];
-        else [buttons addObject:button];
+        LTTabAction action = LTTabVisibility(style.hidden, type, button.hidden, [state.hidden containsObject:button]);
+        if (action == LTTabSkip) continue;
+        if (action == LTTabRestore) {
+            if (!restored) restored = [NSMutableArray array];
+            [restored addObject:button];
+        }
+        [(action == LTTabHide ? excluded : buttons) addObject:button];
     }
     if ((!buttons.count && !excluded.count) || buttons.count > 6 ||
         (!floating && !excluded.count && !style.labels && !style.reordered)) {
@@ -269,6 +287,7 @@ static void layoutGlass(UITabBar *bar) {
         if (bar.window) [LTActiveFeed().viewIfLoaded setNeedsLayout];
     }
     state.busy = YES;
+    for (UIButton *button in restored) [state reveal:button];
     for (UIButton *button in excluded) [state conceal:button];
     if (!buttons.count) {
         state.visible = @[];

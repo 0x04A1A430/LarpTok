@@ -1,10 +1,30 @@
 #import "../Sources/Post/ExternalLinks.h"
+#import "../Sources/Post/LinkRequest.h"
 #include <assert.h>
 
 int main(void) {
     @autoreleasepool {
         NSString *article = @"https://journal.example.org/articles/123";
         NSURL *url = [NSURL URLWithString:article];
+        NSMutableDictionary *requests = [NSMutableDictionary dictionary];
+        __block NSInteger opened = 0, fallback = 0;
+        LTLinkResult resolve = ^(BOOL ok) {
+            if (ok) opened++;
+            else fallback++;
+        };
+        assert(LTBeginLink(requests, url, resolve));
+        assert(!LTBeginLink(requests, [NSURL URLWithString:article], resolve));
+        assert(!opened && !fallback);
+        LTFinishLink(requests, url, YES);
+        assert(opened == 2 && !fallback);
+        LTFinishLink(requests, url, NO);
+        assert(!LTBeginLink(requests, url, resolve));
+        assert(opened == 3 && !fallback);
+        [requests removeObjectForKey:url];
+        assert(LTBeginLink(requests, url, resolve));
+        LTFinishLink(requests, url, NO);
+        assert(!LTBeginLink(requests, url, resolve));
+        assert(opened == 3 && fallback == 2);
         assert([LTDirectWebLink(article) isEqual:url]);
         assert([LTDirectWebLink(url) isEqual:url]);
         assert([LTStickerDestination(nil, url) isEqual:url]);

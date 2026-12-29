@@ -14,6 +14,12 @@ static inline bool LTReplySkipEmpty(double height, size_t retries, bool position
 
 enum { LTReplyScanLimit = 12 };
 
+// UIKit can temporarily remove a footer while inserting the next page. Count
+// consecutive missing views separately from scroll and network waits.
+static inline LTReplyResult LTReplyMissingFooter(size_t *missing) {
+    return ++*missing < 7 ? LTReplyWaiting : LTReplyFinished;
+}
+
 // Budget pauses are not failures. A stalled thread must not hold up the list.
 static inline bool LTReplyAdvance(LTReplyResult result, size_t *retries) {
     if (result == LTReplyLimited) return false;

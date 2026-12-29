@@ -22,6 +22,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) { (void)examined; hidden
 @property(nonatomic) _Bool isRepost, appStoreEnabled;
 @property(nonatomic) _Bool isAds, isBiddingAdVideo, isCPCAd, isNoAccountAd, isSoftAds, isAdsOrPseudoAds;
 @property(nonatomic, strong) LTFeedFixture *originAdInfo;
+@property(nonatomic) _Bool isVSA, hasProductsOfVSA;
+@property(nonatomic, strong) id rewardADData;
 @property(nonatomic) int64_t userId, itemId;
 @end
 @implementation LTFeedFixture @end
@@ -74,6 +76,18 @@ static void checkAdPage(void) {
     [page.awemeList addObject:last];
     assert(page.awemeList.lastObject == last && backing.count == 2 && hiddenCount == 1);
     assert(page.awemeList.firstObject == first);
+    AWEAwemeModel *shop = [AWEAwemeModel new], *reward = [AWEAwemeModel new];
+    shop.isVSA = YES;
+    shop.hasProductsOfVSA = YES;
+    reward.originAdInfo = [LTFeedFixture new];
+    reward.originAdInfo.rewardADData = [NSObject new];
+    AWEAwemeModel *organic = [AWEAwemeModel new];
+    organic.hasProductsOfVSA = YES;
+    organic.originAdInfo = [LTFeedFixture new];
+    organic.originAdInfo.rewardADData = NSNull.null;
+    [backing addObjectsFromArray:@[shop, organic, reward]];
+    assert(([page.awemeList isEqual:@[first, last, organic]]));
+    assert(page.awemeList == backing && hiddenCount == 3);
 }
 
 static void checkFeedSignals(void) {

@@ -1,13 +1,14 @@
 #import "../Runtime.h"
 
-static __weak UIView *editing;
+static __weak UIView<UITextInputTraits> *editing;
 
 static void reloadKeyboard(void) {
-    UIView *field = editing;
-    if (field.isFirstResponder && field.window.isKeyWindow) [field reloadInputViews];
+    UIView<UITextInputTraits> *field = editing;
+    if (field.isFirstResponder && field.window.isKeyWindow && !field.isSecureTextEntry) [field reloadInputViews];
 }
 
 void LTInstallKeyboard(void) {
+    NSMutableArray<Class> *supported = [NSMutableArray array];
     for (NSString *name in @[@"TTKCommentInputTextView", @"AWEIMShareAndForwardInputTextView", @"TUXTextField",
                              @"TTKCIShareInputTextView", @"TTKProfileTextView", @"TTKRepostTextView",
                              @"AWEIMChangeChatNameTextField", @"TTKInboxBulletinBoardTextView",
@@ -22,6 +23,7 @@ void LTInstallKeyboard(void) {
         SEL sel = @selector(keyboardAppearance);
         Method method = LTMethod(cls, sel, "q16@0:8");
         if (!method) continue;
+        [supported addObject:cls];
         IMP prior = method_getImplementation(method);
         class_replaceMethod(cls, sel, imp_implementationWithBlock(^UIKeyboardAppearance(UIView<UITextInputTraits> *view) {
             if (NSThread.isMainThread && !view.isSecureTextEntry) {
@@ -43,7 +45,25 @@ void LTInstallKeyboard(void) {
         }
         LTRecord([@"appearance.keyboard." stringByAppendingString:name], 0);
     }
-    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
+    if (!supported.count) return;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    // UIKit may query keyboardAppearance before the field becomes first responder.
+    for (NSString *event in @[UITextViewTextDidBeginEditingNotification, UITextFieldTextDidBeginEditingNotification]) {
+        [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            UIView<UITextInputTraits> *field = note.object;
+            for (Class cls in supported) {
+                if (![field isKindOfClass:cls]) continue;
+                editing = field.isSecureTextEntry ? nil : field;
+                break;
+            }
+        }];
+    }
+    for (NSString *event in @[UITextViewTextDidEndEditingNotification, UITextFieldTextDidEndEditingNotification]) {
+        [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if (editing == note.object) editing = nil;
+        }];
+    }
+    [center addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if ([note.object isEqual:@"appearance.keyboard"]) reloadKeyboard();
         }];

@@ -8,6 +8,7 @@ static BOOL updatingTitle;
 
 static BOOL LTExcluded(id view) {
     if (![view isKindOfClass:UIView.class]) return NO;
+    if ([[(UIView *)view accessibilityIdentifier] isEqual:@"LarpTok.GlassHighlight"]) return YES;
     for (UIResponder *node = view; node; node = node.nextResponder) {
         if ([node isKindOfClass:UIAlertController.class] ||
             [node isKindOfClass:UIColorPickerViewController.class]) return YES;
