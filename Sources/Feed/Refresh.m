@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "Refresh.h"
 
 static __weak UIAlertController *pending;
 static __weak UIView *pendingSource;
@@ -79,17 +80,28 @@ static NSString *feedPage(UIViewController *owner) {
 }
 
 static BOOL downward(UIPanGestureRecognizer *pan) {
-    if (pan.state != UIGestureRecognizerStateChanged && pan.state != UIGestureRecognizerStateEnded) return NO;
+    static char trackedKey;
+    BOOL changed = pan.state == UIGestureRecognizerStateChanged;
+    BOOL ended = pan.state == UIGestureRecognizerStateEnded;
+    BOOL tracked = objc_getAssociatedObject(pan, &trackedKey) != nil;
+    if (!changed && tracked) objc_setAssociatedObject(pan, &trackedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!changed && !ended) return NO;
     CGPoint delta = [pan translationInView:pan.view];
-    return delta.y > fabs(delta.x);
+    BOOL down = LTFeedPullDirection(delta.x, delta.y, ended, tracked);
+    if (changed && down != tracked)
+        objc_setAssociatedObject(pan, &trackedKey, down ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return down;
 }
 
 static BOOL confirmFeed(UIViewController *owner, dispatch_block_t perform) {
-    if (!NSThread.isMainThread || owner != pullingFeed) return NO;
+    if (!NSThread.isMainThread || !owner || owner != pullingFeed) return NO;
     NSString *page = [feedPage(owner) copy];
     if (!page) return NO;
+    id container = LTObject(owner, @"contentViewController");
+    id current = LTObject(container, @"currentFeedVC");
     confirm(owner.viewIfLoaded, @"confirm.refreshFeed", LTTitle(@"Обновить ленту?", @"Refresh the feed?"), ^{
-        if ([page isEqualToString:feedPage(owner)]) perform();
+        if (container == LTObject(owner, @"contentViewController") &&
+            current == LTObject(container, @"currentFeedVC") && [page isEqualToString:feedPage(owner)]) perform();
         else callIfPresent(owner, @"cancelRefreshing");
     }, ^{ callIfPresent(owner, @"cancelRefreshing"); });
     return YES;
@@ -102,8 +114,11 @@ static void installFeedPull(void) {
     SEL refresh = NSSelectorFromString(@"refreshWithType:completion:");
     Method gesture = LTMethod(cls, pan, "v24@0:8@16");
     Method method = LTMethod(cls, refresh, "v32@0:8q16@?24");
+    Class animation = NSClassFromString(@"AWEFeedRefreshAnimation_UILoading");
+    SEL drag = NSSelectorFromString(@"dragToEndWithProgress:refreshBlock:");
+    Method finish = LTMethod(animation, drag, "v32@0:8d16@?24");
     NSArray *entryPoints = @[@"refreshWithCompletion:", @"refreshAndClearWithCompletion:"];
-    BOOL supported = method != NULL;
+    BOOL supported = method || finish;
     for (NSString *name in entryPoints) {
         if (LTMethod(cls, NSSelectorFromString(name), "B24@0:8@?16")) supported = YES;
     }
@@ -123,6 +138,19 @@ static void installFeedPull(void) {
         @try { handle(owner, pan, sender); }
         @finally { pullingFeed = prior; }
     }), method_getTypeEncoding(gesture));
+    // 48.3.0 hands the actual refresh to a block which later calls the
+    // container's animatedRefreshWithType:completion: outside the pan scope.
+    if (finish) {
+        void (*endDrag)(id, SEL, double, dispatch_block_t) = (void *)method_getImplementation(finish);
+        class_replaceMethod(animation, drag, imp_implementationWithBlock(^(id indicator, double progress, dispatch_block_t block) {
+            UIViewController *owner = NSThread.isMainThread ? pullingFeed : nil;
+            if (owner && block && LTObject(owner, @"refreshAnimation") == indicator && confirmFeed(owner, ^{
+                if (LTObject(owner, @"refreshAnimation") == indicator) endDrag(indicator, drag, progress, block);
+                else callIfPresent(owner, @"cancelRefreshing");
+            })) return;
+            endDrag(indicator, drag, progress, block);
+        }), method_getTypeEncoding(finish));
+    }
     // Gate the outer request before TikTok schedules asynchronous work. During
     // replay the pan has returned, so nested refresh calls pass through.
     for (NSString *name in entryPoints) {
@@ -144,7 +172,7 @@ static void installFeedPull(void) {
 }
 
 static __weak UIView *pullingHeader;
-static __weak UIView *draggedHeader;
+static char draggedKey, requestKey;
 
 static BOOL inboxHeader(UIView *header, UIScrollView *scroll) {
     if (![scroll isKindOfClass:UIScrollView.class] || !scroll.window) return NO;
@@ -164,7 +192,10 @@ static void installInboxPull(void) {
     Method method = LTMethod(cls, sel, "v16@0:8");
     SEL offset = NSSelectorFromString(@"scrollViewContentOffsetDidChange:");
     Method change = LTMethod(cls, offset, "v24@0:8@16");
-    BOOL available = method && change && LTMethod(cls, NSSelectorFromString(@"endRefreshing"), "v16@0:8");
+    SEL state = NSSelectorFromString(@"state");
+    SEL reset = NSSelectorFromString(@"setState:");
+    BOOL available = method && change && LTMethod(cls, state, "q16@0:8") &&
+        LTMethod(cls, reset, "v24@0:8q16");
     LTRecord(key, available ? 0 : -1);
     if (!available) return;
     void (*observe)(id, SEL, id) = (void *)method_getImplementation(change);
@@ -176,33 +207,51 @@ static void installInboxPull(void) {
         UIView *prior = pullingHeader;
         pullingHeader = nil;
         UIScrollView *scroll = LTObject(header, @"scrollView");
-        // The recognizer can already be reset on the first offset after release.
-        BOOL dragged = draggedHeader == header;
-        if (dragged) draggedHeader = nil;
-        if ([scroll isKindOfClass:UIScrollView.class] && scroll.contentOffset.y < -scroll.adjustedContentInset.top) {
+        BOOL tracked = objc_getAssociatedObject(header, &draggedKey) != nil;
+        BOOL keep = NO;
+        if ([scroll isKindOfClass:UIScrollView.class] && (tracked || scroll.contentOffset.y < -scroll.adjustedContentInset.top) &&
+            LTEnabled(key) && inboxHeader(header, scroll)) {
             UIPanGestureRecognizer *pan = scroll.panGestureRecognizer;
-            BOOL release = dragged && scroll.decelerating && pan.state == UIGestureRecognizerStatePossible;
-            if ((release || downward(pan)) && LTEnabled(key) && inboxHeader(header, scroll)) {
-                if (pan.state == UIGestureRecognizerStateChanged) draggedHeader = header;
+            BOOL down = downward(pan);
+            BOOL released = pan.state == UIGestureRecognizerStatePossible || pan.state == UIGestureRecognizerStateEnded;
+            BOOL cancelled = pan.state == UIGestureRecognizerStateCancelled || pan.state == UIGestureRecognizerStateFailed;
+            keep = down && pan.state == UIGestureRecognizerStateChanged && scroll.contentOffset.y < -scroll.adjustedContentInset.top;
+            Method getter = LTMethod(object_getClass(header), state, "q16@0:8");
+            BOOL armed = getter && ((NSInteger (*)(id, SEL))method_getImplementation(getter))(header, state) == 2;
+            if (LTInboxPullRelease(armed, tracked, down, released, cancelled))
                 pullingHeader = header;
-            }
         }
+        if (tracked != keep) objc_setAssociatedObject(header, &draggedKey, keep ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         @try { observe(header, offset, info); }
         @finally { pullingHeader = prior; }
     }), method_getTypeEncoding(change));
     void (*original)(id, SEL) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIView *header) {
-        if (!NSThread.isMainThread || header != pullingHeader) {
+        Method setter = LTMethod(object_getClass(header), reset, "v24@0:8q16");
+        if (!NSThread.isMainThread || header != pullingHeader || !setter) {
+            // A programmatic refresh supersedes a pending pull, even if it
+            // finishes before the user answers the alert.
+            if (NSThread.isMainThread && objc_getAssociatedObject(header, &requestKey))
+                objc_setAssociatedObject(header, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             original(header, sel);
             return;
         }
-        if (draggedHeader == header) draggedHeader = nil;
+        objc_setAssociatedObject(header, &draggedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // Disarm synchronously. An asynchronous endRefreshing leaves state 2
+        // for the next bounce frame and would start a second request.
+        ((void (*)(id, SEL, NSInteger))method_getImplementation(setter))(header, reset, 1);
+        if (pendingSource == header && pending.presentingViewController) return;
+        id token = [NSObject new];
+        objc_setAssociatedObject(header, &requestKey, token, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UIScrollView *scroll = LTObject(header, @"scrollView");
         confirm(header, key, LTTitle(@"Обновить сообщения?", @"Refresh messages?"), ^{
+            if (objc_getAssociatedObject(header, &requestKey) != token) return;
+            objc_setAssociatedObject(header, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             if (scroll == LTObject(header, @"scrollView") && inboxHeader(header, scroll) && !LTFlag(header, @"isRefreshing"))
                 original(header, sel);
         }, ^{
-            if (!LTFlag(header, @"isRefreshing")) callIfPresent(header, @"endRefreshing");
+            if (objc_getAssociatedObject(header, &requestKey) == token)
+                objc_setAssociatedObject(header, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         });
     }), method_getTypeEncoding(method));
 }

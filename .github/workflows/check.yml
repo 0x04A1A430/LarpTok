@@ -34,6 +34,7 @@ jobs:
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/tab_access.c -o /tmp/lttabs && /tmp/lttabs
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/areas.m -framework Foundation -o /tmp/ltareas && /tmp/ltareas
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/links.m -framework Foundation -o /tmp/ltlinks && /tmp/ltlinks
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/external_routes.m -framework Foundation -o /tmp/ltexternal && /tmp/ltexternal
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/ring.m -framework Foundation -o /tmp/ltring && /tmp/ltring
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/VideoSource.m Tests/profile.m -framework Foundation -o /tmp/ltprofile && /tmp/ltprofile
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/media.c -o /tmp/ltmedia && /tmp/ltmedia
@@ -44,6 +45,7 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/preview.m -framework Foundation -o /tmp/ltpreview && /tmp/ltpreview
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/chatlock.m -framework Foundation -o /tmp/ltchatlock && /tmp/ltchatlock
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/clip.c -o /tmp/ltclip && /tmp/ltclip
+      - run: clang -std=c11 -Wall -Wextra -Werror Tests/refresh.c -o /tmp/ltrefresh && /tmp/ltrefresh
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/wallpaper.m -framework Foundation -o /tmp/ltwallpaper && /tmp/ltwallpaper
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/folders.m -framework Foundation -o /tmp/ltfolders && /tmp/ltfolders
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/activity.m -framework Foundation -o /tmp/ltactivity && /tmp/ltactivity
