@@ -2,17 +2,25 @@
 #import "../ModelAccess.h"
 #import "../Runtime/Visibility.h"
 
-// Keep the response and pagination cursor intact. These two getters return
-// read-only arrays, unlike the mutable list used by the reply loader.
+static inline BOOL LTGeneratedComment(id item, Class helper, Method predicate) {
+    if (predicate && ((_Bool (*)(id, SEL, id))method_getImplementation(predicate))(
+            helper, NSSelectorFromString(@"isTakoGeneratedComment:"), item)) return YES;
+    // The gate can be unavailable before the comment plugin has loaded.
+    // Never use replyToTako, which also marks people's replies.
+    SEL flag = NSSelectorFromString(@"isTakoGenerated");
+    Method getter = LTMethod(object_getClass(item), flag, "q16@0:8");
+    return getter && ((NSInteger (*)(id, SEL))method_getImplementation(getter))(item, flag) == 1;
+}
+
+// Leave mutable pagination lists intact. Filter only read-only response snapshots.
 static inline BOOL LTFilterTakoReplies(Class owner, NSString *getter, Class model, Class helper,
                                        NSUserDefaults *prefs) {
     SEL read = NSSelectorFromString(getter);
     SEL check = NSSelectorFromString(@"isTakoGeneratedComment:");
     Method source = LTMethod(owner, read, "@16@0:8");
     Method predicate = LTMethod(object_getClass(helper), check, "B24@0:8@16");
-    if (!source || !predicate || !model) return NO;
+    if (!source || !model || (!predicate && !LTMethod(model, NSSelectorFromString(@"isTakoGenerated"), "q16@0:8"))) return NO;
     id (*original)(id, SEL) = (void *)method_getImplementation(source);
-    _Bool (*generated)(id, SEL, id) = (void *)method_getImplementation(predicate);
     class_replaceMethod(owner, read, imp_implementationWithBlock(^id(id object) {
         NSArray *items = original(object, read);
         if (![items isKindOfClass:NSArray.class] || !items.count || ![prefs boolForKey:@"larptok.comments.hideAI"])
@@ -20,7 +28,7 @@ static inline BOOL LTFilterTakoReplies(Class owner, NSString *getter, Class mode
         NSMutableIndexSet *hidden = nil;
         NSUInteger index = 0;
         for (id item in items) {
-            if ([item isKindOfClass:model] && generated(helper, check, item)) {
+            if ([item isKindOfClass:model] && LTGeneratedComment(item, helper, predicate)) {
                 if (!hidden) hidden = [NSMutableIndexSet indexSet];
                 [hidden addIndex:index];
             }
@@ -40,16 +48,28 @@ static inline BOOL LTConfigureLongEditor(Class cls, NSUserDefaults *prefs) {
     return hint && lines;
 }
 
-// Only affect the editor. Zero and sentinel values belong to the native configuration.
+// The Swift input model uses Int. The two Objective-C configuration getters
+// use NSUInteger. Preserve native zero, negative and unlimited values.
+static inline NSInteger LTCommentCount(NSInteger limit, NSUserDefaults *prefs) {
+    return limit > 0 && limit < 2200 && [prefs boolForKey:@"larptok.comments.longInput"] ? 2200 : limit;
+}
+
 static inline BOOL LTLongCommentLimit(Class cls, NSString *getter, NSUserDefaults *prefs) {
     SEL sel = NSSelectorFromString(getter);
-    Method method = LTMethod(cls, sel, "Q16@0:8");
+    Method method = LTMethod(cls, sel, "q16@0:8");
+    if (method) {
+        NSInteger (*original)(id, SEL) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^NSInteger(id owner) {
+            return LTCommentCount(original(owner, sel), prefs);
+        }), method_getTypeEncoding(method));
+        return YES;
+    }
+    method = LTMethod(cls, sel, "Q16@0:8");
     if (!method) return NO;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^NSUInteger(id owner) {
         NSUInteger limit = ((NSUInteger(*)(id,SEL))prior)(owner, sel);
-        if (!limit || limit >= 2200 || ![prefs boolForKey:@"larptok.comments.longInput"]) return limit;
-        return 2200;
+        return limit >= 2200 ? limit : (NSUInteger)LTCommentCount((NSInteger)limit, prefs);
     }), method_getTypeEncoding(method));
     return YES;
 }

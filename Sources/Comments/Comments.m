@@ -183,7 +183,9 @@ void LTInstallComments(void) {
     Class longInput = object_getClass(NSClassFromString(@"TTKCommentInputLongCommentOptConfig"));
     BOOL editor = LTLongCommentLimit(longInput, @"maxInputLimit", prefs);
     if (editor) LTRecord(@"comments.longEditor", LTConfigureLongEditor(longInput, prefs) ? 0 : -1);
-    LTRecord(@"comments.longInput", limit && editor ? 0 : -1);
+    BOOL inputCount = LTLongCommentLimit(NSClassFromString(@"_TtC17TikTokCommentImpl25CommentInputDataViewModel"),
+                                         @"maxInputCount", prefs);
+    LTRecord(@"comments.longInput", limit && editor && inputCount ? 0 : -1);
     Class cells = object_getClass(NSClassFromString(@"TTKCommentNewCellABTestConfig"));
     // Both renderers use the same style, so no renderer switch is needed.
     LTRecord(@"comments.spacing", LTCommentSpacing(cells, prefs) ? 0 : -1);
@@ -207,6 +209,8 @@ void LTInstallComments(void) {
     Class tako = NSClassFromString(@"TTKCommentTakoGateHelper");
     BOOL roots = LTFilterTakoReplies(NSClassFromString(@"AWECommentResponseModel"), @"commentArray", model, tako, prefs);
     BOOL nested = LTFilterTakoReplies(model, @"replyComments", model, tako, prefs);
+    LTFilterTakoReplies(NSClassFromString(@"TTKRepostCommentInfo"), @"replies", model, tako, prefs);
+    LTFilterTakoReplies(NSClassFromString(@"_TtC17TikTokRepostModel23RepostReplyListResponse"), @"replies", model, tako, prefs);
     LTRecord(@"comments.hideAI", roots && nested ? 0 : -1);
     Class ideas = object_getClass(NSClassFromString(@"TTKCommentInspirationHelper"));
     LTOverrideFlag(ideas, @"enableInspirationCard", @"comments.hideAI", NO, prefs);
