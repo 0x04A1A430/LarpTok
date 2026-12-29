@@ -23,6 +23,7 @@ static bool matches(const char *list, const char *value, bool exact) {
 }
 
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post) {
+    if (rules.keepChatPosts && post.sharedInChat) return false;
     if (post.published > 0 && (!rules.before || rules.before > rules.after)) {
         if (post.published < rules.after || (rules.before && post.published >= rules.before)) return true;
     }

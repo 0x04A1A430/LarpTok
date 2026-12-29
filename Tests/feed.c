@@ -11,6 +11,13 @@ int main(void) {
     assert(!LTShouldHide(r, post));
     r.keywords = "снег\nгорах";
     assert(LTShouldHide(r, post));
+    post.sharedInChat = true;
+    assert(LTShouldHide(r, post));
+    r.keepChatPosts = true;
+    assert(!LTShouldHide(r, post));
+    post.sharedInChat = false;
+    assert(LTShouldHide(r, post));
+    r.keepChatPosts = false;
     r.keywords = "лето в горах!";
     assert(!LTShouldHide(r, post));
     r.authors = "ale\nalexander\n@";
@@ -64,6 +71,12 @@ int main(void) {
     assert(!LTShouldHide(r, post));
     post.published = 99;
     assert(LTShouldHide(r, post));
+    r.keepChatPosts = true;
+    post.sharedInChat = true;
+    assert(!LTShouldHide(r, post));
+    r.keepChatPosts = false;
+    assert(LTShouldHide(r, post));
+    post.sharedInChat = false;
     post.published = 200;
     assert(LTShouldHide(r, post));
     post.published = 199;

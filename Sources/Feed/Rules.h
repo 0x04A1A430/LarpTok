@@ -17,6 +17,7 @@ typedef struct {
     const char *sounds;
     bool hideAI, hideAds, hideReposts;
     bool hideRewards, hideRecommendations, hideTCM, hidePOI;
+    bool keepChatPosts;
 } LTFeedRules;
 
 typedef struct {
@@ -33,6 +34,7 @@ typedef struct {
     const char *soundID;
     bool generated, advertisement, repost;
     bool rewardAd, recommendation, tcm, location;
+    bool sharedInChat;
 } LTFeedPost;
 
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post);

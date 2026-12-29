@@ -20,6 +20,12 @@ static int64_t countValue(id value) {
     return [value isKindOfClass:NSNumber.class] ? [value longLongValue] : -1;
 }
 
+static BOOL sharedInChat(id item) {
+    id conversation = LTObject(item, @"awe_conversationID");
+    return [conversation isKindOfClass:NSString.class] &&
+        [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+}
+
 static double durationSeconds(id video) {
     SEL sel = NSSelectorFromString(@"durationS");
     Method m = LTMethod(object_getClass(video), sel, "d16@0:8");
@@ -49,6 +55,7 @@ static NSArray *filtered(NSArray *items) {
     NSString *countries = normalized([prefs stringForKey:@"larptok.feed.countries"]);
     NSString *sounds = normalized([prefs stringForKey:@"larptok.feed.sounds"]);
     LTFeedRules rules = {
+        .keepChatPosts = [prefs boolForKey:@"larptok.display.keepFriends"],
         .sounds = sounds.UTF8String,
         .hideAI = [prefs boolForKey:@"larptok.feed.ai"],
         .hideAds = [prefs boolForKey:@"larptok.feed.ads"],
@@ -87,6 +94,7 @@ static NSArray *filtered(NSArray *items) {
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? normalized(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
         LTFeedPost post = {
+            .sharedInChat = rules.keepChatPosts && sharedInChat(item),
             .soundID = sound.UTF8String,
             .published = rules.after || rules.before ? publication(item) : 0,
             .seconds = rules.minSeconds || rules.maxSeconds ? durationSeconds(LTObject(item, @"video")) : 0,
