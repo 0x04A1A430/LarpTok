@@ -2,13 +2,14 @@
 #include <assert.h>
 
 @interface LTFollowUser : NSObject
-@property(nonatomic, copy) NSString *userID, *nickname, *mentionUniqueID, *uniqueIDForShow;
+@property(nonatomic, copy) NSString *userID, *nickname, *mentionUniqueID, *uniqueIDForShow, *displayName;
 @end
 @implementation LTFollowUser
 @end
 
 @interface TTKFanStarFollowerSectionModel : NSObject
-@property(nonatomic, copy) NSArray *users;
+@property(nonatomic, copy) NSArray *users, *loadedUsers;
+@property(nonatomic) _Bool showFollowerTruncationNoticeInOtherFollowerList;
 @end
 @implementation TTKFanStarFollowerSectionModel
 @end
@@ -86,9 +87,48 @@ int main(void) {
         assert(LTFilterFollowRows(rows, @"@dora").count == 1);
         assert(LTFilterFollowRows(rows, @"  ").count == 2);
         assert(!LTFilterFollowRows(rows, @"@missing").count);
+        list.director = director;
+        director.isSearching = YES;
+        assert(!LTLoadFollowPage(list, director));
+        director.isSearching = NO;
+        list.sections = @[fans];
         NSMutableArray *large = [NSMutableArray array];
-        for (NSInteger i = 0; i < 5100; i++) [large addObject:rows.firstObject];
-        [large addObject:rows.lastObject];
-        assert(LTFilterFollowRows(large, @"@dora").count == 1);
+        for (NSInteger i = 1; i <= 5001; i++) {
+            LTFollowUser *user = [LTFollowUser new];
+            user.userID = @(i).stringValue;
+            user.mentionUniqueID = [@"user" stringByAppendingString:user.userID];
+            user.nickname = @"Анна";
+            [large addObject:user];
+        }
+        fans.users = [large subarrayWithRange:NSMakeRange(0, 5000)];
+        assert(!LTFilterFollowRows(LTLoadedFollowRows(list), @"@user5001").count);
+        assert(LTLoadFollowPage(list, director));
+        list.isRequesting = NO;
+        fans.loadedUsers = large;
+        fans.users = [large subarrayWithRange:NSMakeRange(4999, 2)];
+        NSArray *all = LTLoadedFollowRows(list);
+        assert(all.count == 5001 && list.requests == 2);
+        assert(LTFilterFollowRows(all, @"@USER5001").count == 1);
+        assert(LTFilterFollowRows(all, @"анна").count == 5001);
+        assert([LTFilterFollowRows(all, @"@user5").firstObject[1] isEqual:@"user5"]);
+        assert([LTFilterFollowRows(all, @"@user1").firstObject[1] isEqual:@"user1"]);
+        fans.showFollowerTruncationNoticeInOtherFollowerList = YES;
+        assert(LTLoadedFollowRows(list).count == 2);
+        fans.showFollowerTruncationNoticeInOtherFollowerList = NO;
+        director.reachMaximumUserCount = YES;
+        assert(LTLoadedFollowRows(list).count == 2);
+        assert(!LTLoadFollowPage(list, director));
+        fans.users = large;
+        assert(LTFilterFollowRows(LTLoadedFollowRows(list), @"@user5001").count == 1);
+        director.reachMaximumUserCount = NO;
+        one.userID = two.userID = @"0";
+        one.nickname = nil;
+        one.displayName = @"José";
+        fans.loadedUsers = @[two, one];
+        fans.users = @[one, two];
+        NSArray *anonymous = LTLoadedFollowRows(list);
+        assert(anonymous.count == 2);
+        assert(LTFilterFollowRows(anonymous, @"Jose").count == 1);
+        assert(!LTFilterFollowRows(anonymous, @"@Jose").count);
     }
 }

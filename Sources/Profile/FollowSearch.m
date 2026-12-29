@@ -31,6 +31,9 @@ static NSString *viewerID(void) {
     search.searchTextField.leftViewMode = UITextFieldViewModeNever;
     search.delegate = self;
     self.search = search;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(validateList:) name:@"LTOptionChanged" object:nil];
+    [center addObserver:self selector:@selector(validateList:) name:UIApplicationDidBecomeActiveNotification object:nil];
     self.tableView.tableHeaderView = search;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.paging = LTFollowPageState(self.source, self.director);
@@ -41,6 +44,11 @@ static NSString *viewerID(void) {
 - (void)close {
     self.revision++;
     [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)validateList:(NSNotification *)note {
+    if ([note.name isEqual:@"LTOptionChanged"] && ![note.object isEqual:@"profile.followSearch"]) return;
+    if (self.viewIfLoaded.window && !self.navigationController.isBeingDismissed) [self currentList];
 }
 
 - (BOOL)currentList {
@@ -89,6 +97,11 @@ static NSString *viewerID(void) {
             return;
         }
         NSArray *rows = LTLoadedFollowRows(panel.source);
+        // Request completion can precede the adapter's section update.
+        if (attempt < 3 && state != LTFollowUnavailable && [rows isEqual:panel.rows]) {
+            [panel awaitPage:attempt + 1];
+            return;
+        }
         panel.stalled = state == LTFollowBusy || (state == LTFollowReady && [rows isEqual:panel.rows]);
         panel.paging = state == LTFollowBusy ? LTFollowReady : state;
         panel.rows = rows;
@@ -119,7 +132,9 @@ static NSString *viewerID(void) {
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSArray *matches = LTFilterFollowRows(rows, term);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (weak.revision == revision) [weak displayRows:matches];
+                LTFollowSearch *panel = weak;
+                if (panel.revision == revision && panel.viewIfLoaded.window && [panel currentList])
+                    [panel displayRows:matches];
             });
         });
     });
@@ -164,7 +179,11 @@ static void updateSearch(UIViewController *page) {
     UIView *view = page.viewIfLoaded;
     if (!view) return;
     UIButton *button = objc_getAssociatedObject(view, &buttonKey);
-    if (!LTEnabled(@"profile.followSearch")) { button.hidden = YES; return; }
+    if (!LTEnabled(@"profile.followSearch")) {
+        [button removeFromSuperview];
+        objc_setAssociatedObject(view, &buttonKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
     if (!button) {
         __weak UIViewController *weak = page;
         UIAction *open = [UIAction actionWithHandler:^(UIAction *action) {
