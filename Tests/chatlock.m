@@ -43,6 +43,15 @@ int main(void) {
         assert(![item needShowContent]);
         NSDictionary *selected = @{@"enabled": @YES, @"selected": @YES, @"entries": @[@"a"], @"discreet": @YES};
         [prefs setObject:selected forKey:LTChatKey];
+        assert(!LTMaskLocalChat(all, @{}, @"activity"));
+        assert(!LTMaskLocalChat(nil, @{@"conversation_id": @"a"}, @"a"));
+        assert(!LTMaskLocalChat(@{@"enabled": @YES}, @{@"conversationID": @"a"}, @"a"));
+        assert(LTMaskLocalChat(selected, @{}, @"a"));
+        assert(LTMaskLocalChat(all, @{@"conversationId": @12}, @""));
+        assert(LTMaskLocalChat(selected, @{@"data": @{@"conversation_id": @"a"}}, @"b"));
+        assert(LTMaskLocalChat(selected, @{@"extra": @{@"conversationID": @"a"}}, nil));
+        assert(!LTMaskLocalChat(selected, @{@"extra": @"other", @"conversationID": @"b"}, nil));
+        assert(LTMaskLocalChat(selected, @{@"conversationID": NSNull.null}, nil));
         assert(LTNeedsChatLock(selected, nil) && ![item needShowContent]);
         item.conversationID = @"a";
         assert([LTChatID(item) isEqual:@"a"] && ![item needShowContent]);

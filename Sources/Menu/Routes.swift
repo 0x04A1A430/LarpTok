@@ -53,7 +53,8 @@ struct LTMenuGroup: Identifiable {
                             keys: ["preferences.appLock", "preferences.tabLocks"]),
                 LTMenuRoute(title: t("Язык и данные", "Language and data"),
                             keys: ["preferences.selected_language", "preferences.show_all_settings",
-                                   "preferences.history", "preferences.updates", "diagnostics.report", "palette.flex"])
+                                   "preferences.history", "preferences.updates", "palette.flex"]),
+                LTMenuRoute(title: t("Для разработчика", "Developer"), keys: ["diagnostics.report"])
             ])
         ]
     }

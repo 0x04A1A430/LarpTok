@@ -4,6 +4,7 @@
 @interface StreakFixture : NSObject
 @property(nonatomic) NSInteger remindAtTime, endAtTime, selfTimestamp;
 @property(nonatomic) _Bool isFakeModel, isEmptyModel;
+@property(nonatomic) _Bool enableStreak, enableStreakInlineMessage, enableStreakUnlockAnimation, enableStreakFromServer;
 @end
 @implementation StreakFixture
 @end
@@ -29,6 +30,13 @@ int main(void) {
         model.selfTimestamp = now;
         assert(!LTStreakDeadline(model, now, &scheduled) && !scheduled);
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+        assert(LTEnableStreakUI(StreakFixture.class, prefs));
+        assert(!model.enableStreak && !model.enableStreakInlineMessage);
+        [prefs setBool:YES forKey:@"larptok.chat.showStreak"];
+        assert(model.enableStreak && model.enableStreakInlineMessage && model.enableStreakUnlockAnimation);
+        assert(!model.enableStreakFromServer);
+        [prefs setBool:NO forKey:@"larptok.chat.showStreak"];
+        assert(!model.enableStreak && !model.enableStreakInlineMessage && !model.enableStreakUnlockAnimation);
         NSArray *rows = @[@{@"chat": @"one", @"end": @(now + 30)}, @{@"chat": @"two", @"end": @(now + 60)}];
         LTStreakMute(prefs, @"a", rows, YES, now);
         assert(!LTClaimStreakReminder(prefs, @"a", @"one", now, now + 30));
@@ -68,5 +76,26 @@ int main(void) {
         assert(updated != snapshot && updated.lastObject == later);
         assert([LTCurrentStreakRows(snapshot, updated) isEqual:@[a]]);
         assert(!LTCurrentStreakRows(snapshot, @[]).count);
+        NSDictionary *first = @{@"chat": @"x", @"start": @(now + 5), @"end": @(now + 30)};
+        NSDictionary *group = @{@"chat": @"y", @"start": @(now + 15), @"end": @(now + 60)};
+        NSMutableDictionary *queued = [@{@"x": first, @"y": group} mutableCopy];
+        assert(LTPruneStreaks(queued, nil, now) == now + 5);
+        assert(!LTActiveStreaks(queued, nil, now, 86400).count);
+        assert(!LTClaimStreakRows(prefs, @"c", queued.allValues, now).count);
+        assert(LTPruneStreaks(queued, nil, now + 5) == now + 15);
+        assert(LTActiveStreaks(queued, nil, now + 5, 86400).firstObject == first);
+        // Returning from background after both deadlines have entered the reminder window.
+        assert(!LTPruneStreaks(queued, nil, now + 16));
+        assert(LTClaimStreakRows(prefs, @"c", queued.allValues, now + 16).count == 2);
+        assert(!LTClaimStreakRows(prefs, @"c", queued.allValues, now + 17).count);
+        LTStreakMute(prefs, @"d", @[group], YES, now + 17);
+        assert([LTClaimStreakRows(prefs, @"d", queued.allValues, now + 17) isEqual:@[first]]);
+        NSDictionary *locked = @{@"enabled": @YES, @"selected": @YES, @"entries": @[@"y"]};
+        assert(!LTPruneStreaks(queued, locked, now + 18) && !queued[@"y"]);
+        assert(!LTPruneStreaks(queued, nil, now + 30) && !queued.count);
+        queued[@"x"] = first;
+        assert(!LTPruneStreaks(queued, @{@"enabled": @YES}, now) && !queued.count);
+        queued[@"x"] = @{@"start": @(now + 20), @"end": @(now + 10)};
+        assert(!LTPruneStreaks(queued, nil, now) && !queued.count);
     }
 }

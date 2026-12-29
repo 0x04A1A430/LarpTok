@@ -1,4 +1,5 @@
 #import "DraftMovie.h"
+#import "Draft.h"
 #import "../Runtime.h"
 #import <AVFoundation/AVFoundation.h>
 
@@ -8,7 +9,7 @@ static AVAudioMixInputParameters *volume(AVAssetTrack *track, float gain) {
     return params;
 }
 
-static AVAudioMix *mixAudio(AVMutableComposition *movie, AVAssetTrack *original, NSDictionary *mix,
+static AVAudioMix *mixAudio(AVMutableComposition *movie, AVAssetTrack *original, NSDictionary *mix, BOOL loop,
                             CMTime end, BOOL (^cancelled)(void), NSError **issue) {
     NSMutableArray *params = [NSMutableArray array];
     if (original) [params addObject:volume(original, [mix[@"original"] floatValue])];
@@ -20,22 +21,33 @@ static AVAudioMix *mixAudio(AVMutableComposition *movie, AVAssetTrack *original,
         if (!input || !asset.composable || asset.hasProtectedContent) return nil;
         CMTime at = CMTimeMakeWithSeconds([sound[@"at"] doubleValue], 60000);
         CMTime left = CMTimeSubtract(end, at);
-        if (CMTimeCompare(left, kCMTimeZero) <= 0) return nil;
+        if (CMTimeCompare(left, kCMTimeZero) <= 0) continue;
         double speed = [sound[@"speed"] doubleValue];
         CMTime start = CMTimeAdd(input.timeRange.start, CMTimeMakeWithSeconds([sound[@"start"] doubleValue], 60000));
         CMTime length = CMTimeMakeWithSeconds([sound[@"duration"] doubleValue], 60000);
-        length = CMTimeMinimum(length, CMTimeMultiplyByFloat64(left, speed));
         CMTimeRange trim = CMTimeRangeGetIntersection(input.timeRange, CMTimeRangeMake(start, length));
         if (!CMTIMERANGE_IS_VALID(trim) || !CMTIME_IS_NUMERIC(trim.duration) ||
             CMTimeCompare(trim.duration, kCMTimeZero) <= 0) return nil;
         // Separate tracks allow overlapping voiceovers and independently scaled music.
         AVMutableCompositionTrack *track = [movie addMutableTrackWithMediaType:AVMediaTypeAudio
             preferredTrackID:kCMPersistentTrackID_Invalid];
-        if (![track insertTimeRange:trim ofTrack:input atTime:at error:issue]) return nil;
-        CMTime target = CMTimeMinimum(left, CMTimeMultiplyByFloat64(trim.duration, 1 / speed));
-        if (CMTimeCompare(target, kCMTimeZero) <= 0) return nil;
-        if (CMTimeCompare(target, trim.duration))
-            [track scaleTimeRange:CMTimeRangeMake(at, trim.duration) toDuration:target];
+        LTDraftMusicPlan plan = LTDraftPlan(sound, CMTimeGetSeconds(trim.duration), CMTimeGetSeconds(left), loop);
+        if (!plan.passes) return nil;
+        CMTime target = CMTimeMinimum(left, CMTimeMakeWithSeconds(plan.duration, 60000));
+        CMTime required = CMTimeMultiplyByFloat64(target, speed);
+        CMTime inserted = kCMTimeZero;
+        for (NSUInteger i = 0; i < plan.passes; ++i) {
+            if (cancelled()) return nil;
+            CMTime piece = CMTimeMinimum(trim.duration, CMTimeSubtract(required, inserted));
+            if (CMTimeCompare(piece, kCMTimeZero) <= 0) break;
+            if (![track insertTimeRange:CMTimeRangeMake(trim.start, piece) ofTrack:input
+                                  atTime:CMTimeAdd(at, inserted) error:issue]) return nil;
+            inserted = CMTimeAdd(inserted, piece);
+        }
+        if (CMTimeCompare(inserted, kCMTimeZero) <= 0) return nil;
+        // Scale the assembled track once so rounding cannot accumulate between repeats.
+        if (CMTimeCompare(target, inserted))
+            [track scaleTimeRange:CMTimeRangeMake(at, inserted) toDuration:target];
         [params addObject:volume(track, [sound[@"gain"] floatValue])];
     }
     AVMutableAudioMix *audio = [AVMutableAudioMix audioMix];
@@ -106,7 +118,7 @@ static AVAssetExportSession *assemble(NSDictionary *snapshot, BOOL (^cancelled)(
     if (!steps.count || cancelled()) return nil;
     AVAudioMix *mix = nil;
     if (snapshot[@"mix"]) {
-        mix = mixAudio(movie, sound, snapshot[@"mix"], cursor, cancelled, issue);
+        mix = mixAudio(movie, sound, snapshot[@"mix"], [snapshot[@"repeatMusic"] boolValue], cursor, cancelled, issue);
         if (!mix) {
             if (issue && !*issue) *issue = [NSError errorWithDomain:@"LarpTok.Draft" code:1 userInfo:@{
                 NSLocalizedDescriptionKey:LTTitle(@"Не удалось добавить звук. Выберите сборку без дополнительных дорожек.",

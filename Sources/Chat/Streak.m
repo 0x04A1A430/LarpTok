@@ -1,76 +1,120 @@
 #import "../Runtime.h"
 #import "StreakWindow.h"
-#import "../Runtime/Visibility.h"
 
 extern UIViewController *LTVisibleChatPage(NSString *identifier);
 extern void LTShowStreakHub(void);
-extern void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTimeInterval end);
+extern NSMutableDictionary *LTStreakEntries(NSString *account);
 
 static NSTimer *pending;
+static __weak UILabel *activeBanner;
 
-static void checkReminder(id component, id updatedModel) {
-    if (!LTEnabled(@"chat.streakReminder")) return;
-    if (!NSThread.isMainThread) return;
+static void suspendReminders(void) {
+    [pending invalidate];
+    pending = nil;
+    [activeBanner removeFromSuperview];
+}
+
+static void resetReminders(void) {
+    suspendReminders();
+    [LTStreakEntries(nil) removeAllObjects];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LTStreakSessionReset" object:nil];
+}
+
+// One pending timer for the entire account. Never retain a chat controller
+// or model until its reminder time, and never wake the app in the background.
+static void refreshReminders(void) {
+    [pending invalidate];
+    pending = nil;
+    if (!LTEnabled(@"chat.streakReminder") || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    NSString *account = LTStreakAccount();
+    NSMutableDictionary *entries = LTStreakEntries(account);
+    if (!account || !entries.count) return;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    NSDictionary *locks = [prefs dictionaryForKey:LTChatKey];
+    NSTimeInterval next = LTPruneStreaks(entries, locks, now);
+    if (next) {
+        pending = [NSTimer scheduledTimerWithTimeInterval:next - now repeats:NO block:^(NSTimer *timer) {
+            if (timer == pending) refreshReminders();
+        }];
+        pending.tolerance = 0.5;
+    }
+    UIViewController *top = LTTopController(nil);
+    UIWindow *window = top.viewIfLoaded.window;
+    if (!window.isKeyWindow || window.windowLevel != UIWindowLevelNormal ||
+        window.windowScene.activationState != UISceneActivationStateForegroundActive ||
+        top.isBeingDismissed || [top isKindOfClass:UIAlertController.class]) return;
+    NSArray *claimed = LTClaimStreakRows(prefs, account, entries.allValues, now);
+    if (!claimed.count) return;
+    NSDictionary *row = claimed.firstObject;
+    UIViewController *page = claimed.count == 1 ? LTVisibleChatPage(row[@"chat"]) : nil;
+    NSString *message;
+    if (page) {
+        NSString *time = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:[row[@"end"] doubleValue]]
+            dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+        message = [NSString stringWithFormat:LTTitle(@"Серия истекает %@. Напишите в чат.", @"Streak ends %@. Send a message."), time];
+    } else {
+        page = top;
+        message = LTTitle(@"Проверьте истекающие серии в LarpTok.", @"Check expiring streaks in LarpTok.");
+    }
+    [activeBanner removeFromSuperview];
+    UILabel *banner = [UILabel new];
+    banner.text = message;
+    activeBanner = banner;
+    banner.textColor = UIColor.whiteColor;
+    banner.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.85];
+    banner.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    banner.textAlignment = NSTextAlignmentCenter;
+    banner.numberOfLines = 0;
+    banner.layer.cornerRadius = 14;
+    banner.clipsToBounds = YES;
+    banner.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:banner];
+    UILayoutGuide *safe = page.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [banner.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [banner.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [banner.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
+        [banner.heightAnchor constraintGreaterThanOrEqualToConstant:48]
+    ]];
+    LTRecord(@"chat.streakReminder", 1);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [banner removeFromSuperview];
+    });
+}
+
+static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
+    if (!NSThread.isMainThread || !LTEnabled(@"chat.streakReminder")) return;
     NSString *account = LTStreakAccount();
     if (!account) return;
     __weak id weak = component;
     dispatch_async(dispatch_get_main_queue(), ^{
         id owner = weak;
         if (!owner || !LTEnabled(@"chat.streakReminder") || ![account isEqual:LTStreakAccount()]) return;
-        id model = updatedModel ?: LTObject(owner, @"streakModel");
-        NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-        BOOL valid = updatedModel ? LTFlag(model, @"validityPeriod") : LTFlag(owner, @"hasValidStreak");
-        NSString *chat = LTObject(model, @"conversationID");
-        if (updatedModel && (![chat isKindOfClass:NSString.class] || ![chat isEqual:LTChatID(owner)])) return;
-        if (!valid && !chat) chat = LTChatID(owner);
+        id model = explicitUpdate ? updatedModel : LTObject(owner, @"streakModel");
+        NSString *chat = LTObject(model, @"conversationID") ?: LTChatID(owner);
+        if (![chat isKindOfClass:NSString.class] || !chat.length || chat.length > 256 ||
+            (explicitUpdate && ![chat isEqual:LTChatID(owner)])) return;
         UIViewController *page = LTVisibleChatPage(chat);
-        if (!page) return;
-        [pending invalidate];
-        pending = nil;
+        NSMutableDictionary *entries = LTStreakEntries(account);
+        if (!page && !entries[chat]) return;
+        BOOL valid = explicitUpdate ? LTFlag(model, @"validityPeriod") : LTFlag(owner, @"hasValidStreak");
+        NSTimeInterval now = NSDate.date.timeIntervalSince1970;
         NSTimeInterval scheduled = 0;
         NSTimeInterval end = valid ? LTStreakDeadline(model, now, &scheduled) : 0;
-        NSString *title = page.navigationItem.title ?: page.title;
-        LTUpdateStreakHub(account, chat, title, end);
-        if (LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) return;
-        // A chat can remain open across the reminder boundary without another model update.
-        if (scheduled) {
-            __weak id weakModel = updatedModel;
-            BOOL explicitModel = updatedModel != nil;
-            pending = [NSTimer scheduledTimerWithTimeInterval:scheduled - now repeats:NO block:^(NSTimer *timer) {
-                if (timer != pending) return;
-                pending = nil;
-                id current = weak, snapshot = weakModel;
-                if (!current || (explicitModel && !snapshot) || ![account isEqual:LTStreakAccount()] ||
-                    !LTVisibleChatPage(chat)) return;
-                checkReminder(current, snapshot);
-            }];
+        if (scheduled) end = LTStreakTime(model, @"endAtTime");
+        if (!end || LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) {
+            [entries removeObjectForKey:chat];
+        } else {
+            NSString *title = page.navigationItem.title ?: page.title ?: entries[chat][@"title"];
+            if (![title isKindOfClass:NSString.class] || !title.length)
+                title = LTTitle(@"Чат без названия", @"Untitled chat");
+            NSDictionary *row = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end),
+                                  @"start": @(LTStreakTime(model, @"remindAtTime"))};
+            if ([entries[chat] isEqual:row]) return;
+            entries[chat] = row;
         }
-        if (!end) return;
-        if (!LTClaimStreakReminder(NSUserDefaults.standardUserDefaults, account, chat, now, end)) return;
-        NSString *time = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:end]
-            dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
-        UILabel *banner = [UILabel new];
-        banner.text = [NSString stringWithFormat:LTTitle(@"Серия истекает %@. Напишите в чат.", @"Streak ends %@. Send a message."), time];
-        banner.textColor = UIColor.whiteColor;
-        banner.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.85];
-        banner.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        banner.textAlignment = NSTextAlignmentCenter;
-        banner.numberOfLines = 0;
-        banner.layer.cornerRadius = 14;
-        banner.clipsToBounds = YES;
-        banner.translatesAutoresizingMaskIntoConstraints = NO;
-        [page.view addSubview:banner];
-        UILayoutGuide *safe = page.view.safeAreaLayoutGuide;
-        [NSLayoutConstraint activateConstraints:@[
-            [banner.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-            [banner.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
-            [banner.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
-            [banner.heightAnchor constraintGreaterThanOrEqualToConstant:48]
-        ]];
-        LTRecord(@"chat.streakReminder", 1);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            [banner removeFromSuperview];
-        });
+        refreshReminders();
     });
 }
 
@@ -84,21 +128,33 @@ static NSString *metric(id model, NSString *getter, NSString *label) {
 }
 
 void LTInstallStreak(void) {
-    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) {
-            if ([note.object isEqual:@"chat.streakReminder"] && !LTEnabled(@"chat.streakReminder")) {
-                [pending invalidate];
-                pending = nil;
-            }
+            if ([note.object isEqual:@"chat.streakReminder"] && !LTEnabled(@"chat.streakReminder")) resetReminders();
         }];
+    for (NSString *event in @[@"didFinishLogin", @"didFinishLogout"]) {
+        LTAfter(@"TTKInboxWidgetViewController", event, ^(id owner) {
+            if (NSThread.isMainThread) resetReminders();
+            else dispatch_async(dispatch_get_main_queue(), ^{ resetReminders(); });
+        });
+    }
+    [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { suspendReminders(); }];
+    for (NSString *event in @[UIApplicationDidBecomeActiveNotification, UIApplicationSignificantTimeChangeNotification,
+                              UIWindowDidBecomeKeyNotification, @"LTChatLocksChanged"]) {
+        [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([event isEqual:@"LTChatLocksChanged"]) [activeBanner removeFromSuperview];
+            dispatch_async(dispatch_get_main_queue(), ^{ refreshReminders(); });
+        }];
+    }
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTStreakHub" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { LTShowStreakHub(); }];
     Class cls = NSClassFromString(@"AWEIMChatRoomStreakComponent");
     Class config = NSClassFromString(@"AWEIMConfigManager");
-    for (NSString *flag in @[@"enableStreakInlineMessage", @"enableStreakUnlockAnimation"])
-        LTOverrideFlag(config, flag, @"chat.showStreak", YES, NSUserDefaults.standardUserDefaults);
+    LTRecord(@"chat.showStreak", LTEnableStreakUI(config, NSUserDefaults.standardUserDefaults) ? 0 : -1);
     for (NSString *event in @[@"chatRoomDidSettle", @"streakDidUpdate"])
-        LTAfter(@"AWEIMChatRoomStreakComponent", event, ^(id owner) { checkReminder(owner, nil); });
+        LTAfter(@"AWEIMChatRoomStreakComponent", event, ^(id owner) { checkReminder(owner, nil, NO); });
     for (NSString *name in @[@"AWEIMChatRoomGroupChatTitleComponent", @"AWEIMChatRoomSingleChatTitleComponent"]) {
         Class title = NSClassFromString(name);
         SEL update = NSSelectorFromString(@"streakUpdateWithModel:");
@@ -107,7 +163,7 @@ void LTInstallStreak(void) {
         void (*original)(id, SEL, id) = (void *)method_getImplementation(callback);
         class_replaceMethod(title, update, imp_implementationWithBlock(^(id owner, id model) {
             original(owner, update, model);
-            if (model) checkReminder(owner, model);
+            checkReminder(owner, model, YES);
         }), method_getTypeEncoding(callback));
     }
     SEL sel = NSSelectorFromString(@"didTapStreakView");

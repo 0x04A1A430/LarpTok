@@ -56,8 +56,8 @@ void LTShowChatSettings(UIViewController *page, BOOL available, BOOL previews) {
         !enabled ? LTTitle(@"Выключено", @"Off") : selected ?
         [NSString stringWithFormat:LTTitle(@"Выбранные чаты (%lu)", @"Selected chats (%lu)"), (unsigned long)entries.count] :
         LTTitle(@"Все чаты", @"All chats");
-    NSString *hint = LTTitle(@"Защита действует в TikTok. Прочтение и системные уведомления не меняются.",
-                             @"Protection applies inside TikTok. Read receipts and system notifications are unaffected.");
+    NSString *hint = LTTitle(@"Скрытие действует внутри TikTok и для новых локальных уведомлений с распознанным чатом. Для push выберите в iOS «Показ миниатюр» → «Никогда». Это затронет весь TikTok.",
+                             @"Hides previews in TikTok and newly scheduled local alerts with an identified chat. For remote pushes, set Show Previews to Never in iOS. This affects all TikTok notifications.");
     if (!chat) hint = [hint stringByAppendingString:LTTitle(@" Для выбора откройте меню внутри чата.",
                                                             @" To select a chat, open this menu in it.")];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Защита чатов", @"Chat locks")
@@ -96,6 +96,15 @@ void LTShowChatSettings(UIViewController *page, BOOL available, BOOL previews) {
         BOOL discreet = [settings[@"discreet"] boolValue];
         if (previews) add(discreet ? LTTitle(@"Вернуть превью во входящих и баннерах", @"Restore inbox and banner previews") :
             LTTitle(@"Скрыть превью во входящих и баннерах", @"Hide inbox and banner previews"), @{@"discreet": @(!discreet)});
+        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Уведомления в iOS", @"iOS notification settings")
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                NSString *path = UIApplicationOpenSettingsURLString;
+                if (@available(iOS 15.4, *)) path = UIApplicationOpenNotificationSettingsURLString;
+                [UIApplication.sharedApplication openURL:[NSURL URLWithString:path] options:@{} completionHandler:^(BOOL ok) {
+                    if (!ok) notice(LTTitle(@"Откройте настройки iOS → Уведомления → TikTok.",
+                                            @"Open iOS Settings → Notifications → TikTok."));
+                }];
+            }]];
     }
     if (enabled) add(LTTitle(@"Выключить защиту", @"Disable chat locks"), @{@"enabled": @NO});
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];

@@ -39,6 +39,24 @@ static inline NSInteger LTChatDelay(NSDictionary *settings) {
     return delay == 60 || delay == 300 ? delay : 0;
 }
 
+// Local schedules can identify the conversation directly or in a nested payload.
+// A thread name alone is not proof of a chat (TikTok groups other alerts too).
+static inline BOOL LTMaskLocalChat(NSDictionary *settings, NSDictionary *info, NSString *thread) {
+    if (![settings[@"enabled"] boolValue] || ![settings[@"discreet"] boolValue]) return NO;
+    if ([settings[@"selected"] boolValue] && thread.length && LTNeedsChatLock(settings, thread)) return YES;
+    if (![info isKindOfClass:NSDictionary.class]) return NO;
+    for (id part in @[info, info[@"data"] ?: NSNull.null, info[@"extra"] ?: NSNull.null]) {
+        if (![part isKindOfClass:NSDictionary.class]) continue;
+        for (NSString *key in @[@"conversation_id", @"conversationID", @"conversationId"]) {
+            id value = part[key];
+            if (!value) continue;
+            if ([value isKindOfClass:NSNumber.class]) value = [value stringValue];
+            if (![value isKindOfClass:NSString.class] || LTNeedsChatLock(settings, value)) return YES;
+        }
+    }
+    return NO;
+}
+
 static inline BOOL LTChatGraceValid(NSNumber *left, NSTimeInterval now, NSInteger delay) {
     return left && (delay == 60 || delay == 300) && now >= left.doubleValue && now - left.doubleValue < delay;
 }

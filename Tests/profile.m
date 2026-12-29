@@ -14,6 +14,11 @@
 
 int main(void) {
     @autoreleasepool {
+        assert(LTBackgroundSlot(NO, YES, YES, YES) == LTEditorHidden);
+        assert(LTBackgroundSlot(YES, YES, YES, YES) == LTEditorFooter);
+        assert(LTBackgroundSlot(YES, NO, YES, YES) == LTEditorBar);
+        assert(LTBackgroundSlot(YES, NO, NO, YES) == LTEditorHeader);
+        assert(LTBackgroundSlot(YES, NO, NO, NO) == LTEditorHidden);
         LTProfileFixture *user = [LTProfileFixture new], *request = [LTProfileFixture new];
         LTMediaType type = LTVideo;
         user.userID = request.userID = @"123";

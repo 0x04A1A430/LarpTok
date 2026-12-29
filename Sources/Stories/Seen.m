@@ -74,6 +74,7 @@ static BOOL storyVisible(UIViewController *page, UIWindow *window) {
     self.hidden = YES;
     if (!self.enabled || !self.window || [note.name isEqual:UIApplicationWillResignActiveNotification] ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    [self tick];
     __weak LTStorySeen *weak = self;
     self.timer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:YES block:^(NSTimer *timer) {
         [weak tick];

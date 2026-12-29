@@ -3,6 +3,17 @@
 #import "../Post/VideoSource.h"
 #import "../Post/Formats.h"
 
+typedef enum {
+    LTEditorHidden, LTEditorFooter, LTEditorBar, LTEditorHeader
+} LTEditorSlot;
+
+static inline LTEditorSlot LTBackgroundSlot(BOOL needed, BOOL footerFree, BOOL barVisible, BOOL headerFree) {
+    if (!needed) return LTEditorHidden;
+    if (footerFree) return LTEditorFooter;
+    if (barVisible) return LTEditorBar;
+    return headerFree ? LTEditorHeader : LTEditorHidden;
+}
+
 static inline BOOL LTBackgroundUser(id user, NSString *identifier) {
     if (![identifier isKindOfClass:NSString.class] || !identifier.length ||
         ![identifier isEqual:LTObject(user, @"userID")]) return NO;

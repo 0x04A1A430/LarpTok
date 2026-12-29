@@ -69,6 +69,8 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/account.m -framework Foundation -o /tmp/ltaccount && /tmp/ltaccount
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/media_shortcut.m -framework Foundation -o /tmp/ltmedia_shortcut && /tmp/ltmedia_shortcut
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/events.m -framework Foundation -o /tmp/ltevents && /tmp/ltevents
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/self_checks.m Sources/Feed/Rules.c -framework Foundation -o /tmp/ltselfchecks && /tmp/ltselfchecks
+      - run: swiftc Sources/Runtime/DeviceReport.swift Tests/device_report.swift -o /tmp/ltdiagnostics && /tmp/ltdiagnostics
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -80,6 +82,7 @@ jobs:
               -c "$file" -o "build/${file//\//_}.o"
           done
           printf 'let ltRunNumber = "%s"\n' "$GITHUB_RUN_NUMBER" > build/RunNumber.swift
+          printf 'let ltRevision = "%s"\n' "$(git rev-parse --short HEAD)" >> build/RunNumber.swift
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 -D LT_CI build/RunNumber.swift \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit -framework CoreMedia \

@@ -12,18 +12,9 @@ static void selectAccount(NSString *account) {
     }
 }
 
-void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTimeInterval end) {
+NSMutableDictionary *LTStreakEntries(NSString *account) {
     selectAccount(account);
-    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    for (NSString *identifier in entries.allKeys)
-        if ([entries[identifier][@"end"] doubleValue] <= now) [entries removeObjectForKey:identifier];
-    if (!end || LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) {
-        [entries removeObjectForKey:chat];
-        return;
-    }
-    if (![title isKindOfClass:NSString.class] || !title.length)
-        title = LTTitle(@"Чат без названия", @"Untitled chat");
-    entries[chat] = @{@"title": title.copy, @"end": @(end), @"chat": chat.copy};
+    return entries;
 }
 
 @interface LTStreakHubController : UITableViewController
@@ -167,13 +158,15 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     self.timer.tolerance = 1;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(onBackground:)
         name:UIApplicationDidEnterBackgroundNotification object:nil];
+    for (NSString *event in @[@"LTChatLocksChanged", @"LTStreakSessionReset"])
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(onBackground:) name:event object:nil];
 }
 
 - (void)onBackground:(NSNotification *)note {
     [self.timer invalidate];
     self.rows = @[];
     [self.tableView reloadData];
-    [self.navigationController dismissViewControllerAnimated:NO completion:nil];
+    [self.navigationController.presentingViewController dismissViewControllerAnimated:NO completion:nil];
 }
 
 - (void)dealloc { [_timer invalidate]; }

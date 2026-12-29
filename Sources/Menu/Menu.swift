@@ -289,7 +289,11 @@ private struct LarpTokMenu: View {
     }
 
     @ViewBuilder private func link(_ route: LTMenuRoute, lookup: [String: LTRow], shortcut: Bool = false) -> some View {
-        if route.id == "feed.budget" {
+        if route.id == "diagnostics.report" {
+            NavigationLink(destination: LTDiagnosticView(text: text, options: lookup.values.flatMap(\.options).map(\.id))) {
+                LTMenuLabel(route: route, text: text, shortcut: shortcut, match: term)
+            }.buttonStyle(LTMenuButton())
+        } else if route.id == "feed.budget" {
             Button {
                 searching = false
                 NotificationCenter.default.post(name: Notification.Name("LTLimitSettings"), object: nil)

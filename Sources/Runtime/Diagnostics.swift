@@ -5,6 +5,11 @@ final class LTDiagnostics: ObservableObject {
     @Published private(set) var counts: [String: Int] = [:]
     private let lock = NSLock()
     private var totals: [String: Int] = [:]
+    private var missing = Set<String>()
+    private var recent = [(Int, String)]()
+    private var lastTime = -1
+    private var lastName = ""
+    private let start = ProcessInfo.processInfo.systemUptime
     private var queued = false
     private var visible = false
 
@@ -19,6 +24,16 @@ final class LTDiagnostics: ObservableObject {
     // Hooks may run on different queues. Preserve event order, but publish once per burst.
     func record(_ name: String, _ amount: Int) {
         lock.lock()
+        if amount < 0 { missing.insert(name) }
+        if amount > 0 {
+            let second = Int(ProcessInfo.processInfo.systemUptime - start)
+            if second != lastTime || name != lastName {
+                lastTime = second
+                lastName = name
+                if recent.count == 64 { recent.removeFirst(16) }
+                recent.append((second, name))
+            }
+        }
         totals[name] = amount < 0 ? -1 : max(0, totals[name] ?? 0) + amount
         let schedule = visible && !queued
         if schedule { queued = true }
@@ -33,26 +48,88 @@ final class LTDiagnostics: ObservableObject {
             if publish { self.counts = snapshot }
         }
     }
+
+    @MainActor func snapshot(options: [String]) -> LTDeviceReport {
+        let native = NSMutableDictionary()
+        NotificationCenter.default.post(name: Notification.Name("LTDeveloperRun"), object: native)
+        let checks = native["tests"] as? [String: NSNumber] ?? [:]
+        let hooks = native["hooks"] as? [String: NSNumber] ?? [:]
+        let prefs = UserDefaults.standard
+        let process = ProcessInfo.processInfo
+        let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        func rangeOK(_ lower: String, _ upper: String) -> Int {
+            let a = prefs.double(forKey: "larptok.feed." + lower)
+            let b = prefs.double(forKey: "larptok.feed." + upper)
+            return a.isFinite && b.isFinite && a >= 0 && (b == 0 || a <= b) ? 1 : 0
+        }
+        let screen = UIScreen.main
+        var metrics: [String: Int] = ["supported": app == "48.3.0" ? 1 : 0, "thermal": process.thermalState.rawValue,
+                       "lowPower": process.isLowPowerModeEnabled ? 1 : 0, "seconds": Int(process.systemUptime - start),
+                       "width": Int(screen.bounds.width), "height": Int(screen.bounds.height),
+                       "scale": Int(screen.scale), "reduceMotion": UIAccessibility.isReduceMotionEnabled ? 1 : 0,
+                       "durationValid": rangeOK("minSeconds", "maxSeconds"), "datesValid": rangeOK("from", "until")]
+        for key in ["regionMode", "available", "reads", "changes", "apiConfigured"] {
+            if let value = native[key] as? NSNumber { metrics[key] = value.intValue }
+        }
+        let defaults: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
+        let names = defaults.union(options).union(["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
+            "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"])
+        let enabled = names.filter { key in
+            (prefs.object(forKey: "larptok." + key) as? Bool) ?? defaults.contains(key)
+        }
+        metrics["switches"] = names.count
+        lock.lock()
+        let values = totals, misses = missing, timeline = recent
+        lock.unlock()
+        return LTDeviceReport(tests: checks.mapValues { $0.boolValue }, hooks: hooks.mapValues { $0.intValue },
+            events: values, unavailable: misses.sorted(), recent: timeline.map { "+\($0.0)s \($0.1)" },
+            flags: Array(enabled), metrics: metrics)
+    }
 }
 
 // Only internal feature identifiers and counters cross this boundary.
 @_cdecl("LTLocalRecord")
 public func recordFeature(_ key: NSString, _ amount: Int, _ kind: NSString) {
-    let name = "[" + (kind as String) + "] " + (key as String)
+    let event = key as String
+    let localError = event.hasSuffix("Error") || event.hasSuffix("Failed") || event.hasSuffix("Unavailable")
+    let name = "[" + (localError ? "error" : kind as String) + "] " + event
     LTDiagnostics.shared.record(name, amount)
 }
 
 struct LTDiagnosticView: View {
     let text: LTLabels
+    var options: [String] = []
     @ObservedObject private var state = LTDiagnostics.shared
 
-    private var report: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        let header = "LarpTok · iOS " + UIDevice.current.systemVersion + " · TikTok " + version
-        return ([header] + state.counts.keys.sorted().map {
-            let count = state.counts[$0] ?? 0
-            return $0 + "   " + (count < 0 ? text("недоступно", "unavailable") : String(count))
-        }).joined(separator: "\n")
+    @State private var result: LTDeviceReport?
+    @State private var report = ""
+    @State private var running = false
+    @State private var file: LTLogFile?
+    @State private var shareError = false
+
+    private func run() {
+        guard !running else { return }
+        running = true
+        copied = false
+        shareError = false
+        DispatchQueue.main.async {
+            let snapshot = state.snapshot(options: options)
+            let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            #if LT_CI
+            let build = ltRunNumber + " " + ltRevision
+            #else
+            let build = "local"
+            #endif
+            report = snapshot.render(app: app, ios: UIDevice.current.systemVersion, build: build)
+            result = snapshot
+            running = false
+        }
+    }
+
+    private func share() {
+        do {
+            file = try LTLogFile(report)
+        } catch { shareError = true }
     }
 
     @State private var query = ""
@@ -83,6 +160,61 @@ struct LTDiagnosticView: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder private var checks: some View {
+        Section(footer: Text(text("Сначала воспроизведите проблему. Проверка не отправляет сообщения, не публикует видео и не загружает отчёт на сервер.",
+                                  "Reproduce the issue first. Checks do not send messages, post videos or upload the report."))) {
+            Button(action: run) {
+                Text(running ? text("Проверяю…", "Checking…") : text("Проверить всё", "Run all checks"))
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+            }.buttonStyle(.borderedProminent).disabled(running)
+        }
+        if let result = result {
+            Section(header: LTSectionHeading(title: text("Результат", "Results")),
+                    footer: Text(text("Совпадение сигнатур не подтверждает работу функции. Альтернативные компоненты TikTok могут не загрузиться.",
+                                      "Matching signatures do not confirm behavior. Optional TikTok components may not be loaded."))) {
+                Text(result.date, style: .time).foregroundColor(.secondary)
+                Text(text("Тесты алгоритмов", "Algorithm tests") + "   \(result.tests.values.filter { $0 }.count)/\(result.tests.count)")
+                Text(text("Совместимые методы", "Matching methods") + "   \(result.hooks.count - result.incompatible.count)/\(result.hooks.count)")
+                if !result.failures.isEmpty {
+                    Text(result.failures.joined(separator: "\n")).foregroundColor(.red).font(.footnote)
+                }
+                if !result.errors.isEmpty {
+                    DisclosureGroup(text("Ошибки за сеанс", "Session errors") + " · \(result.errors.count)") {
+                        Text(result.errors.joined(separator: "\n")).font(.footnote.monospaced())
+                    }
+                }
+                if !result.incompatible.isEmpty {
+                    DisclosureGroup(text("Расхождения", "Mismatches") + " · \(result.incompatible.count)") {
+                        Text(result.incompatible.joined(separator: "\n")).font(.footnote.monospaced())
+                    }
+                }
+                if let level = result.metrics["thermal"] {
+                    let levels = [text("Норма", "Nominal"), text("Умеренный", "Fair"),
+                                  text("Сильный", "Serious"), text("Критический", "Critical")]
+                    Text(text("Нагрев", "Thermal state") + " · " + (levels.indices.contains(level) ? levels[level] : "—"))
+                }
+            }
+            Section(footer: Text(text("В отчёте версии, активные переключатели, тесты и события сеанса. Без содержимого чатов, ссылок и данных аккаунта.",
+                                      "Includes versions, enabled switches, tests and session events. No chat text, links or account data."))) {
+                Button(text("Поделиться логом (.txt)", "Share log (.txt)"), action: share)
+                Button(copied ? text("Лог скопирован", "Log copied") : text("Скопировать лог", "Copy log")) {
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": report]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+                }
+                NavigationLink(text("Посмотреть лог", "Preview log")) {
+                    ScrollView {
+                        Text(verbatim: report).font(.caption.monospaced()).textSelection(.enabled).padding()
+                    }.navigationTitle(text("Лог", "Log"))
+                }
+                if shareError {
+                    Text(text("Не удалось создать файл. Скопируйте лог.", "Could not create file. Copy the log.")).foregroundColor(.red)
+                }
+            }.disabled(running)
+        }
+    }
+
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let keys = state.counts.keys.filter { key in
@@ -91,14 +223,10 @@ struct LTDiagnosticView: View {
             return (!issuesOnly || issue) && (term.isEmpty || key.localizedCaseInsensitiveContains(term))
         }.sorted()
         return Form {
-            Section(header: LTSectionHeading(title: text("Отчёт за сеанс", "Session report"))) {
+            checks
+            Section {
                 Button(text("Отчёты через API", "API reports")) {
                     NotificationCenter.default.post(name: Notification.Name("LTReportOptions"), object: nil)
-                }
-                Button(copied ? text("Отчёт скопирован", "Report copied") : text("Скопировать отчёт", "Copy report")) {
-                    UIPasteboard.general.string = report
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }
             }
             Section(header: LTSectionHeading(title: text("События", "Events") + " · " + String(keys.count)),
@@ -114,14 +242,15 @@ struct LTDiagnosticView: View {
                 ForEach(keys, id: \.self) { key in event(key) }
             }
         }
-        .navigationTitle(text("Диагностика", "Diagnostics"))
+        .sheet(item: $file) { item in LTLogShare(file: item) }
+        .navigationTitle(text("Для разработчика", "Developer"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { state.setVisible(true) }
         .onDisappear { state.setVisible(false) }
     }
 
     static func section(_ text: LTLabels) -> LTSection {
-        let title = text("Диагностика", "Diagnostics")
+        let title = text("Диагностика, тесты и лог", "Diagnostics, tests and logs")
         return LTSection("diagnostics", "LarpTok", rows: [
             LTRow("report", title) {
                 NavigationLink(destination: LTDiagnosticView(text: text)) {
@@ -130,4 +259,24 @@ struct LTDiagnosticView: View {
             }
         ])
     }
+}
+
+private final class LTLogFile: Identifiable {
+    let url: URL
+    init(_ report: String) throws {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("LarpTok-\(UUID().uuidString).txt")
+        try Data(report.utf8).write(to: url, options: [.atomic, .completeFileProtection])
+    }
+    deinit {
+        do { try FileManager.default.removeItem(at: url) }
+        catch { LTDiagnostics.shared.record("[error] diagnostics.cleanup", 1) }
+    }
+}
+
+private struct LTLogShare: UIViewControllerRepresentable {
+    let file: LTLogFile
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [file.url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

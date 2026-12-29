@@ -22,18 +22,53 @@ NSURL *LTMediaURL(id source) {
     return firstPublicURL(LTObject(source, @"URLList"));
 }
 
-static NSURL *videoAddress(id address) {
-    return LTMediaURL(address) ?: firstPublicURL(LTObject(address, @"originURLList"));
+static NSArray<NSURL *> *videoURLs(id address) {
+    NSMutableOrderedSet *urls = [NSMutableOrderedSet orderedSet];
+    for (NSString *key in @[@"URLList", @"originURLList"]) {
+        NSArray *items = LTObject(address, key);
+        if (![items isKindOfClass:NSArray.class]) continue;
+        for (id item in items) {
+            NSURL *url = LTPublicURL(item);
+            if (url) [urls addObject:url];
+        }
+    }
+    return urls.array;
 }
 
-NSURL *LTOriginalMedia(id post, id photo) {
+static id originalAddress(id post, id photo) {
     if (!LTFlag(post, @"allowDownloadWithoutWatermark")) return nil;
     for (NSString *flag in @[@"disableDownload", @"preventDownload", @"shouldAddCreatorTTSWatermarkWhenDownloading"]) {
         if (!LTMethod(object_getClass(post), NSSelectorFromString(flag), "B16@0:8") || LTFlag(post, flag)) return nil;
     }
-    id address = photo ? LTObject(photo, @"originPhotoURL") :
+    return photo ? LTObject(photo, @"originPhotoURL") :
         LTObject(LTObject(post, @"video"), @"downloadNoWatermarkURL");
-    return videoAddress(address);
+}
+
+NSURL *LTOriginalMedia(id post, id photo) {
+    id address = originalAddress(post, photo);
+    return LTMediaURL(address) ?: firstPublicURL(LTObject(address, @"originURLList"));
+}
+
+NSArray<NSURL *> *LTOriginalVideoURLs(id post) {
+    return videoURLs(originalAddress(post, nil));
+}
+
+NSArray<NSURL *> *LTStandardVideoURLs(id video) {
+    NSMutableOrderedSet *urls = [NSMutableOrderedSet orderedSetWithArray:videoURLs(LTObject(video, @"downloadURL"))];
+    [urls addObjectsFromArray:videoURLs(LTObject(video, @"playURL"))];
+    return urls.array;
+}
+
+BOOL LTVideoCanRetry(NSInteger code, NSUInteger attempt, NSUInteger count) {
+    if (attempt >= 3 || attempt + 1 >= count) return NO;
+    switch (code) {
+        case 404: case 408: case 410: case 500: case 502: case 503: case 504:
+        case NSURLErrorTimedOut: case NSURLErrorCannotFindHost: case NSURLErrorCannotConnectToHost:
+        case NSURLErrorDNSLookupFailed: case NSURLErrorNetworkConnectionLost:
+        case NSURLErrorCannotDecodeContentData: case NSURLErrorBadServerResponse:
+            return YES;
+        default: return NO;
+    }
 }
 
 static NSInteger dimension(id model, NSString *field) {
@@ -74,20 +109,20 @@ static NSInteger primarySize(id video, id primary) {
 }
 
 NSInteger LTOriginalVideoResolution(id post) {
-    NSURL *url = LTOriginalMedia(post, nil);
-    if (!url) return 0;
+    NSArray *urls = LTOriginalVideoURLs(post);
+    if (!urls.count) return 0;
     id video = LTObject(post, @"video"), address = LTObject(video, @"downloadNoWatermarkURL");
     NSInteger size = quality(address, nil);
     if (size) return size;
     // Missing dimensions on the download model are common. Never attribute
     // a different rendition's dimensions to the original.
     id primary = LTObject(video, @"playURL");
-    if ([url isEqual:videoAddress(primary)]) size = primarySize(video, primary);
+    if ([urls firstObjectCommonWithArray:videoURLs(primary)]) size = primarySize(video, primary);
     id variants = LTObject(video, @"bitrateModels");
     if (!size && [variants isKindOfClass:NSArray.class]) {
         for (id variant in variants) {
             id candidate = LTObject(variant, @"playAddr");
-            if (![url isEqual:videoAddress(candidate)]) continue;
+            if (![urls firstObjectCommonWithArray:videoURLs(candidate)]) continue;
             size = quality(candidate, variant);
             if (size) break;
         }
@@ -96,25 +131,39 @@ NSInteger LTOriginalVideoResolution(id post) {
     return (width && width < size) || (height && height < size) ? 0 : size;
 }
 
-NSURL *LTHDVideo(id video, NSInteger *resolution) {
+NSDictionary<NSNumber *, NSArray<NSURL *> *> *LTHDChoices(id video) {
+    NSMutableArray *sources = [NSMutableArray array];
     id primary = LTObject(video, @"playURL");
-    NSURL *best = videoAddress(primary);
     NSInteger size = primarySize(video, primary);
-    if (!best || size < 720) { best = nil; size = 0; }
-    NSInteger rate = 0;
+    if (size >= 720) [sources addObject:@[@(size), @0, videoURLs(primary)]];
     id variants = LTObject(video, @"bitrateModels");
     if ([variants isKindOfClass:NSArray.class]) {
         for (id variant in variants) {
             id address = LTObject(variant, @"playAddr");
             NSInteger candidate = quality(address, variant);
-            if (candidate < 720 || candidate < size) continue;
+            if (candidate < 720) continue;
             id bitrate = LTObject(variant, @"bitrate");
             NSInteger bps = [bitrate isKindOfClass:NSNumber.class] ? [bitrate integerValue] : 0;
-            if (candidate == size && bps <= rate) continue;
-            NSURL *url = videoAddress(address);
-            if (url) { best = url; rate = bps; size = candidate; }
+            [sources addObject:@[@(candidate), @(MAX(0, bps)), videoURLs(address)]];
         }
     }
-    if (resolution) *resolution = size;
-    return best;
+    [sources sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
+        return [b[1] compare:a[1]];
+    }];
+    NSMutableDictionary<NSNumber *, NSMutableOrderedSet *> *groups = [NSMutableDictionary dictionary];
+    for (NSArray *source in sources) {
+        if (![source[2] count]) continue;
+        if (!groups[source[0]]) groups[source[0]] = [NSMutableOrderedSet orderedSet];
+        [groups[source[0]] addObjectsFromArray:source[2]];
+    }
+    NSMutableDictionary *choices = [NSMutableDictionary dictionary];
+    for (NSNumber *key in groups) choices[key] = groups[key].array;
+    return choices.copy;
+}
+
+NSURL *LTHDVideo(id video, NSInteger *resolution) {
+    NSDictionary *choices = LTHDChoices(video);
+    NSNumber *best = [choices.allKeys sortedArrayUsingSelector:@selector(compare:)].lastObject;
+    if (resolution) *resolution = best.integerValue;
+    return best ? [choices[best] firstObject] : nil;
 }

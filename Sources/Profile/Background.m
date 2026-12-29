@@ -127,19 +127,23 @@ static void layoutEditor(UIViewController *page) {
     if (![table isKindOfClass:UITableView.class]) return;
     NSArray *items = page.navigationItem.rightBarButtonItems ?: @[];
     BOOL show = needsEditorEntry(page);
-    BOOL footer = show && (!table.tableFooterView || table.tableFooterView == button);
-    BOOL bar = show && !footer && page.navigationController && !page.navigationController.navigationBarHidden;
+    LTEditorSlot slot = LTBackgroundSlot(show, !table.tableFooterView || table.tableFooterView == button,
+        page.navigationController && !page.navigationController.navigationBarHidden,
+        !table.tableHeaderView || table.tableHeaderView == button);
+    BOOL footer = slot == LTEditorFooter, bar = slot == LTEditorBar, header = slot == LTEditorHeader;
     BOOL available = show && !LTFlag(page, @"p_isProfileBackgroundChangeButtonSpinnerVisible") &&
         !LTFlag(page, @"p_isSocialAvatarGenerationFailed");
     if (button && button.enabled != available) button.enabled = available;
     if (item && item.enabled != available) item.enabled = available;
     if (!footer && button && table.tableFooterView == button) table.tableFooterView = nil;
+    if (!header && button && table.tableHeaderView == button) table.tableHeaderView = nil;
     if (!bar && item && [items containsObject:item]) {
         NSMutableArray *other = items.mutableCopy;
         [other removeObjectIdenticalTo:item];
         page.navigationItem.rightBarButtonItems = other.count ? other : nil;
     }
-    if ((!footer && !bar) || (footer && button && table.tableFooterView == button) ||
+    if (slot == LTEditorHidden || (footer && button && table.tableFooterView == button) ||
+        (header && button && table.tableHeaderView == button) ||
         (bar && item && [items containsObject:item])) return;
     __weak UIViewController *weakPage = page;
     UIAction *edit = [UIAction actionWithTitle:LTTitle(@"Фон профиля", @"Profile background") image:nil
@@ -153,7 +157,7 @@ static void layoutEditor(UIViewController *page) {
             if (LTStartWallpaperEditor(owner, editorAccount(), NSUserDefaults.standardUserDefaults))
                 LTRecord(@"profile.editBackground", 1);
         }];
-    if (footer) {
+    if (footer || header) {
         if (!button) {
             button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:edit];
             button.enabled = available;
@@ -161,7 +165,8 @@ static void layoutEditor(UIViewController *page) {
             button.autoresizingMask = UIViewAutoresizingFlexibleWidth;
             objc_setAssociatedObject(page, &footerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        table.tableFooterView = button;
+        if (header) table.tableHeaderView = button;
+        else table.tableFooterView = button;
     } else if (bar) {
         if (!item) {
             item = [[UIBarButtonItem alloc] initWithPrimaryAction:edit];

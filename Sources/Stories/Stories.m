@@ -6,7 +6,7 @@ extern void LTInstallStoryButton(void);
 void LTInstallStories(void) {
     LTInstallStoryButton();
     BOOL available = LTBindStoryReports(NSClassFromString(@"TTKStoryManager"), ^BOOL{
-        if (!LTEnabled(@"story.noReport")) return NO;
+        if (!LTStoryLocalOnly(NSUserDefaults.standardUserDefaults)) return NO;
         LTRecord(@"story.noReport", 1);
         return YES;
     });

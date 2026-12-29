@@ -8,6 +8,7 @@
 #import <AVFoundation/AVFoundation.h>
 
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
+extern void LTExportVideo(UIViewController *, NSArray<NSURL *> *, NSString *, NSInteger);
 
 NSURL *LTStickerURL(id comment) {
     id sticker = LTObject(comment, @"stickerData");
@@ -39,23 +40,41 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
     };
     NSString *base = fileName(post);
     BOOL preferOriginal = LTEnabled(@"media.original");
-    NSURL *original = preferOriginal ? LTOriginalMedia(post, nil) : nil;
-    NSURL *download = original ?: LTMediaURL(LTObject(video, @"downloadURL")) ?: stream;
-    if (original) titles[@"hideSave"] = LTTitle(@"Сохранить без водяного знака", @"Save without watermark");
-    if (download) commands[@"hideSave"] = ^{ LTExportFiles(presenter, @[download], base, LTVideo); };
-    NSInteger resolution = 0;
-    NSURL *hd = LTHDVideo(video, &resolution);
-    NSInteger originalSize = original ? LTOriginalVideoResolution(post) : 0;
-    BOOL originalHD = originalSize >= 720 && originalSize >= resolution;
-    if (originalHD) {
-        hd = original;
-        resolution = originalSize;
-    }
-    if (hd) {
+    NSArray *original = preferOriginal ? LTOriginalVideoURLs(post) : nil;
+    NSArray *download = original.count ? original : LTStandardVideoURLs(video);
+    if (original.count) titles[@"hideSave"] = LTTitle(@"Сохранить без водяного знака", @"Save without watermark");
+    if (download.count) commands[@"hideSave"] = ^{ LTExportVideo(presenter, download, base, 0); };
+    NSMutableDictionary *choices = LTHDChoices(video).mutableCopy;
+    NSInteger originalSize = original.count ? LTOriginalVideoResolution(post) : 0;
+    // Keep originals isolated so a failed mirror never silently changes watermark policy.
+    if (originalSize >= 720) choices[@(originalSize)] = original;
+    NSArray *sizes = [choices.allKeys sortedArrayUsingSelector:@selector(compare:)];
+    if (sizes.count) {
+        NSNumber *best = sizes.lastObject;
+        BOOL originalHD = best.integerValue == originalSize;
         NSString *title = originalHD ? LTTitle(@"HD без водяного знака", @"HD without watermark") : LTMenuTitle(@"hideHD");
-        titles[@"hideHD"] = [NSString stringWithFormat:@"%@ · %ldp", title, (long)resolution];
+        titles[@"hideHD"] = sizes.count > 1 ?
+            [NSString stringWithFormat:LTTitle(@"Выбрать качество · до %@p", @"Choose quality · up to %@p"), best] :
+            [NSString stringWithFormat:@"%@ · %@p", title, best];
         commands[@"hideHD"] = ^{
-            LTExportFiles(presenter, @[hd], [base stringByAppendingString:@"-HD"], LTHD);
+            void (^save)(NSNumber *) = ^(NSNumber *size) {
+                LTExportVideo(presenter, choices[size], [base stringByAppendingFormat:@"-%@p", size], size.integerValue);
+            };
+            if (sizes.count == 1) { save(best); return; }
+            UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Качество видео", @"Video quality")
+                message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+            for (NSNumber *size in sizes.reverseObjectEnumerator) {
+                NSString *label = [NSString stringWithFormat:@"%@p", size];
+                if (size.integerValue == originalSize) label = [label stringByAppendingString:
+                    LTTitle(@" · без водяного знака", @" · without watermark")];
+                [sheet addAction:[UIAlertAction actionWithTitle:label style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *action) { save(size); }]];
+            }
+            [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+            sheet.popoverPresentationController.sourceView = presenter.view;
+            sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds),
+                CGRectGetMidY(presenter.view.bounds), 1, 1);
+            [presenter presentViewController:sheet animated:YES completion:nil];
         };
     }
     id music = LTObject(post, @"music");
@@ -87,7 +106,7 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
             NSString *title = [NSString stringWithFormat:LTTitle(@"Фото %@ из %lu", @"Photo %@ of %lu"),
                                positions[i], (unsigned long)photos.count];
             [picker addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-                handler:^(UIAlertAction *action) {
+                handler:^(__unused UIAlertAction *action) {
                     NSString *name = [NSString stringWithFormat:@"%@-%03lu", base, [positions[i] unsignedIntegerValue]];
                     LTExportFiles(presenter, @[images[i]], name, LTImage);
                 }]];

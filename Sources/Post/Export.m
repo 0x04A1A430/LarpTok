@@ -2,6 +2,7 @@
 #import "Formats.h"
 #import "PhotoSave.h"
 #import "Filenames.h"
+#import "VideoSource.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuickLook/QuickLook.h>
 
@@ -12,6 +13,9 @@
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURL *directory;
 @property(nonatomic, copy) NSArray<NSURL *> *urls;
+@property(nonatomic, copy) NSArray<NSURL *> *mirrors;
+@property(nonatomic) NSUInteger attempt;
+@property(nonatomic) NSInteger minimumResolution;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *files;
 @property(nonatomic, copy) NSString *baseName;
 @property(nonatomic) LTMediaType type;
@@ -46,7 +50,7 @@
     share.popoverPresentationController.sourceView = self.presenter.view;
     share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.presenter.view.bounds),
         CGRectGetMidY(self.presenter.view.bounds), 1, 1);
-    share.completionWithItemsHandler = ^(UIActivityType type, BOOL done, NSArray *items, NSError *error) {
+    share.completionWithItemsHandler = ^(__unused UIActivityType type, BOOL done, __unused NSArray *items, NSError *error) {
         [self cleanup];
         if (error) LTRecord(@"media.shareError", 1);
         else if (done) LTRecord(@"media.shared", self.files.count);
@@ -111,9 +115,9 @@
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:failure
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Поделиться", @"Share")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self share]; }]];
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [self share]; }]];
         [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
-            style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) { [self cleanup]; }]];
+            style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) { [self cleanup]; }]];
         [self.presenter presentViewController:alert animated:YES completion:nil];
     });
 }
@@ -143,11 +147,22 @@
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:detail
             preferredStyle:UIAlertControllerStyleAlert];
         if (self.files.count) [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Продолжить", @"Continue")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self deliver]; }]];
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [self deliver]; }]];
         [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel
-            handler:^(UIAlertAction *action) { [self cleanup]; }]];
+            handler:^(__unused UIAlertAction *action) { [self cleanup]; }]];
         [self.presenter presentViewController:alert animated:YES completion:nil];
     }];
+}
+
+- (BOOL)tryNextMirror {
+    if (self.cancelled || !self.presenter.viewIfLoaded.window ||
+        !LTVideoCanRetry(self.failureCode, self.attempt, self.mirrors.count)) return NO;
+    self.attempt++;
+    self.failureCode = 0;
+    self.failureReason = nil;
+    LTRecord(@"media.mirrorRetry", 1);
+    [self next];
+    return YES;
 }
 
 - (void)checkVideo {
@@ -159,12 +174,19 @@
         CGSize size = track ? track.naturalSize : CGSizeZero;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.cancelled) return;
-            if (MIN(size.width, size.height) < 720) {
+            if (!isfinite(size.width) || !isfinite(size.height) ||
+                MIN(size.width, size.height) < MAX(1, self.minimumResolution)) {
                 [self.files removeAllObjects];
-                self.failureReason = LTTitle(@"HD не подтверждено. Попробуйте обычную загрузку.",
-                                             @"HD unavailable. Try the standard download.");
-                LTRecord(@"media.hdRejected", 1);
-            } else LTRecord(@"media.hdVerified", 1);
+                self.failureCode = NSURLErrorCannotDecodeContentData;
+                NSError *issue = nil;
+                if (![NSFileManager.defaultManager removeItemAtURL:file error:&issue] && issue.code != NSFileNoSuchFileError)
+                    self.failureCode = issue.code;
+                if (self.verifyHD) LTRecord(@"media.hdRejected", 1);
+                if ([self tryNextMirror]) return;
+                self.failureReason = self.verifyHD ? LTTitle(@"Выбранное разрешение не подтверждено. Попробуйте другое качество.",
+                    @"Requested resolution unavailable. Try a different quality.") :
+                    LTTitle(@"В файле нет видеодорожки.", @"The file has no video track.");
+            } else if (self.verifyHD) LTRecord(@"media.hdVerified", 1);
             [self finish];
         });
     });
@@ -178,7 +200,10 @@
     }
     self.progress.message = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.index + 1,
                              (unsigned long)self.urls.count];
-    [[self.session downloadTaskWithURL:self.urls[self.index]] resume];
+    if (self.attempt) self.progress.message = [NSString stringWithFormat:
+        LTTitle(@"Другой источник · %lu", @"Alternate source · %lu"), (unsigned long)self.attempt + 1];
+    NSURL *url = self.mirrors.count ? self.mirrors[self.attempt] : self.urls[self.index];
+    [[self.session downloadTaskWithURL:url] resume];
 }
 
 - (void)start {
@@ -196,7 +221,7 @@
         message:@"…" preferredStyle:UIAlertControllerStyleAlert];
     __weak LTExport *weakSelf = self;
     [self.progress addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
-        style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) {
             LTExport *job = weakSelf;
             job.cancelled = YES;
             LTRecord(@"media.cancelled", 1);
@@ -236,19 +261,26 @@
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (self.cancelled) return;
-    if (error) self.failureCode = error.code;
+    if (error && (!self.mirrors.count || !self.failureCode)) self.failureCode = error.code;
+    if (self.mirrors.count) {
+        if (self.files.count) { [self checkVideo]; return; }
+        if ([self tryNextMirror]) return;
+    }
     self.index++;
     [self next];
 }
 @end
 
-static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, dispatch_block_t shown) {
+static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type,
+                        dispatch_block_t shown, NSArray<NSURL *> *mirrors, NSInteger minimumResolution) {
     if (!urls.count || !presenter.viewIfLoaded.window) return;
     LTRecord(@"media.export", 1);
     LTExport *job = [LTExport new];
     job.presenter = presenter;
     job.onPreview = shown;
     job.urls = urls;
+    job.mirrors = mirrors;
+    job.minimumResolution = minimumResolution;
     job.baseName = name;
     job.verifyHD = type == LTHD;
     job.type = job.verifyHD ? LTVideo : type;
@@ -256,9 +288,14 @@ static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSS
 }
 
 void LTExportFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type) {
-    startExport(presenter, urls, name, type, nil);
+    startExport(presenter, urls, name, type, nil, nil, type == LTHD ? 720 : 0);
+}
+
+void LTExportVideo(UIViewController *presenter, NSArray<NSURL *> *mirrors, NSString *name, NSInteger minimumResolution) {
+    if (!mirrors.count) return;
+    startExport(presenter, @[mirrors.firstObject], name, minimumResolution ? LTHD : LTVideo, nil, mirrors, minimumResolution);
 }
 
 void LTPreviewFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, dispatch_block_t shown) {
-    if (shown) startExport(presenter, urls, name, type, shown);
+    if (shown) startExport(presenter, urls, name, type, shown, nil, type == LTHD ? 720 : 0);
 }

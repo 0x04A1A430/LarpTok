@@ -91,8 +91,8 @@ enum LTElements {
                 LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active")),
                 LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
                 LTOption("chat.streakReminder", t("Напоминать об истекающей серии в чате", "Remind me when a streak is ending"),
-                         note: t("При открытии чата или обновлении серии. Сообщения отправляете вы.",
-                                 "When opening a chat or updating a streak. You send the message.")),
+                         note: t("Из открытых за этот запуск чатов. При возврате — без имён. Отправка вручную.",
+                                 "From chats opened this session. No names on return. You send the message.")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
             LTRow("region", t("Регион TikTok страна Россия РФ", "TikTok region country Russia")) {
@@ -148,8 +148,10 @@ enum LTElements {
                 }
             },
             .options("story", t("Истории", "Stories"), [
-                LTOption("story.localSeen", t("Отмечать повторные просмотры на устройстве", "Mark repeat views on this device"),
-                         note: t("Отметки хранятся на устройстве до 24 часов. Отправка отчёта настраивается отдельно.", "Local marks last up to 24 hours. View reporting is a separate setting.")),
+                LTOption("story.localSeen", t("Отмечать просмотры только на устройстве", "Mark views only on this device"),
+                         note: UserDefaults.standard.bool(forKey: "larptok.story.reportAvailable")
+                            ? t("Метки до 24 часов. Блокирует известные отчёты даже при выключенной настройке ниже. Анонимность не гарантирована.", "Marks last up to 24 hours. Known reports are suppressed even if the option below is off. Anonymity is not guaranteed.")
+                            : t("Только локальные отметки. Блокировка отчётов недоступна.", "Local marks only. Reports cannot be blocked.")),
                 LTOption("story.customRing", t("Своё кольцо историй", "Custom story ring")),
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),

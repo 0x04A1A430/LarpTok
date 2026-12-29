@@ -76,6 +76,14 @@ int main(void) {
         assert(LTStoryVisitForItem(nil, @"1", @"a", @"1", NO, NO) == LTStoryVisitHidden);
         assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 10));
         [prefs setBool:YES forKey:@"larptok.story.localSeen"];
+        assert(LTStoryLocalOnly(prefs));
+        [prefs setBool:NO forKey:@"larptok.story.localSeen"];
+        assert(!LTStoryLocalOnly(prefs));
+        [prefs setBool:YES forKey:@"larptok.story.noReport"];
+        assert(LTStoryLocalOnly(prefs));
+        [prefs setBool:YES forKey:@"larptok.story.localSeen"];
+        assert(LTStoryLocalOnly(prefs));
+        [prefs setBool:NO forKey:@"larptok.story.noReport"];
         assert(!LTRecordStoryPreview(prefs, @"preview", @"other", @"story", 10));
         assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", nil, 10));
         assert(LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 11));
@@ -99,8 +107,12 @@ int main(void) {
         assert(LTStoryRemainingForItem(prefs, @"a", @"1", 43) == 86399);
         NSMutableDictionary *full = [NSMutableDictionary dictionary];
         for (NSInteger i = 1; i <= 512; i++) full[@(i).stringValue] = @42;
+        full[@"1"] = @40;
         [prefs setObject:full forKey:LTSeenKey(@"full")];
+        assert(LTRememberStory(prefs, @"full", @"1", 42));
+        assert(LTStoryRemainingForItem(prefs, @"full", @"1", 42) == 86398);
         assert(!LTRememberStory(prefs, @"full", @"new", 42));
+        assert(!LTStoryRemainingForItem(prefs, @"full", @"1", 42));
         assert([prefs dictionaryForKey:LTSeenKey(@"full")].count == 512);
         assert(LTRememberStory(prefs, @"full", @"new", 42));
         LTStoryFixture *controller = [LTStoryFixture new];

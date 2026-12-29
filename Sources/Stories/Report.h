@@ -1,6 +1,10 @@
 #pragma once
 #import "../ModelAccess.h"
 
+static inline BOOL LTStoryLocalOnly(NSUserDefaults *prefs) {
+    return [prefs boolForKey:@"larptok.story.localSeen"] || [prefs boolForKey:@"larptok.story.noReport"];
+}
+
 // 48.3.0 has three report paths. Local markStoryReaded: is independent.
 static inline BOOL LTBindStoryReports(Class manager, BOOL (^blocked)(void)) {
     NSArray *requests = @[@"reportMarkRead:", @"retryReportMarkReadIfNeeded:"];

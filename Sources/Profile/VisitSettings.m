@@ -3,6 +3,25 @@
 static NSString *pendingAccount;
 static NSTimeInterval deadline;
 static NSUInteger generation;
+static __weak UIWindow *pendingWindow;
+
+enum { LTProfileTab = 4 };
+
+static NSInteger selectedTab(id tabs) {
+    SEL selected = NSSelectorFromString(@"selectedButtonType");
+    Method getter = LTMethod(object_getClass(tabs), selected, "q16@0:8");
+    return getter ? ((NSInteger (*)(id, SEL))method_getImplementation(getter))(tabs, selected) : -1;
+}
+
+static id tabManager(UIWindow *window) {
+    id manager = LTObject(NSClassFromString(@"TTKTabBarManager"), @"sharedInstance");
+    UIViewController *tabs = LTObject(manager, @"tabBarController");
+    if (![tabs isKindOfClass:NSClassFromString(@"TTKTabBarController")] ||
+        ![tabs isKindOfClass:UIViewController.class] || tabs.viewIfLoaded.window != window ||
+        !LTMethod(object_getClass(manager), NSSelectorFromString(@"selectTabWithType:"), "v24@0:8q16")) return nil;
+    NSInteger tab = selectedTab(tabs);
+    return tab == 0 || tab == 3 || tab == 6 ? manager : nil;
+}
 
 static NSString *activeAccount(void) {
     id user = LTObject(NSClassFromString(@"AWEUser"), @"currentUser");
@@ -22,9 +41,13 @@ static BOOL ownsProfile(id manager, NSString *account) {
         [account isEqual:LTObject(LTObject(manager, @"user"), @"userID")];
 }
 
-static BOOL ready(id manager) {
+static BOOL ready(id manager, UIWindow *window) {
     if (!LTFlag(manager, @"isProfileVCShowing")) return NO;
-    return visible(LTObject(manager, @"activeEntry")) || visible(LTObject(manager, @"profileViewsEntry"));
+    for (NSString *key in @[@"activeEntry", @"profileViewsEntry"]) {
+        UIView *entry = LTObject(manager, key);
+        if (visible(entry) && entry.window == window) return YES;
+    }
+    return NO;
 }
 
 static NSString *localStatus(id manager) {
@@ -36,19 +59,25 @@ static NSString *localStatus(id manager) {
         : LTTitle(@"Разрешение на историю просмотров не подтверждено. Проверьте настройку в TikTok.", @"History permission is unconfirmed. Verify it in TikTok.");
 }
 
-static void openVisits(UIViewController *presenter, id manager, NSString *account, NSUInteger token, NSUInteger attempts) {
-    if (token != generation || !ownsProfile(manager, account) || !presenter.viewIfLoaded.window.isKeyWindow ||
-        presenter.isBeingDismissed || presenter.presentedViewController ||
+static void openVisits(UIWindow *window, id manager, NSString *account, NSUInteger token,
+                       NSUInteger attempts, UIViewController *tabs, NSInteger initialTab) {
+    UIViewController *presenter = LTTopController(window);
+    if (token != generation || ![account isEqual:activeAccount()] || !window.isKeyWindow ||
+        presenter.viewIfLoaded.window != window || presenter.isBeingDismissed || presenter.presentedViewController ||
+        (tabs && (tabs.viewIfLoaded.window != window ||
+                  ![tabs.viewIfLoaded isDescendantOfView:presenter.viewIfLoaded])) ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    if (!ready(manager)) {
-        // The profile entry can be restored on the next layout after sheet dismissal.
+    NSInteger tab = tabs ? selectedTab(tabs) : LTProfileTab;
+    // Allow a deferred tab transition. Once Profile was selected, leaving it cancels this request.
+    if (tab != LTProfileTab && (tab != initialTab || attempts <= 16)) return;
+    if (tab != LTProfileTab || !ownsProfile(manager, account) || !ready(manager, window) || tabs.transitionCoordinator) {
+        // On a cold tab switch the profile owner arrives after the controller.
         if (attempts) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                openVisits(presenter, manager, account, token, attempts - 1);
+                openVisits(window, manager, account, token, attempts - 1, tabs, tab);
             });
         } else {
             LTRecord(@"profile.visitsUnavailable", 1);
-            if (!LTFlag(manager, @"isProfileVCShowing")) return;
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:LTTitle(@"История просмотров", @"Profile view history")
                 message:LTTitle(@"Кнопка истории в профиле недоступна. Проверьте раздел «Конфиденциальность» в TikTok.",
                                 @"The profile history button is unavailable. Check Privacy in TikTok settings.")
@@ -63,6 +92,7 @@ static void openVisits(UIViewController *presenter, id manager, NSString *accoun
     if (!method) return;
     deadline = NSProcessInfo.processInfo.systemUptime + 4;
     pendingAccount = account.copy;
+    pendingWindow = window;
     ((void (*)(id, SEL))method_getImplementation(method))(manager, open);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (generation == token) pendingAccount = nil;
@@ -72,7 +102,8 @@ static void openVisits(UIViewController *presenter, id manager, NSString *accoun
 static void showControls(UIViewController *page, NSUInteger token) {
     if (!pendingAccount || token != generation) return;
     if (!page || NSProcessInfo.processInfo.systemUptime > deadline || ![pendingAccount isEqual:activeAccount()] ||
-        !visible(page.viewIfLoaded) || page.presentedViewController || page.isBeingDismissed ||
+        page.viewIfLoaded.window != pendingWindow || !visible(page.viewIfLoaded) ||
+        page.presentedViewController || page.isBeingDismissed ||
         page.isMovingFromParentViewController || (page.navigationController && page.navigationController.visibleViewController != page) ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
         LTFlag(page, @"pendingNewStylePopupDisplay") || LTFlag(page, @"permissionSheetShowed")) {
@@ -92,11 +123,13 @@ static void showControls(UIViewController *page, NSUInteger token) {
     SEL action = NSSelectorFromString(@"handleSettingsTapped");
     Method method = LTMethod(page.class, action, "v16@0:8");
     if (method) ((void (*)(id, SEL))method_getImplementation(method))(page, action);
+    else [settings sendActionsForControlEvents:UIControlEventTouchUpInside];
 }
 
 static void requestSettings(void) {
     UIViewController *menu = LTTopController(nil);
-    if (!menu.presentingViewController || !menu.viewIfLoaded.window.isKeyWindow) return;
+    UIWindow *window = menu.viewIfLoaded.window;
+    if (!menu.presentingViewController || !window.isKeyWindow) return;
     id manager = LTObject(NSClassFromString(@"TTKProfileViewsManager"), @"sharedInstance");
     NSString *account = activeAccount();
     SEL open = NSSelectorFromString(@"openProfileViews");
@@ -104,7 +137,10 @@ static void requestSettings(void) {
     BOOL own = method && ownsProfile(manager, account) &&
         (LTFlag(manager, @"isProfileVCShowing") || visible(LTObject(manager, @"activeEntry")) ||
          visible(LTObject(manager, @"profileViewsEntry")));
-    NSString *message = own ?
+    id route = !own && method && account ? tabManager(window) : nil;
+    UIViewController *tabs = LTObject(route, @"tabBarController");
+    NSInteger initialTab = selectedTab(tabs);
+    NSString *message = own || route ?
         LTTitle(@"Чтобы не показывать посещения, отключите историю в настройках TikTok. Изменение нужно подтвердить вручную.",
                 @"To hide your visits, turn off profile view history in TikTok settings. Confirm the change yourself.")
         : LTTitle(@"Откройте свой профиль. Для перехода должна быть доступна кнопка истории просмотров.",
@@ -113,18 +149,40 @@ static void requestSettings(void) {
     if (status) message = [NSString stringWithFormat:@"%@\n\n%@", status, message];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"История просмотров профиля", @"Profile view history")
         message:message preferredStyle:UIAlertControllerStyleAlert];
-    if (own) [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Открыть в TikTok", @"Open in TikTok")
+    NSString *title = route ? LTTitle(@"Перейти в профиль и открыть историю", @"Go to profile and open history") :
+        LTTitle(@"Открыть в TikTok", @"Open in TikTok");
+    if (own || route) [sheet addAction:[UIAlertAction actionWithTitle:title
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             pendingAccount = nil;
             NSUInteger token = ++generation;
             UIViewController *presenter = menu.presentingViewController;
-            [presenter dismissViewControllerAnimated:YES completion:^{ openVisits(presenter, manager, account, token, 4); }];
+            [presenter dismissViewControllerAnimated:YES completion:^{
+                if (token != generation || ![account isEqual:activeAccount()] ||
+                    !window.isKeyWindow || LTTopController(window) != presenter ||
+                    UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+                if (route) {
+                    if (tabManager(window) != route || LTObject(route, @"tabBarController") != tabs ||
+                        selectedTab(tabs) != initialTab || ![tabs.viewIfLoaded isDescendantOfView:presenter.viewIfLoaded]) return;
+                    SEL select = NSSelectorFromString(@"selectTabWithType:");
+                    Method change = LTMethod(object_getClass(route), select, "v24@0:8q16");
+                    if (!change) return;
+                    ((void (*)(id, SEL, NSInteger))method_getImplementation(change))(route, select, LTProfileTab);
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    openVisits(window, manager, account, token, route ? 20 : 6, tabs, initialTab);
+                });
+            }];
         }]];
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
     [menu presentViewController:sheet animated:YES completion:nil];
 }
 
 void LTInstallVisitSettings(void) {
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            ++generation;
+            pendingAccount = nil;
+        }];
     Class cls = NSClassFromString(@"TTKProfileViewsViewController");
     SEL appear = @selector(viewDidAppear:);
     Method method = LTMethod(cls, appear, "v20@0:8B16");

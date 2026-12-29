@@ -130,7 +130,7 @@ static inline float LTDraftGain(id draft, NSString *name) {
 // Copy scalar values before leaving the main thread. A dub's source trim and
 // its position on the edited timeline are independent.
 static inline NSDictionary *LTDraftSound(NSURL *url, id range, float gain, double speed) {
-    if (!LTDraftAudio(url) || gain <= 0 || !isfinite(speed) || speed < 0.1 || speed > 10 ||
+    if (!LTDraftAudio(url) || !isfinite(gain) || gain <= 0 || !isfinite(speed) || speed < 0.1 || speed > 10 ||
         LTFlag(range, @"isDisable")) return nil;
     double start = LTDraftSeconds(range, @"startSeconds", NAN);
     double duration = LTDraftSeconds(range, @"durationSeconds", NAN);
@@ -139,6 +139,42 @@ static inline NSDictionary *LTDraftSound(NSURL *url, id range, float gain, doubl
         duration <= 0 || start + duration > 86400 || at >= 86400) return nil;
     return @{@"file":url, @"start":@(start), @"duration":@(duration),
              @"at":@(at), @"gain":@(gain), @"speed":@(speed)};
+}
+
+static inline NSDictionary *LTDraftMusic(NSURL *url, id range, float gain, double speed) {
+    NSDictionary *source = LTDraftSound(url, range, gain, speed);
+    if (!source) return nil;
+    SEL repeat = NSSelectorFromString(@"repeatCount");
+    Method getter = LTMethod(object_getClass(range), repeat, "q16@0:8");
+    if (!getter) return source;
+    NSInteger repeats = ((NSInteger (*)(id, SEL))method_getImplementation(getter))(range, repeat);
+    if (repeats <= 0) return source;
+    NSMutableDictionary *music = source.mutableCopy;
+    music[@"repeats"] = @(repeats);
+    double span = LTDraftSeconds(range, @"trackDuration", 0);
+    if (isfinite(span) && span > 0 && span <= 86400) music[@"span"] = @(span);
+    return music.copy;
+}
+
+// Only explicitly marked music may repeat. The final pass can be partial.
+// Bound the number of composition segments even for corrupt, tiny source ranges.
+typedef struct {
+    NSUInteger passes;
+    double duration;
+} LTDraftMusicPlan;
+
+static inline LTDraftMusicPlan LTDraftPlan(NSDictionary *sound, double trimmed, double remaining, BOOL loop) {
+    double speed = [sound[@"speed"] doubleValue];
+    if (!isfinite(trimmed) || trimmed <= 0 || !isfinite(remaining) || remaining <= 0 ||
+        !isfinite(speed) || speed < 0.1 || speed > 10) return (LTDraftMusicPlan){0};
+    double pass = trimmed / speed;
+    NSInteger extra = loop ? [sound[@"repeats"] integerValue] : 0;
+    double span = [sound[@"span"] doubleValue];
+    if (extra > 0 && span > 0) remaining = fmin(remaining, span);
+    double duration = fmin(remaining, pass * (1.0 + MAX(0, extra)));
+    double count = ceil((duration - 0.5 / 60000.0) / pass);
+    if (!isfinite(count) || count < 1 || count > 1024) return (LTDraftMusicPlan){0};
+    return (LTDraftMusicPlan){(NSUInteger)count, duration};
 }
 
 static inline NSDictionary *LTDraftSnapshot(id draft) {
@@ -168,7 +204,7 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
     if (!LTFlag(draft, @"ignoreBgmAssetWhenRecoverFromDraft")) {
         NSURL *music = LTDraftLocalFile(LTObject(draft, @"bgmAssetURL"), task, directory);
         double speed = LTDraftSeconds(draft, @"bgmSpeed", 1);
-        NSDictionary *track = LTDraftSound(music, LTObject(draft, @"bgmClipRange"),
+        NSDictionary *track = LTDraftMusic(music, LTObject(draft, @"bgmClipRange"),
             LTDraftGain(draft, @"musicVolume"), speed == 0 ? 1 : speed);
         if (track) {
             [sounds addObject:track];

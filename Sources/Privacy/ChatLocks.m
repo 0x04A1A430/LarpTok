@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "ChatAccess.h"
 #import <LocalAuthentication/LocalAuthentication.h>
+#import <UserNotifications/UserNotifications.h>
 
 extern NSString *LTAuthenticationIssue(LAContext *context);
 extern void LTShowChatSettings(UIViewController *page, BOOL available, BOOL previews);
@@ -205,10 +206,38 @@ static void resetSessions(void) {
     }
 }
 
+typedef void (^LTNoticeCompletion)(NSError *);
+
+static BOOL protectScheduledMessages(void) {
+    Class center = NSClassFromString(@"UNUserNotificationCenter");
+    Class requestClass = NSClassFromString(@"UNNotificationRequest");
+    SEL add = @selector(addNotificationRequest:withCompletionHandler:);
+    Method method = LTMethod(center, add, "v32@0:8@16@?24");
+    if (!method || !requestClass) return NO;
+    void (*original)(id, SEL, UNNotificationRequest *, LTNoticeCompletion) = (void *)method_getImplementation(method);
+    class_replaceMethod(center, add, imp_implementationWithBlock(^(id owner, UNNotificationRequest *request,
+                                                                  LTNoticeCompletion completion) {
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        UNNotificationContent *content = request.content;
+        if (LTMaskLocalChat([prefs dictionaryForKey:LTChatKey], content.userInfo, content.threadIdentifier)) {
+            UNMutableNotificationContent *masked = [content mutableCopy];
+            masked.title = @"";
+            masked.subtitle = @"";
+            masked.body = LTTitle(@"Новое сообщение", @"New message");
+            masked.attachments = @[];
+            request = [requestClass requestWithIdentifier:request.identifier content:masked trigger:request.trigger];
+            LTRecord(@"chat.localPreview", 1);
+        }
+        original(owner, add, request, completion);
+    }), method_getTypeEncoding(method));
+    return YES;
+}
+
 void LTInstallChatLocks(void) {
     guards = NSHashTable.weakObjectsHashTable;
     departures = [NSMutableDictionary dictionary];
     BOOL rooms = installRoom();
+    LTRecord(@"chat.localPreview", protectScheduledMessages() ? 0 : -1);
     BOOL previews = LTMaskChatPreview(NSClassFromString(@"AWEIMInAppPushMessageModel"), NSUserDefaults.standardUserDefaults);
     BOOL text = LTMaskChatText(NSClassFromString(@"AWEIMChatModel"), NSUserDefaults.standardUserDefaults);
     LTRecord(@"chat.previewText", text ? 0 : -1);

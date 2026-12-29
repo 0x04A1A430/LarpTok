@@ -6,9 +6,9 @@ static inline BOOL LTStoryIdentifier(id value) {
     return [value isKindOfClass:NSString.class] && [value length] && [value length] <= 64 && ![value isEqual:@"0"];
 }
 
-typedef NS_ENUM(NSInteger, LTStoryVisit) {
+typedef enum {
     LTStoryVisitHidden, LTStoryVisitCurrent, LTStoryVisitNew
-};
+} LTStoryVisit;
 
 static inline LTStoryVisit LTStoryVisitForItem(NSString *account, NSString *item, NSString *lastAccount,
                                                NSString *lastItem, BOOL reattached, BOOL cleared) {
@@ -66,7 +66,12 @@ static inline BOOL LTRememberStory(NSUserDefaults *prefs, NSString *account, NSS
     NSDictionary *saved = [prefs dictionaryForKey:key];
     NSMutableDictionary *entries = LTActiveStoryEntries(saved, now);
     BOOL replay = entries[item] != nil;
-    if (entries.count >= 512) {
+    if (!replay && entries.count == 512) {
+        NSString *oldest = nil;
+        for (NSString *key in entries)
+            if (!oldest || [entries[key] compare:entries[oldest]] == NSOrderedAscending) oldest = key;
+        [entries removeObjectForKey:oldest];
+    } else if (entries.count > 512) {
         [entries removeObjectForKey:item];
         NSArray *order = [entries keysSortedByValueUsingSelector:@selector(compare:)];
         [entries removeObjectsForKeys:[order subarrayWithRange:NSMakeRange(0, entries.count - 511)]];

@@ -1,10 +1,20 @@
 #pragma once
 #import "../ModelAccess.h"
 #import "../Privacy/ChatAccess.h"
+#import "../Runtime/Visibility.h"
 #include <math.h>
 
 static inline NSString *LTStreakAccount(void) {
     return LTChatAccount();
+}
+
+static inline BOOL LTEnableStreakUI(Class config, NSUserDefaults *prefs) {
+    // Keep enableStreakFromServer untouched. Only existing conversations
+    // with an actual streak model are considered for local reminders.
+    BOOL enabled = LTOverrideFlag(config, @"enableStreak", @"chat.showStreak", YES, prefs);
+    for (NSString *flag in @[@"enableStreakInlineMessage", @"enableStreakUnlockAnimation"])
+        LTOverrideFlag(config, flag, @"chat.showStreak", YES, prefs);
+    return enabled;
 }
 
 static inline NSString *LTStreakText(NSString *text) {
@@ -22,14 +32,16 @@ static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *loc
     for (NSString *chat in entries) {
         NSDictionary *entry = entries[chat];
         NSTimeInterval left = [entry[@"end"] doubleValue] - now;
-        if (left > 0 && left <= limit && chat.length && ![hidden containsObject:chat]) [result addObject:entry];
+        if (left > 0 && left <= limit && [entry[@"start"] doubleValue] <= now &&
+            chat.length && ![hidden containsObject:chat]) [result addObject:entry];
     }
     if (previous && result.count == previous.count) {
         BOOL same = YES;
         for (NSDictionary *row in previous) {
             NSString *chat = row[@"chat"];
             NSTimeInterval left = [row[@"end"] doubleValue] - now;
-            if (!chat.length || entries[chat] != row || !(left > 0 && left <= limit) || [hidden containsObject:chat]) {
+            if (!chat.length || entries[chat] != row || !(left > 0 && left <= limit) ||
+                [row[@"start"] doubleValue] > now || [hidden containsObject:chat]) {
                 same = NO;
                 break;
             }
@@ -112,16 +124,44 @@ static inline void LTStreakMute(NSUserDefaults *prefs, NSString *account, NSArra
     if (seen) [prefs setObject:seen forKey:seenKey];
 }
 
-static inline BOOL LTClaimStreakReminder(NSUserDefaults *prefs, NSString *account, NSString *chat,
-                                         NSTimeInterval now, NSTimeInterval end) {
+// Claim a simultaneous group once, without rewriting the ledger for every chat.
+static inline NSArray *LTClaimStreakRows(NSUserDefaults *prefs, NSString *account, NSArray *rows, NSTimeInterval now) {
     if (![account isKindOfClass:NSString.class] || !account.length || [account isEqual:@"0"] ||
-        ![chat isKindOfClass:NSString.class] || !chat.length || !isfinite(end) || !isfinite(now) ||
-        end <= now || end > now + 86400) return NO;
-    if (LTStreakLedger(prefs, LTStreakMuteKey(account), now)[chat]) return NO;
+        !rows.count || !isfinite(now)) return @[];
+    NSDictionary *muted = LTStreakLedger(prefs, LTStreakMuteKey(account), now);
     NSString *key = [@"larptok.streak.reminders." stringByAppendingString:account];
     NSMutableDictionary *live = LTStreakLedger(prefs, key, now);
-    if (live[chat]) return NO;
-    live[chat] = @(end);
-    [prefs setObject:live forKey:key];
-    return YES;
+    NSMutableArray *claimed = [NSMutableArray array];
+    for (NSDictionary *row in rows) {
+        NSString *chat = row[@"chat"];
+        NSTimeInterval end = [row[@"end"] doubleValue];
+        if (![chat isKindOfClass:NSString.class] || !chat.length || !isfinite(end) ||
+            end <= now || end > now + 86400 || [row[@"start"] doubleValue] > now || live[chat] || muted[chat]) continue;
+        live[chat] = @(end);
+        [claimed addObject:row];
+    }
+    if (claimed.count) [prefs setObject:live forKey:key];
+    return claimed;
+}
+
+static inline BOOL LTClaimStreakReminder(NSUserDefaults *prefs, NSString *account, NSString *chat,
+                                         NSTimeInterval now, NSTimeInterval end) {
+    return chat && LTClaimStreakRows(prefs, account, @[@{@"chat": chat, @"end": @(end)}], now).count > 0;
+}
+
+// Keep only windows observed in this session. A protected chat must not
+// reappear simply because the lock was later turned off.
+static inline NSTimeInterval LTPruneStreaks(NSMutableDictionary *entries, NSDictionary *locks, NSTimeInterval now) {
+    NSTimeInterval next = 0;
+    BOOL locked = [locks[@"enabled"] boolValue], all = locked && ![locks[@"selected"] boolValue];
+    NSSet *hidden = locked && !all ? [NSSet setWithArray:LTSelectedChats(locks)] : nil;
+    for (NSString *chat in entries.allKeys) {
+        NSDictionary *row = entries[chat];
+        NSTimeInterval start = [row[@"start"] doubleValue], end = [row[@"end"] doubleValue];
+        if (all || [hidden containsObject:chat] || !chat.length || !isfinite(now) || !isfinite(start) ||
+            !isfinite(end) || end <= now || end <= start || end - start > 86400 || start > now + 86400) {
+            [entries removeObjectForKey:chat];
+        } else if (start > now && (!next || start < next)) next = start;
+    }
+    return next;
 }

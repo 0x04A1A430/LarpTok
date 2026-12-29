@@ -36,6 +36,7 @@ int main(void) {
         post.video = video;
         video.downloadNoWatermarkURL = variant(@"https://example.invalid/original", 720, 1).playAddr;
         assert(!LTOriginalMedia(post, nil));
+        assert(!LTOriginalVideoURLs(post).count);
         post.allowDownloadWithoutWatermark = 1;
         assert([LTOriginalMedia(post, nil).lastPathComponent isEqual:@"original"]);
         assert(LTOriginalVideoResolution(post) == 720);
@@ -65,6 +66,26 @@ int main(void) {
         TestModel *medium = variant(@"https://example.invalid/medium", 720, 6000);
         video.bitrateModels = @[sd, high, fast, medium];
         assert([LTHDVideo(video, &resolution).lastPathComponent isEqual:@"fast"] && resolution == 1080);
+        fast.playAddr.originURLList = @[@"https://example.invalid/fast", @"https://example.invalid/fast2",
+                                      @"http://example.invalid/insecure"];
+        NSDictionary *choices = LTHDChoices(video);
+        assert(choices.count == 2);
+        NSArray *fullHD = choices[@1080];
+        assert(fullHD.count == 3 && [[fullHD[0] lastPathComponent] isEqual:@"fast"]);
+        assert([[fullHD[1] lastPathComponent] isEqual:@"fast2"]);
+        assert([[fullHD[2] lastPathComponent] isEqual:@"high"]);
+        assert([[choices[@720][0] lastPathComponent] isEqual:@"medium"]);
+        assert(LTVideoCanRetry(404, 0, 3));
+        assert(LTVideoCanRetry(503, 1, 3));
+        assert(LTVideoCanRetry(NSURLErrorTimedOut, 2, 4));
+        assert(LTVideoCanRetry(NSURLErrorCannotDecodeContentData, 0, 2));
+        assert(!LTVideoCanRetry(404, 3, 10));
+        assert(!LTVideoCanRetry(404, 1, 2));
+        assert(!LTVideoCanRetry(401, 0, 2));
+        assert(!LTVideoCanRetry(403, 0, 2));
+        assert(!LTVideoCanRetry(429, 0, 2));
+        assert(!LTVideoCanRetry(NSURLErrorCancelled, 0, 2));
+        assert(!LTVideoCanRetry(NSURLErrorNotConnectedToInternet, 0, 2));
         TestModel *gear = variant(@"https://example.invalid/gear", 0, 500);
         gear.gearName = @"normal_720p_h264";
         video.bitrateModels = @[gear];
@@ -96,6 +117,12 @@ int main(void) {
         video.playURL.originURLList = @[@"https://example.invalid/backup"];
         assert([LTHDVideo(video, &resolution).lastPathComponent isEqual:@"backup"] && resolution == 1080);
         assert(LTOriginalVideoResolution(post) == 1080);
+        video.downloadNoWatermarkURL.URLList = @[@"https://example.invalid/other"];
+        video.playURL.URLList = @[@"https://example.invalid/primary"];
+        assert(LTOriginalVideoURLs(post).count == 2 && LTOriginalVideoResolution(post) == 1080);
+        assert(LTStandardVideoURLs(video).count == 2);
+        post.preventDownload = YES;
+        assert(!LTOriginalVideoURLs(post).count && !LTOriginalVideoResolution(post));
         assert(!LTPublicURL(@"http://example.invalid") && !LTPublicURL(@"https://user@example.invalid"));
         TestModel *panel = [TestModel new], *ext = [TestModel new], *other = [TestModel new];
         ext.aweme = video;
