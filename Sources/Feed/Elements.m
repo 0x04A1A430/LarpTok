@@ -130,6 +130,24 @@ void LTInstallElements(void) {
     observed = [NSMutableDictionary dictionary];
     bindReportButton();
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    Class music = NSClassFromString(@"AWEPlayInteractionMusicView");
+    SEL disabled = NSSelectorFromString(@"disableAnimation");
+    Method animation = LTMethod(music, disabled, "B16@0:8");
+    if (animation) {
+        IMP prior = method_getImplementation(animation);
+        class_replaceMethod(music, disabled, imp_implementationWithBlock(^BOOL(id owner) {
+            if (LTEnabled(@"display.spinDisc") && !LTEnabled(@"hide.disc") && !UIAccessibilityIsReduceMotionEnabled()) return NO;
+            return ((BOOL (*)(id,SEL))prior)(owner, disabled);
+        }), method_getTypeEncoding(animation));
+    }
+    LTAfter(@"AWEPlayInteractionMusicElement", @"containerWillDisplay", ^(id owner) {
+        if (!LTEnabled(@"display.spinDisc") || LTEnabled(@"hide.disc") || UIAccessibilityIsReduceMotionEnabled()) return;
+        id disc = LTObject(owner, @"musicView");
+        if (![disc isKindOfClass:UIView.class] || [disc isHidden]) return;
+        SEL play = NSSelectorFromString(@"playMusicAnimationsIfNeed");
+        Method method = LTMethod(object_getClass(owner), play, "v16@0:8");
+        if (method) ((void (*)(id,SEL))method_getImplementation(method))(owner, play);
+    });
     BOOL survey = LTOverrideFlag(NSClassFromString(@"TIKTOKFeedSurveyManager"), @"surveyForbidShow", @"hide.survey", YES, prefs);
     BOOL button = LTOverrideFlag(NSClassFromString(@"TTKFeedSurveyButtonElement"), @"canShow", @"hide.survey", NO, prefs);
     LTRecord(@"hide.survey", survey || button ? 0 : -1);

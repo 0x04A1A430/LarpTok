@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "../Region.h"
 #import "UploadDate.h"
 
 static char likesKey, metadataKey, dateKey, dateValueKey;
@@ -28,11 +29,31 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     return label;
 }
 
+static void displayName(id owner, id post) {
+    static char nameKey;
+    UILabel *label = LTObject(LTObject(owner, @"authorButton"), @"authorLabel");
+    if (![label isKindOfClass:UILabel.class]) return;
+    NSArray<NSAttributedString *> *saved = objc_getAssociatedObject(label, &nameKey);
+    BOOL showHandle = LTEnabled(@"display.handle"), showRegion = LTEnabled(@"display.region");
+    if (!saved && !showHandle && !showRegion) return;
+    NSAttributedString *current = label.attributedText;
+    if (!current && label.text.length) current = [[NSAttributedString alloc] initWithString:label.text];
+    // Reused labels may already contain native text for a different post.
+    NSAttributedString *source = current && [saved.lastObject isEqualToAttributedString:current] ? saved.firstObject : current;
+    id handle = showHandle ? LTObject(LTObject(post, @"author"), @"mentionUniqueID") : nil;
+    id region = showRegion ? LTObject(post, @"region") : nil;
+    NSAttributedString *next = LTFeedName(source, handle, region);
+    if (next && ![current isEqualToAttributedString:next]) label.attributedText = next;
+    NSArray *state = next != source ? @[[source copy], [label.attributedText copy] ?: next] : nil;
+    objc_setAssociatedObject(label, &nameKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void metadata(id owner) {
     UIView *view = LTObject(owner, @"viewIfLoaded");
     if (![view isKindOfClass:UIView.class]) return;
     [authors addObject:owner];
     id post = LTObject(owner, @"model");
+    displayName(owner, post);
     NSMutableArray *parts = [NSMutableArray array];
     if (LTEnabled(@"display.timestamp")) {
         NSString *stamp = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
@@ -119,7 +140,7 @@ void LTInstallDisplay(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
             usingBlock:^(NSNotification *note) {
                 if ([name isEqual:@"LTOptionChanged"] &&
-                    ![@[@"display.likes", @"display.timestamp", @"display.duration"] containsObject:note.object]) return;
+                    ![@[@"display.likes", @"display.timestamp", @"display.duration", @"display.region", @"display.handle"] containsObject:note.object]) return;
                 for (UIView *cell in thumbnails.allObjects) {
                     objc_setAssociatedObject(cell, &dateValueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     [cell setNeedsLayout];
@@ -128,16 +149,5 @@ void LTInstallDisplay(void) {
             }];
     }
     LTAfter(@"AWEPlayInteractionAuthorElement", @"containerWillDisplay", ^(id owner) { metadata(owner); });
-    LTAfter(@"AWEPlayInteractionAuthorElement", @"updateAuthorLabel", ^(id owner) {
-        metadata(owner);
-        UILabel *label = LTObject(LTObject(owner, @"authorButton"), @"authorLabel");
-        if (![label isKindOfClass:UILabel.class]) return;
-        NSString *handle = LTEnabled(@"display.handle") ?
-            LTObject(LTObject(LTObject(owner, @"model"), @"author"), @"mentionUniqueID") : nil;
-        if (![handle isKindOfClass:NSString.class] || !handle.length) {
-            return;
-        }
-        NSString *next = [handle hasPrefix:@"@"] ? handle : [@"@" stringByAppendingString:handle];
-        if (![label.text isEqual:next]) label.text = next;
-    });
+    LTAfter(@"AWEPlayInteractionAuthorElement", @"updateAuthorLabel", ^(id owner) { metadata(owner); });
 }
