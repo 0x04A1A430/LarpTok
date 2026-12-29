@@ -7,6 +7,8 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
+    "Privacy/AppLock.m": "APP_LOCK",
+    "Post/SoundBlock.m": "ENABLE_SOUND_BLOCKING",
     "API/Updates.m": "CHECK_FOR_UPDATES",
     "Chat/Streak.m": "STREAK_INFO",
     "Post/Media.m": "SHOW_NATIVE_PLAYER SHOW_DL_VIDEO SHOW_DL_MUSIC SHOW_DL_PHOTOS",
@@ -40,6 +42,10 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "ALWAYS_PIP": "Player/PictureInPicture.m сохраняет включённый режим для старого механизма сброса",
+    "AUTO_PIP": "Player/PictureInPicture.m запускает штатный PiP на поддерживаемых страницах ленты",
+    "BACKGROUND_PLAY": "Player/PictureInPicture.m запрашивает фоновое аудио только у поддерживающего его плеера",
+    "BLOCK_MOVIE_TOK": "Feed/Adapter.m проверяет рекламную метку и известные ссылки на карточки фильмов",
     "RAISE_VIDEO": "Comments/VideoPosition.h отключает уменьшение ролика при прозрачных комментариях. Вертикальный сдвиг не проверен",
     "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
@@ -49,7 +55,7 @@ PARTIAL = {
     "DOWNLOAD_PROFILE_BACKGROUND": "Profile/Background.m поддерживает фото в просмотре открытого профиля другого пользователя",
     "DISABLE_COMMENT_TOOLTIP": "Только подсказка о двойном касании",
     "HIDE_REPOSTS": "Без разграничения по разделам ленты",
-    "ENABLE_SOUND_BLOCKING": "Через меню поста или ID, без кнопки на странице звука",
+    "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",
     "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
     "SHOW_ALL_TABS": "Только SwiftUI, состав скрытых вкладок отличается",
     "DISABLE_SWIPE": "Только свайп к профилю",

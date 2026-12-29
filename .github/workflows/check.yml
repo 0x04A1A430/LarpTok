@@ -18,6 +18,8 @@ jobs:
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/date.m -framework Foundation -o /tmp/ltdate && /tmp/ltdate
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/raise.m -framework Foundation -o /tmp/ltraise && /tmp/ltraise
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/duo.m -framework Foundation -o /tmp/ltduo && /tmp/ltduo
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/pip.m -framework Foundation -o /tmp/ltpip && /tmp/ltpip
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/sound.m -framework Foundation -o /tmp/ltsound && /tmp/ltsound
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/VideoSource.m Tests/profile.m -framework Foundation -o /tmp/ltprofile && /tmp/ltprofile
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/media.c -o /tmp/ltmedia && /tmp/ltmedia
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/version.c -o /tmp/ltversion && /tmp/ltversion
@@ -38,7 +40,7 @@ jobs:
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 -D LT_CI build/RunNumber.swift \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit \
-            -framework CoreText -framework Photos -framework UniformTypeIdentifiers Sources/*/*.swift build/*.o
+            -framework CoreText -framework Photos -framework LocalAuthentication -framework UniformTypeIdentifiers Sources/*/*.swift build/*.o
           xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib
           cd build
