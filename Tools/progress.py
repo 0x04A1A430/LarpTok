@@ -15,7 +15,7 @@ IMPLEMENTATIONS = {
     "Post/MenuEditor.m": "CONFIGURE_DOWNLOAD_MENU CONFIGURE_SHARE_PANEL",
     "Stories/StoryButton.m": "DOWNLOAD_BUTTON",
     "Post/PhotoSave.m": "SAVE_WITH_AUTHOR_NAME",
-    "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS",
+    "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS IPHONE_DUO_ADAPTIVE_FOLD",
     "Glass/Glass.m": """LIQUID_GLASS_TABBAR_SCROLL_SCALE HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE PROGRESS_BAR START_FYP_IN_FOLLOWING""",
@@ -24,6 +24,7 @@ IMPLEMENTATIONS = {
     "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
     "Profile/Profile.m": "PROFILE_COPY PROFILE_SAVE USER_POST_COUNT",
     "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL DISABLE_FILTERING_FRIEND_POSTS
+        BLOCK_SHOP_ADS BLOCK_SHOP_VIDEOS
         SKIP_RECOMMENDED DISABLE_REWARDS_ADS BLOCK_POI
         DISABLE_LIVE DURATION_FILTER DURATION_MAX DURATION_MIN HIDE_ADS HIDE_PHOTO_POSTS
         MIN_LIKES MIN_VIEWS WORD_BLOCKLIST""",
@@ -39,7 +40,7 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
-    "IPHONE_DUO_ADAPTIVE_FOLD": "Glass/Layouts.m при выключении возвращает выбор TikTok вместо отключения раскладки",
+    "RAISE_VIDEO": "Comments/VideoPosition.h отключает уменьшение ролика при прозрачных комментариях. Вертикальный сдвиг не проверен",
     "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
     "CUSTOM_FONT": "Импорт TTF, OTF и TTC для TUXLabel. Не охватывает все надписи",
