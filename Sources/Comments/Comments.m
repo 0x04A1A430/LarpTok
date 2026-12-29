@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "VideoPosition.h"
 #import "../Post/Formats.h"
 
 extern NSURL *LTStickerURL(id comment);
@@ -91,6 +92,13 @@ static void background(UIView *view) {
 }
 
 void LTInstallComments(void) {
+    Class manager = NSClassFromString(@"TTKPlayInteractionVideoTransformManager");
+    BOOL installed = LTInstallVideoPosition(manager, ^BOOL{
+        if (!LTEnabled(@"comments.transparent") || !LTEnabled(@"comments.keepVideo")) return NO;
+        LTRecord(@"comments.keepVideo", 1);
+        return YES;
+    });
+    LTRecord(@"comments.keepVideo", installed ? 0 : -1);
     Class guide = NSClassFromString(@"TTKCommentGuideComponent");
     SEL shouldShow = NSSelectorFromString(@"shouldShowDoubleTapGestureGuide");
     Method tip = LTMethod(guide, shouldShow, "B16@0:8");
