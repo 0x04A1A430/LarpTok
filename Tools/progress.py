@@ -55,6 +55,7 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "STREAK_KEEPER": "Chat/Streak.m локальное напоминание в открытом чате по срокам TikTok. Нет автоотправки, хаба и пресетов",
     "REMOVE_WATERMARK": "Post/VideoSource.m выбирает доступный оригинал видео и фото, если TikTok разрешил выгрузку без знака",
     "LOCAL_STORY_SEEN": "Stories/Seen.m отметка повторных просмотров и серые кольца при совпадении историй за сутки. Отправка событий TikTok не меняется",
     "BYPASS_FOLLOW_LIST_SEARCH": "Profile/FollowSearch.m поиск по загруженным подписчикам и подпискам без запроса к серверу",

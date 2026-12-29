@@ -1,4 +1,49 @@
 #import "../Runtime.h"
+#import "StreakWindow.h"
+
+extern UIViewController *LTVisibleChatPage(NSString *identifier);
+
+static void checkReminder(id component) {
+    if (!LTEnabled(@"chat.streakReminder")) return;
+    __weak id weak = component;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        id owner = weak;
+        if (!LTEnabled(@"chat.streakReminder") || !LTFlag(owner, @"hasValidStreak")) return;
+        id model = LTObject(owner, @"streakModel");
+        NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+        NSTimeInterval end = LTStreakDeadline(model, now);
+        if (!end) return;
+        NSString *chat = LTObject(model, @"conversationID");
+        UIViewController *page = LTVisibleChatPage(chat);
+        if (!page) return;
+        NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+        if (!LTClaimStreakReminder(NSUserDefaults.standardUserDefaults, account, chat, now, end)) return;
+        NSString *time = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:end]
+            dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+        UILabel *banner = [UILabel new];
+        banner.text = [NSString stringWithFormat:LTTitle(@"Серия истекает %@. Напишите в чат.", @"Streak ends %@. Send a message."), time];
+        banner.textColor = UIColor.whiteColor;
+        banner.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.85];
+        banner.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        banner.textAlignment = NSTextAlignmentCenter;
+        banner.numberOfLines = 0;
+        banner.layer.cornerRadius = 14;
+        banner.clipsToBounds = YES;
+        banner.translatesAutoresizingMaskIntoConstraints = NO;
+        [page.view addSubview:banner];
+        UILayoutGuide *safe = page.view.safeAreaLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [banner.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+            [banner.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+            [banner.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
+            [banner.heightAnchor constraintGreaterThanOrEqualToConstant:48]
+        ]];
+        LTRecord(@"chat.streakReminder", 1);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [banner removeFromSuperview];
+        });
+    });
+}
 
 static NSString *metric(id model, NSString *getter, NSString *label) {
     SEL sel = NSSelectorFromString(getter);
@@ -11,6 +56,8 @@ static NSString *metric(id model, NSString *getter, NSString *label) {
 
 void LTInstallStreak(void) {
     Class cls = NSClassFromString(@"AWEIMChatRoomStreakComponent");
+    for (NSString *event in @[@"chatRoomDidSettle", @"streakDidUpdate"])
+        LTAfter(@"AWEIMChatRoomStreakComponent", event, ^(id owner) { checkReminder(owner); });
     SEL sel = NSSelectorFromString(@"didTapStreakView");
     Method method = LTMethod(cls, sel, "v16@0:8");
     LTRecord(@"chat.streak", method ? 0 : -1);

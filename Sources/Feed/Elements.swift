@@ -67,6 +67,9 @@ enum LTElements {
                          note: t("Только для видимых статусов. Скрытие имеет приоритет.", "Visible statuses only. Hiding takes priority.")),
                 LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active")),
                 LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
+                LTOption("chat.streakReminder", t("Напоминать об истекающей серии в чате", "Remind me when a streak is ending"),
+                         note: t("При открытии чата или обновлении серии. Сообщения отправляете вы.",
+                                 "When opening a chat or updating a streak. You send the message.")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
             .options("comments", t("Текст и ответы", "Text and replies"), [
