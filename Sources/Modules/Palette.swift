@@ -2,6 +2,11 @@ import SwiftUI
 
 @objc(LTMenuColors)
 final class LTMenuColors: NSObject {
+    @objc static var accentForeground: UIColor {
+        let value = LTPalette.components(Color(accent)) ?? 0xFE2C55
+        return UIColor(LTPalette.foreground(value))
+    }
+
     @objc static var accent: UIColor {
         UIColor(LTPalette.color(UserDefaults.standard.string(forKey: "larptok.accent") ?? "default"))
     }
@@ -22,6 +27,15 @@ enum LTPalette {
         return (channel(r) << 16) | (channel(g) << 8) | channel(b)
     }
 
+    static func foreground(_ value: Int) -> Color {
+        func linear(_ channel: Int) -> Double {
+            let v = Double(channel & 255) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(value >> 16) + 0.7152 * linear(value >> 8) + 0.0722 * linear(value)
+        return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? .black : .white
+    }
+
     static func color(_ key: String) -> Color {
         switch key {
         case "violet": return .purple
@@ -37,7 +51,7 @@ enum LTPalette {
     }
 
     static func section(_ text: LTLabels, accent: Binding<String>, showAll: Bool) -> LTSection {
-        let title = text("Цвета и вид меню", "Colors and layout")
+        let title = text("Цвет TikTok и вид меню", "TikTok color and menu layout")
         return LTSection("palette", title, rows: [
             LTRow("accent", title + text(" палитра цвет акцента выбрать цвет скругление плотность подсветка вкладки",
                                           " palette accent color choose color corners density tab highlight")) {
@@ -68,9 +82,15 @@ private struct LTPaletteEditor: View {
     @AppStorage("larptok.menu.compact") private var compact = false
     @AppStorage("larptok.glass.color") private var highlight = 0xFFFFFF
 
+    private func saveAccent(_ key: String) {
+        guard key != accent else { return }
+        accent = key
+        NotificationCenter.default.post(name: Notification.Name("LTAppAccentChanged"), object: nil)
+    }
+
     private var custom: Binding<Color> {
         Binding(get: { LTPalette.color(accent) }, set: { color in
-            if let value = LTPalette.components(color) { accent = String(format: "#%06X", value) }
+            if let value = LTPalette.components(color) { saveAccent(String(format: "#%06X", value)) }
         })
     }
 
@@ -80,15 +100,50 @@ private struct LTPaletteEditor: View {
         })
     }
 
+    private var preview: some View {
+        let color = LTPalette.color(accent)
+        let ink = LTPalette.foreground(LTPalette.components(color) ?? 0xFE2C55)
+        return HStack(spacing: 16) {
+            Text(text("Подписаться", "Follow"))
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
+            Text("12")
+                .font(.caption.bold()).monospacedDigit()
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(color, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+        }
+        .foregroundColor(ink)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text("Предпросмотр кнопки и счётчика", "Button and badge preview"))
+    }
+
+    private var colors: some View {
+        let value = LTPalette.components(LTPalette.color(accent)) ?? 0xFE2C55
+        return Section(header: LTSectionHeading(title: text("Цвет акцента", "Accent color")),
+                       footer: Text(text("Цвет применяется во всём TikTok и в меню LarpTok. Красные элементы внутри готовых изображений сохраняют исходный цвет.",
+                                         "Applies across TikTok and the LarpTok menu. Red details in image assets keep their original color."))) {
+            ColorPicker(selection: custom, supportsOpacity: false) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(text("Цвет интерфейса TikTok", "TikTok interface color"))
+                    Text(String(format: "#%06X", value)).font(.caption.monospaced()).foregroundColor(.secondary)
+                }
+            }
+            preview
+            Button(text("Сбросить", "Reset")) { saveAccent("default") }
+                .foregroundColor(.primary)
+                .disabled(accent == "default")
+        }
+    }
+
     var body: some View {
         Form {
-            Section(header: LTSectionHeading(title: text("Цвет акцента", "Accent color"))) {
-                ColorPicker(selection: custom, supportsOpacity: false) {
-                    VStack(alignment: .leading) {
-                        Text(text("Выбрать цвет", "Choose color"))
-                        if accent.hasPrefix("#") { Text(accent).font(.caption).foregroundColor(.secondary) }
-                    }
-                }
+            colors
+            Section(header: LTSectionHeading(title: text("Плавающая панель", "Floating tab bar"))) {
+                ColorPicker(text("Подсветка вкладки", "Tab highlight"), selection: tabColor, supportsOpacity: false)
             }
             Section(header: LTSectionHeading(title: text("Меню", "Menu"))) {
                 VStack(alignment: .leading) {
@@ -103,9 +158,6 @@ private struct LTPaletteEditor: View {
                 }
                 Toggle(text("Компактные строки", "Compact rows"), isOn: $compact)
             }
-            Section(header: LTSectionHeading(title: text("Плавающая панель", "Floating tab bar"))) {
-                ColorPicker(text("Подсветка вкладки", "Tab highlight"), selection: tabColor, supportsOpacity: false)
-            }
             Section {
                 Button(text("Сбросить размеры меню", "Reset menu spacing and corners")) {
                     radius = 12
@@ -114,7 +166,7 @@ private struct LTPaletteEditor: View {
                 .foregroundColor(.primary)
             }
         }
-        .navigationTitle(text("Цвета и вид меню", "Colors and layout"))
+        .navigationTitle(text("Цвет TikTok и вид меню", "TikTok color and menu layout"))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: highlight) { _ in
             NotificationCenter.default.post(name: Notification.Name("LarpTokGlassStyleChanged"), object: nil)

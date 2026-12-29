@@ -39,6 +39,7 @@ extern void LTInstallChatLocks(void);
 extern void LTInstallReceipts(void);
 extern void LTInstallVoiceEditor(void);
 extern void LTInstallLayouts(void);
+extern void LTInstallAccent(void);
 extern void LTInstallFont(void);
 extern void LTInstallKeyboard(void);
 extern void LTInstallSearchHistory(void);
@@ -114,6 +115,7 @@ static void LTStart(void) {
             LTInstallChatMedia();
             LTInstallBatches();
             LTInstallLayouts();
+            LTInstallAccent();
             LTInstallFont();
             LTInstallKeyboard();
             LTInstallSearchHistory();
