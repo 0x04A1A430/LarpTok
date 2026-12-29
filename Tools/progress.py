@@ -8,6 +8,10 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
     "Privacy/AppLock.m": "APP_LOCK",
+    "Privacy/ProfileLocks.m": "LOCKED_SAVED_ENABLE LOCKED_TAB_SAVED LOCKED_TAB_PRIVATE LOCKED_TAB_LIKED",
+    "Comments/Expand.m": "AUTO_UNFOLD",
+    "Player/SpeedPanel.m": "SPEED_3X",
+    "Feed/Refresh.m": "CONFIRM_DOUBLE_TAP_HOME_REFRESH",
     "Post/SoundBlock.m": "ENABLE_SOUND_BLOCKING",
     "API/Updates.m": "CHECK_FOR_UPDATES",
     "Chat/Streak.m": "STREAK_INFO",
@@ -38,10 +42,14 @@ IMPLEMENTATIONS = {
         HIDE_CALL_BUTTON REMOVE_STAR_BUTTON DISABLE_TYPING_STICKER HIDE_EMOJI""",
     "Feed/Confirmations.m": """CONFIRM_LIKE CONFIRM_FOLLOW CONFIRM_FAVORITE CONFIRM_COMMENT_LIKE
         CONFIRM_COMMENT_DISLIKE CONFIRM_CALL CONFIRM_REPOST CONFIRM_QUICK_SHARE CONFIRM_SHARE_SEND STORY_LIKE_CONFIRMATION""",
-    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED",
+    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED DISABLE_SWIPE",
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "MASS_UNFOLD": "Comments/Expand.m загружает ответы видимых веток при прокрутке, до 3 запросов на ветку и 12 в минуту",
+    "SMALL_EMOJI": "Comments/Expand.m меняет только локальное отображение эмодзи в чате",
+    "CONFIRM_PULL_REFRESH_FEED": "Feed/Refresh.m обрабатывает запросы во время жеста на главной и в подписках, отложенные вызовы не подтверждены",
+    "CONFIRM_PULL_REFRESH_INBOX": "Feed/Refresh.m распознаёт только штатные заголовки MJRefreshHeader в сообщениях",
     "ALWAYS_PIP": "Player/PictureInPicture.m сохраняет включённый режим для старого механизма сброса",
     "AUTO_PIP": "Player/PictureInPicture.m запускает штатный PiP на поддерживаемых страницах ленты",
     "BACKGROUND_PLAY": "Player/PictureInPicture.m запрашивает фоновое аудио только у поддерживающего его плеера",
@@ -58,9 +66,7 @@ PARTIAL = {
     "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",
     "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
     "SHOW_ALL_TABS": "Только SwiftUI, состав скрытых вкладок отличается",
-    "DISABLE_SWIPE": "Только свайп к профилю",
     "PLAYBACK_SPEED_SCREEN": "Без аудиорежима",
-    "SPEED_3X": "В меню мода, без системного меню долгого нажатия",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
     "PROFILE_INFO_BUTTON": "Информация через меню мода, сохранение историй отсутствует",
 }
