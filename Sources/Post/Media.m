@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "Formats.h"
 #import "Menu.h"
+#import "VideoSource.h"
 #import "Filenames.h"
 
 #import <AVKit/AVKit.h>
@@ -8,31 +9,13 @@
 
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
-static NSURL *publicURL(id candidate) {
-    NSURL *url = [candidate isKindOfClass:NSURL.class] ? candidate :
-        ([candidate isKindOfClass:NSString.class] ? [NSURL URLWithString:candidate] : nil);
-    if (![url.scheme.lowercaseString isEqual:@"https"] || !url.host.length ||
-        url.user || url.password) return nil;
-    return url;
-}
-
-static NSURL *mediaURL(id source) {
-    NSArray *urls = LTObject(source, @"URLList");
-    if (![urls isKindOfClass:NSArray.class]) return nil;
-    for (id item in urls) {
-        NSURL *url = publicURL(item);
-        if (url) return url;
-    }
-    return nil;
-}
-
 NSURL *LTStickerURL(id comment) {
     id sticker = LTObject(comment, @"stickerData");
     if (!sticker) return nil;
     for (NSString *variant in @[@"animatedUrl", @"staticUrl"]) {
         id set = LTObject(sticker, variant);
         for (NSString *quality in @[@"highResolutionURL", @"midResolutionURL", @"lowResolutionURL"]) {
-            NSURL *url = mediaURL(LTObject(set, quality));
+            NSURL *url = LTMediaURL(LTObject(set, quality));
             if (url) return url;
         }
     }
@@ -47,7 +30,7 @@ static NSString *fileName(id post) {
 
 void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post) {
     id video = LTObject(post, @"video");
-    NSURL *stream = mediaURL(LTObject(video, @"playURL"));
+    NSURL *stream = LTMediaURL(LTObject(video, @"playURL"));
     if (stream) commands[@"hidePlayer"] = ^{
         AVPlayerViewController *player = [AVPlayerViewController new];
         player.player = [AVPlayer playerWithURL:stream];
@@ -55,10 +38,18 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
         LTRecord(@"media.player", 1);
     };
     NSString *base = fileName(post);
-    NSURL *download = mediaURL(LTObject(video, @"downloadURL")) ?: stream;
+    NSURL *download = LTMediaURL(LTObject(video, @"downloadURL")) ?: stream;
     if (download) commands[@"hideSave"] = ^{ LTExportFiles(presenter, @[download], base, LTVideo); };
+    NSInteger resolution = 0;
+    NSURL *hd = LTHDVideo(video, &resolution);
+    if (hd) {
+        titles[@"hideHD"] = [NSString stringWithFormat:@"%@ · %ldp", LTMenuTitle(@"hideHD"), (long)resolution];
+        commands[@"hideHD"] = ^{
+            LTExportFiles(presenter, @[hd], [base stringByAppendingString:@"-HD"], LTHD);
+        };
+    }
     id music = LTObject(post, @"music");
-    NSURL *sound = publicURL(LTObject(music, @"remoteURL"));
+    NSURL *sound = LTPublicURL(LTObject(music, @"remoteURL"));
     if (sound && !LTFlag(music, @"isAudioURLWithCookie")) commands[@"hideSound"] = ^{
         LTExportFiles(presenter, @[sound], [base stringByAppendingString:@"-audio"], LTAudio);
     };
@@ -67,8 +58,8 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
     NSMutableArray<NSURL *> *images = [NSMutableArray array];
     NSMutableArray<NSNumber *> *positions = [NSMutableArray array];
     for (NSUInteger i = 0; i < photos.count; i++) {
-        NSURL *image = mediaURL(LTObject(photos[i], @"userWatermarkedPhotoURL")) ?:
-                       mediaURL(LTObject(photos[i], @"originPhotoURL"));
+        NSURL *image = LTMediaURL(LTObject(photos[i], @"userWatermarkedPhotoURL")) ?:
+                       LTMediaURL(LTObject(photos[i], @"originPhotoURL"));
         if (!image) continue;
         [images addObject:image];
         [positions addObject:@(i + 1)];

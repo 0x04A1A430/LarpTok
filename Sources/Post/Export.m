@@ -2,6 +2,7 @@
 #import "Formats.h"
 #import "PhotoSave.h"
 #import "Filenames.h"
+#import <AVFoundation/AVFoundation.h>
 
 @interface LTExport : NSObject <NSURLSessionDownloadDelegate, UIDocumentPickerDelegate>
 @property(nonatomic, weak) UIViewController *presenter;
@@ -15,6 +16,8 @@
 @property(nonatomic) NSUInteger index;
 @property(nonatomic) BOOL cancelled;
 @property(nonatomic) NSInteger failureCode;
+@property(nonatomic) BOOL verifyHD;
+@property(nonatomic, copy) NSString *failureReason;
 @end
 
 @implementation LTExport
@@ -93,7 +96,7 @@
     [self.progress dismissViewControllerAnimated:YES completion:^{
         if (self.cancelled || !self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
         if (self.files.count == self.urls.count) { [self deliver]; return; }
-        NSString *detail = [NSString stringWithFormat:LTTitle(@"Сохранено во временные файлы %lu из %lu. Ошибка %ld.",
+        NSString *detail = self.failureReason ?: [NSString stringWithFormat:LTTitle(@"Сохранено во временные файлы %lu из %lu. Ошибка %ld.",
             @"Downloaded %lu of %lu temporary files. Error %ld."), (unsigned long)self.files.count,
             (unsigned long)self.urls.count, (long)self.failureCode];
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:detail
@@ -106,9 +109,32 @@
     }];
 }
 
+- (void)checkVideo {
+    self.progress.message = LTTitle(@"Проверка разрешения", @"Checking resolution");
+    NSURL *file = self.files.firstObject;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:nil];
+        AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        CGSize size = track ? track.naturalSize : CGSizeZero;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.cancelled) return;
+            if (MIN(size.width, size.height) < 720) {
+                [self.files removeAllObjects];
+                self.failureReason = LTTitle(@"HD не подтверждено. Попробуйте обычную загрузку.",
+                                             @"HD unavailable. Try the standard download.");
+                LTRecord(@"media.hdRejected", 1);
+            } else LTRecord(@"media.hdVerified", 1);
+            [self finish];
+        });
+    });
+}
+
 - (void)next {
     if (self.cancelled) return;
-    if (self.index >= self.urls.count) { [self finish]; return; }
+    if (self.index >= self.urls.count) {
+        if (self.verifyHD && self.files.count) [self checkVideo]; else [self finish];
+        return;
+    }
     self.progress.message = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.index + 1,
                              (unsigned long)self.urls.count];
     [[self.session downloadTaskWithURL:self.urls[self.index]] resume];
@@ -180,6 +206,7 @@ void LTExportFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString
     job.presenter = presenter;
     job.urls = urls;
     job.baseName = name;
-    job.type = type;
+    job.verifyHD = type == LTHD;
+    job.type = job.verifyHD ? LTVideo : type;
     [job start];
 }

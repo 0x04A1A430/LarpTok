@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include <string.h>
 
-typedef enum { LTVideo, LTImage, LTAudio } LTMediaType;
+typedef enum { LTVideo, LTImage, LTAudio, LTHD } LTMediaType;
 
 static inline const char *LTMediaExtension(LTMediaType type, const unsigned char *p, size_t n) {
     if (!p || n < 12) return NULL;
