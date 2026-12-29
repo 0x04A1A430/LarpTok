@@ -15,30 +15,66 @@ static LTReadPolicy policy(NSString *chat) {
     return LTReadMode([NSUserDefaults.standardUserDefaults dictionaryForKey:key], chat);
 }
 
-static void markAfterReply(id component, id message) {
-    if (!NSThread.isMainThread || !LTFlag(component, @"p_isMainChatBodyOnScreen")) return;
-    NSString *chat = LTChatID(component);
-    if (policy(chat) != LTReadOnReply || !LTVisibleChatPage(chat) ||
-        !LTSuccessfulReply(message, chat, NSDate.date.timeIntervalSince1970)) return;
-    NSString *identifier = LTObject(message, @"messageID");
-    if (![identifier isKindOfClass:NSString.class] || !identifier.length) return;
-    static char lastMessage;
-    if ([identifier isEqual:objc_getAssociatedObject(component, &lastMessage)]) return;
+static NSHashTable *components;
+
+static id currentComponent(NSString *chat) {
+    if (!chat.length || ![chat isEqual:LTChatID(LTCurrentUnlockedChat())]) return nil;
+    id result = nil;
+    for (id component in components.allObjects) {
+        if (![chat isEqual:LTChatID(component)] || !LTFlag(component, @"p_isMainChatBodyOnScreen")) continue;
+        if (result) return nil;
+        result = component;
+    }
+    return result;
+}
+
+static void requestRead(id component, NSString *event) {
     SEL mark = NSSelectorFromString(@"p_markMessageReadIfMainChatTabActive");
     Method method = LTMethod(object_getClass(component), mark, "v16@0:8");
     if (!method) return;
-    objc_setAssociatedObject(component, &lastMessage, identifier, OBJC_ASSOCIATION_COPY_NONATOMIC);
     // Allow only this component's synchronous native read action. Never override TikTok's own veto.
     NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
     id prior = thread[permitKey];
     thread[permitKey] = component;
     @try {
         ((void (*)(id, SEL))method_getImplementation(method))(component, mark);
-        LTRecord(@"chat.replyReadRequested", 1);
+        LTRecord(event, 1);
     } @finally {
         if (prior) thread[permitKey] = prior;
         else [thread removeObjectForKey:permitKey];
     }
+}
+
+static void checkReply(id component, id message, NSString *account, NSString *chat, NSUInteger attempt) {
+    if (!message || !component || ![account isEqual:accountKey()] || policy(chat) != LTReadOnReply ||
+        !LTVisibleChatPage(chat) || component != currentComponent(chat)) return;
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    if (!LTRecentOutgoing(message, chat, now)) return;
+    NSString *identifier = LTObject(message, @"messageID");
+    if (!LTSuccessfulReply(message, chat, now) || ![identifier isKindOfClass:NSString.class] || !identifier.length) {
+        // The list can receive the outgoing item before TikTok confirms the send.
+        if (attempt >= 5) return;
+        __weak id weakMessage = message, weakComponent = component;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (NSEC_PER_SEC / 4) << attempt), dispatch_get_main_queue(), ^{
+            checkReply(weakComponent, weakMessage, account, chat, attempt + 1);
+        });
+        return;
+    }
+    static char lastMessage;
+    NSArray *key = @[account, chat, [identifier copy]];
+    if ([key isEqual:objc_getAssociatedObject(component, &lastMessage)]) return;
+    objc_setAssociatedObject(component, &lastMessage, key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    requestRead(component, @"chat.replyReadRequested");
+}
+
+static void markAfterReply(id component, id message) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ markAfterReply(component, message); });
+        return;
+    }
+    [components addObject:component];
+    NSString *chat = LTChatID(component);
+    if (chat) checkReply(component, message, accountKey(), chat, 0);
 }
 
 static NSString *modeName(LTReadPolicy mode) {
@@ -65,6 +101,15 @@ static void configure(BOOL available, BOOL reply) {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Отметки о прочтении", @"Read receipts")
         message:info preferredStyle:UIAlertControllerStyleActionSheet];
     if (key && available) {
+        __weak id selected = currentComponent(chat);
+        if (selected && LTMethod(object_getClass(selected), NSSelectorFromString(@"p_markMessageReadIfMainChatTabActive"), "v16@0:8")) {
+            [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отметить этот чат прочитанным сейчас", @"Mark this chat as read now")
+                style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    id component = selected;
+                    if (component && [key isEqual:accountKey()] && currentComponent(chat) == component)
+                        requestRead(component, @"chat.readNowRequested");
+                }]];
+        }
         for (NSInteger local = 0; local <= (chat ? 1 : 0); local++) {
             for (NSInteger mode = local ? -1 : 0; mode <= (reply ? 2 : 1); mode++) {
                 NSString *scope = local ? LTTitle(@"Этот чат", @"This chat") : LTTitle(@"По умолчанию", @"Default");
@@ -100,8 +145,13 @@ void LTInstallReceipts(void) {
     BOOL reply = base && incoming && LTMethod(cls, NSSelectorFromString(@"p_markMessageReadIfMainChatTabActive"), "v16@0:8");
     LTRecord(@"chat.readPolicy", base ? 0 : -1);
     if (base) {
+        components = NSHashTable.weakObjectsHashTable;
+        LTAfter(@"AWEIMMessageReadComponent", @"conversationDidUpdate", ^(id component) {
+            if (NSThread.isMainThread) [components addObject:component];
+        });
         IMP prior = method_getImplementation(base);
         class_replaceMethod(cls, veto, imp_implementationWithBlock(^_Bool(id component) {
+            if (NSThread.isMainThread) [components addObject:component];
             if (((_Bool (*)(id, SEL))prior)(component, veto)) return 1;
             if (NSThread.currentThread.threadDictionary[permitKey] == component) return 0;
             return policy(LTChatID(component)) != LTReadDefault;

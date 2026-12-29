@@ -1,6 +1,7 @@
 #pragma once
 #import "../ModelAccess.h"
 #import "../Privacy/ChatAccess.h"
+#include <math.h>
 
 static inline NSString *LTStreakAccount(void) {
     id account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
@@ -36,11 +37,7 @@ static inline NSTimeInterval LTStreakDeadline(id model, NSTimeInterval now) {
     return mine >= reminder ? 0 : end;
 }
 
-static inline BOOL LTClaimStreakReminder(NSUserDefaults *prefs, NSString *account, NSString *chat,
-                                         NSTimeInterval now, NSTimeInterval end) {
-    if (![account isKindOfClass:NSString.class] || !account.length || [account isEqual:@"0"] ||
-        ![chat isKindOfClass:NSString.class] || !chat.length || end <= now || end > now + 86400) return NO;
-    NSString *key = [@"larptok.streak.reminders." stringByAppendingString:account];
+static inline NSMutableDictionary *LTStreakLedger(NSUserDefaults *prefs, NSString *key, NSTimeInterval now) {
     NSDictionary *prior = [prefs dictionaryForKey:key];
     NSMutableDictionary *live = [NSMutableDictionary dictionary];
     for (NSString *identifier in prior) {
@@ -48,6 +45,42 @@ static inline BOOL LTClaimStreakReminder(NSUserDefaults *prefs, NSString *accoun
         if ([deadline isKindOfClass:NSNumber.class] && deadline.doubleValue > now && deadline.doubleValue <= now + 86400)
             live[identifier] = deadline;
     }
+    return live;
+}
+
+static inline NSString *LTStreakMuteKey(NSString *account) {
+    return [@"larptok.streak.mute." stringByAppendingString:account];
+}
+
+static inline void LTStreakMute(NSUserDefaults *prefs, NSString *account, NSArray *rows, BOOL mute, NSTimeInterval now) {
+    if (!account.length || [account isEqual:@"0"] || !isfinite(now)) return;
+    NSString *key = LTStreakMuteKey(account);
+    NSMutableDictionary *live = LTStreakLedger(prefs, key, now);
+    NSString *seenKey = [@"larptok.streak.reminders." stringByAppendingString:account];
+    NSMutableDictionary *seen = mute ? nil : LTStreakLedger(prefs, seenKey, now);
+    for (NSDictionary *row in rows) {
+        NSString *chat = row[@"chat"];
+        NSTimeInterval end = [row[@"end"] doubleValue];
+        if (!chat.length || !(end > now && end <= now + 86400)) continue;
+        if (mute) live[chat] = @(end);
+        else if (live[chat]) {
+            [live removeObjectForKey:chat];
+            // Explicit unmute re-arms just this reminder, even if it already appeared.
+            [seen removeObjectForKey:chat];
+        }
+    }
+    [prefs setObject:live forKey:key];
+    if (seen) [prefs setObject:seen forKey:seenKey];
+}
+
+static inline BOOL LTClaimStreakReminder(NSUserDefaults *prefs, NSString *account, NSString *chat,
+                                         NSTimeInterval now, NSTimeInterval end) {
+    if (![account isKindOfClass:NSString.class] || !account.length || [account isEqual:@"0"] ||
+        ![chat isKindOfClass:NSString.class] || !chat.length || !isfinite(end) || !isfinite(now) ||
+        end <= now || end > now + 86400) return NO;
+    if (LTStreakLedger(prefs, LTStreakMuteKey(account), now)[chat]) return NO;
+    NSString *key = [@"larptok.streak.reminders." stringByAppendingString:account];
+    NSMutableDictionary *live = LTStreakLedger(prefs, key, now);
     if (live[chat]) return NO;
     live[chat] = @(end);
     [prefs setObject:live forKey:key];

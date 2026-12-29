@@ -1,24 +1,29 @@
 #import "../Runtime.h"
 #import "StreakWindow.h"
+#import "../Runtime/Visibility.h"
 
 extern UIViewController *LTVisibleChatPage(NSString *identifier);
 extern void LTShowStreakHub(void);
 extern void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTimeInterval end);
 
-static void checkReminder(id component) {
+static void checkReminder(id component, id updatedModel) {
     if (!LTEnabled(@"chat.streakReminder")) return;
+    if (!NSThread.isMainThread) return;
+    NSString *account = LTStreakAccount();
+    if (!account) return;
     __weak id weak = component;
     dispatch_async(dispatch_get_main_queue(), ^{
         id owner = weak;
-        if (!LTEnabled(@"chat.streakReminder")) return;
-        id model = LTObject(owner, @"streakModel");
+        if (!owner || !LTEnabled(@"chat.streakReminder") || ![account isEqual:LTStreakAccount()]) return;
+        id model = updatedModel ?: LTObject(owner, @"streakModel");
         NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-        NSTimeInterval end = LTFlag(owner, @"hasValidStreak") ? LTStreakDeadline(model, now) : 0;
+        BOOL valid = updatedModel ? LTFlag(model, @"validityPeriod") : LTFlag(owner, @"hasValidStreak");
+        NSTimeInterval end = valid ? LTStreakDeadline(model, now) : 0;
         NSString *chat = LTObject(model, @"conversationID");
+        if (updatedModel && (![chat isKindOfClass:NSString.class] || ![chat isEqual:LTChatID(owner)] || !valid)) return;
         UIViewController *page = LTVisibleChatPage(chat);
         if (!page) return;
-        NSString *account = LTStreakAccount();
-        if (!account) return;
+        if (LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) return;
         NSString *title = page.navigationItem.title ?: page.title;
         LTUpdateStreakHub(account, chat, title, end);
         if (!end) return;
@@ -63,8 +68,22 @@ void LTInstallStreak(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTStreakHub" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { LTShowStreakHub(); }];
     Class cls = NSClassFromString(@"AWEIMChatRoomStreakComponent");
+    Class config = NSClassFromString(@"AWEIMConfigManager");
+    for (NSString *flag in @[@"enableStreakInlineMessage", @"enableStreakUnlockAnimation"])
+        LTOverrideFlag(config, flag, @"chat.showStreak", YES, NSUserDefaults.standardUserDefaults);
     for (NSString *event in @[@"chatRoomDidSettle", @"streakDidUpdate"])
-        LTAfter(@"AWEIMChatRoomStreakComponent", event, ^(id owner) { checkReminder(owner); });
+        LTAfter(@"AWEIMChatRoomStreakComponent", event, ^(id owner) { checkReminder(owner, nil); });
+    for (NSString *name in @[@"AWEIMChatRoomGroupChatTitleComponent", @"AWEIMChatRoomSingleChatTitleComponent"]) {
+        Class title = NSClassFromString(name);
+        SEL update = NSSelectorFromString(@"streakUpdateWithModel:");
+        Method callback = LTMethod(title, update, "v24@0:8@16");
+        if (!callback) continue;
+        void (*original)(id, SEL, id) = (void *)method_getImplementation(callback);
+        class_replaceMethod(title, update, imp_implementationWithBlock(^(id owner, id model) {
+            original(owner, update, model);
+            if (model) checkReminder(owner, model);
+        }), method_getTypeEncoding(callback));
+    }
     SEL sel = NSSelectorFromString(@"didTapStreakView");
     Method method = LTMethod(cls, sel, "v16@0:8");
     LTRecord(@"chat.streak", method ? 0 : -1);
