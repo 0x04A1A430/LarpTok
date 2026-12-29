@@ -64,19 +64,26 @@ static void installNavigation(NSString *name, NSString *counter) {
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id owner, id browser, WKNavigationAction *action, LTPolicy decide) {
         if (!decide || !optedIn() || ![action isKindOfClass:NSClassFromString(@"WKNavigationAction")] ||
             action.navigationType != WKNavigationTypeLinkActivated || action.shouldPerformDownload ||
-            !action.sourceFrame.isMainFrame || !action.targetFrame.isMainFrame) {
+            !LTExternalFrames(action.sourceFrame.isMainFrame, action.targetFrame != nil, action.targetFrame.isMainFrame)) {
             original(owner, sel, browser, action, decide);
             return;
         }
         NSURL *url = LTExternalWebURL(action.sourceFrame.request, action.request);
         if (!url) { original(owner, sel, browser, action, decide); return; }
-        // Respect the original safety decision before passing a link to iOS.
-        original(owner, sel, browser, action, ^(WKNavigationActionPolicy policy) {
+        // Consume only the first policy result, including when a delegate calls back off main.
+        __block BOOL handled = NO;
+        LTPolicy resolve = ^(WKNavigationActionPolicy policy) {
+            if (handled) return;
+            handled = YES;
             if (policy != WKNavigationActionPolicyAllow || !optedIn() || LTFlag(owner, @"pendingLinkSafety")) {
                 decide(policy);
                 return;
             }
             openExternal(url, ^(BOOL success) { decide(success ? WKNavigationActionPolicyCancel : policy); });
+        };
+        original(owner, sel, browser, action, ^(WKNavigationActionPolicy policy) {
+            if (NSThread.isMainThread) resolve(policy);
+            else dispatch_async(dispatch_get_main_queue(), ^{ resolve(policy); });
         });
     }), method_getTypeEncoding(method));
 }
@@ -86,4 +93,5 @@ void LTInstallExternalLinks(void) {
     installNavigation(@"TTKProfileSparkManager", @"media.profileNavigation");
     installNavigation(@"TTKSearchSparkNavigationBar", @"media.searchNavigation");
     installNavigation(@"TTKMusicThirdPartyAnchorSparkNavigationBar", @"media.musicNavigation");
+    installNavigation(@"TTKPOIThirdPartyWebSparkViewController", @"media.placeNavigation");
 }

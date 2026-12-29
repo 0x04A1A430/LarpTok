@@ -1,6 +1,20 @@
 #pragma once
 #import "../ModelAccess.h"
 
+// Keep a rolling one-minute budget across all visible reply threads.
+typedef struct {
+    NSTimeInterval next[12];
+    NSUInteger index;
+} LTReplyBudget;
+
+static inline NSTimeInterval LTReplyWait(LTReplyBudget *budget, NSTimeInterval now) {
+    NSTimeInterval delay = budget->next[budget->index] - now;
+    if (delay > 0) return delay;
+    budget->next[budget->index] = now + 60;
+    budget->index = (budget->index + 1) % 12;
+    return 0;
+}
+
 static inline BOOL LTCanExpandReplies(id footer, id info, NSNumber *lastCount) {
     if (!info || LTObject(footer, @"subCommentInfo") != info) return NO;
     if (!LTFlag(footer, @"shouldExpandWhenTapped") || !LTFlag(info, @"canExpand")) return NO;

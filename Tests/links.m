@@ -4,9 +4,15 @@
 
 int main(void) {
     @autoreleasepool {
+        assert(LTExternalFrames(YES, YES, YES));
+        assert(LTExternalFrames(YES, NO, NO));
+        assert(!LTExternalFrames(YES, YES, NO));
+        assert(!LTExternalFrames(NO, YES, YES));
+        assert(!LTExternalFrames(NO, NO, NO));
         NSURLRequest *source = [NSURLRequest requestWithURL:[NSURL URLWithString:@"https://www.tiktok.com/search/"]];
         NSMutableURLRequest *article = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://news.example.org/article/123"]];
         assert([LTExternalWebURL(source, article) isEqual:article.URL]);
+        assert(!LTExternalWebURL(article, article));
         assert(!LTExternalWebURL(nil, article));
         assert(!LTExternalWebURL(source, nil));
         article.HTTPMethod = @"POST";
@@ -18,6 +24,8 @@ int main(void) {
         for (NSString *invalid in @[@"https://example.org/signin", @"https://accounts.example.org/authorize",
             @"https://example.org/oauth2/authorize", @"https://example.org/a/checkout/cart",
             @"https://pay.example.org/order", @"https://example.org/a/redirect",
+            @"https://example.org/booking/123", @"https://example.org/reservations",
+            @"https://example.org/tickets/123", @"https://example.org/confirmation",
             @"https://example.org/a?token=x", @"https://example.org/%6cogin",
             @"http://example.org/a", @"https://127.0.0.1/a", @"https://a.local/a",
             @"https://example.org:443/a", @"https://user@example.org/a", @"https://example.org/#token",

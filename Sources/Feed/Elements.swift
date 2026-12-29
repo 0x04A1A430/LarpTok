@@ -102,12 +102,16 @@ enum LTElements {
             ]),
             .options("comments", t("Текст и ответы", "Text and replies"), [
                 LTOption("comments.expand", t("Разворачивать длинные комментарии", "Expand long comments")),
-                LTOption("comments.expandAll", t("Загружать видимые ветки ответов", "Load visible reply threads")),
+                LTOption("comments.expandAll", t("Разворачивать ответы", "Expand replies"),
+                         note: t("Ответы загружаются по мере прокрутки. Чтобы остановить загрузку ветки, сверните её.",
+                                 "Replies load as you scroll. Collapse a thread to stop loading it.")),
                 LTOption("comments.replyPost", t("Публиковать ответ как пост", "Reply as a post")),
                 LTOption("comments.replyStory", t("Публиковать ответ как историю", "Reply as a story")),
                 LTOption("comments.longInput", t("Ввод до 2200 символов в редакторе", "Allow 2,200 characters in the editor"),
                          note: t("TikTok может отклонить длинный комментарий.", "TikTok may reject longer comments.")),
-                LTOption("comments.translate", t("Кнопка перевода", "Translation button")),
+                LTOption("comments.translate", t("Кнопка перевода", "Translation button"),
+                         note: t("Для текста и расшифровок голосовых комментариев, когда TikTok поддерживает перевод.",
+                                 "For text and voice transcripts when TikTok supports translation.")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.hideAI", t("Скрыть ИИ-подсказки для ответов", "Hide AI reply suggestions")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))

@@ -61,9 +61,15 @@ static inline BOOL LTOrdinaryPage(NSURL *url, BOOL destination) {
     NSString *privateRoute = @"(^|[./_~-])(accounts?|auth[a-z]*|oauth[0-9]*|log[_-]?(in|out)|sign[_-]?(in|out|up)|"
         @"sso|register|verify|verification|identity|password|passkey|consent|callback|return|redirect|redirector|"
         @"session|token|connect|intent|private|messages|direct|settings|admin|api|checkout|purchases?|cart|orders?|"
-        @"payments?|pay|billing|wallet|shop|subscriptions?|bank|donate|donation|cashier|recharge|download|install)([./_~-]|$)";
+        @"book(ings?)?|reservations?|reserve|tickets?|confirmation|payments?|pay|billing|wallet|shop|subscriptions?|"
+        @"bank|donate|donation|cashier|recharge|download|install)([./_~-]|$)";
     if ([route rangeOfString:privateRoute options:NSRegularExpressionSearch].location != NSNotFound) return NO;
     return YES;
+}
+
+static inline BOOL LTExternalFrames(BOOL mainSource, BOOL hasTarget, BOOL mainTarget) {
+    // WebKit uses a nil target for a link requesting a new window.
+    return mainSource && (!hasTarget || mainTarget);
 }
 
 static inline NSURL *LTExternalWebURL(NSURLRequest *source, NSURLRequest *target) {
@@ -72,7 +78,8 @@ static inline NSURL *LTExternalWebURL(NSURLRequest *source, NSURLRequest *target
             request.HTTPBody || request.HTTPBodyStream || [request valueForHTTPHeaderField:@"Authorization"] ||
             [request valueForHTTPHeaderField:@"Proxy-Authorization"]) return nil;
     }
-    if (!LTOrdinaryPage(source.URL, NO) || !LTOrdinaryPage(target.URL, YES)) return nil;
+    if (!LTOrdinaryPage(source.URL, NO) || !LTOrdinaryPage(target.URL, YES) ||
+        [source.URL isEqual:target.URL]) return nil;
     return target.URL;
 }
 

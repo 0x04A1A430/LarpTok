@@ -1,40 +1,53 @@
 #import "../Runtime.h"
 #import "Expand.h"
 
-static char lastCountKey, scheduledKey, attemptsKey;
+static char lastCountKey, scheduledKey, collapsedKey;
+static LTReplyBudget budget;
 
-// Bound requests even if TikTok replaces its reply model after every load.
-static BOOL allowReplyRequest(id info) {
-    static NSTimeInterval windowStart;
-    static NSUInteger requests;
-    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now - windowStart >= 60) { windowStart = now; requests = 0; }
-    NSUInteger attempts = [objc_getAssociatedObject(info, &attemptsKey) unsignedIntegerValue];
-    if (requests >= 12 || attempts >= 3) return NO;
-    objc_setAssociatedObject(info, &attemptsKey, @(attempts + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    requests++;
+static BOOL visibleFooter(UIView *view) {
+    if (!view.window.isKeyWindow || UIApplication.sharedApplication.applicationState != UIApplicationStateActive)
+        return NO;
+    UIViewController *top = LTTopController(view.window);
+    if (!top.viewIfLoaded || ![view isDescendantOfView:top.viewIfLoaded]) return NO;
+    CGRect rect = view.bounds;
+    for (UIView *node = view; node; node = node.superview) {
+        if (node.hidden || node.alpha < 0.01) return NO;
+        if (node.clipsToBounds || node == view.window) rect = CGRectIntersection(rect, node.bounds);
+        if (CGRectIsEmpty(rect)) return NO;
+        if (node.superview) rect = [node convertRect:rect toView:node.superview];
+    }
     return YES;
 }
 
-static void scheduleReplies(UIView *footer) {
-    if (!LTEnabled(@"comments.expandAll") || objc_getAssociatedObject(footer, &scheduledKey)) return;
-    id info = LTObject(footer, @"subCommentInfo");
-    if (!info) return;
-    objc_setAssociatedObject(footer, &scheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+static void queueReplies(UIView *footer, id info, NSTimeInterval delay) {
+    if (!info || objc_getAssociatedObject(info, &collapsedKey) ||
+        objc_getAssociatedObject(footer, &scheduledKey) == info) return;
+    objc_setAssociatedObject(footer, &scheduledKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakFooter = footer;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    __weak id weakInfo = info;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIView *view = weakFooter;
-        if (!view) return;
+        id model = weakInfo;
+        if (!view || !model || objc_getAssociatedObject(view, &scheduledKey) != model) return;
         objc_setAssociatedObject(view, &scheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!LTEnabled(@"comments.expandAll") || !view.window || view.hidden || view.alpha < 0.01) return;
-        if (!CGRectIntersectsRect(view.window.bounds, [view convertRect:view.bounds toView:view.window])) return;
-        if (!LTCanExpandReplies(view, info, objc_getAssociatedObject(info, &lastCountKey))) return;
-        if (!allowReplyRequest(info)) return;
-        NSArray *comments = LTObject(info, @"subComments");
-        objc_setAssociatedObject(info, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!LTEnabled(@"comments.expandAll") || !visibleFooter(view) ||
+            objc_getAssociatedObject(model, &collapsedKey) ||
+            !LTCanExpandReplies(view, model, objc_getAssociatedObject(model, &lastCountKey))) return;
+        NSTimeInterval wait = LTReplyWait(&budget, NSProcessInfo.processInfo.systemUptime);
+        if (wait > 0) {
+            queueReplies(view, model, wait + 0.05);
+            return;
+        }
+        NSArray *comments = LTObject(model, @"subComments");
+        objc_setAssociatedObject(model, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if ([view accessibilityActivate]) LTRecord(@"comments.expandAll", 1);
         else LTRecord(@"comments.expandUnavailable", 1);
     });
+}
+
+static void scheduleReplies(UIView *footer) {
+    if (NSThread.isMainThread && LTEnabled(@"comments.expandAll"))
+        queueReplies(footer, LTObject(footer, @"subCommentInfo"), 0.15);
 }
 
 static void observeFooter(Class cls, NSString *name) {
@@ -76,6 +89,24 @@ void LTInstallExpand(void) {
                  LTMethod(footer, NSSelectorFromString(@"willDisplayWithCommentListManager:mainComment:"), "v32@0:8@16@24");
     LTRecord(@"comments.expandAll", ready ? 0 : -1);
     if (!ready) return;
+    for (NSString *name in @[@"hiddenButtonTapped:", @"expandButtonTapped:"]) {
+        SEL tap = NSSelectorFromString(name);
+        Method handler = LTMethod(footer, tap, "v24@0:8@16");
+        if (!handler) continue;
+        BOOL hide = [name isEqual:@"hiddenButtonTapped:"];
+        void (*original)(id, SEL, id) = (void *)method_getImplementation(handler);
+        class_replaceMethod(footer, tap, imp_implementationWithBlock(^(UIView *view, id sender) {
+            id info = LTObject(view, @"subCommentInfo");
+            if (info && (LTEnabled(@"comments.expandAll") || objc_getAssociatedObject(info, &collapsedKey))) {
+                objc_setAssociatedObject(info, &collapsedKey, hide ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                NSArray *comments = LTObject(info, @"subComments");
+                if (!hide && [comments isKindOfClass:NSArray.class])
+                    objc_setAssociatedObject(info, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            original(view, tap, sender);
+        }), method_getTypeEncoding(handler));
+    }
+    LTAfter(@"AWESubCommentFooterView", @"updateExpandButtonHiddenState", ^(id view) { scheduleReplies(view); });
     observeFooter(footer, @"willDisplayWithCommentListManager:mainComment:");
     observeFooter(footer, @"updateWithSubCommentInfo:mainComment:");
 }

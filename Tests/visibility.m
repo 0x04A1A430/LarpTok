@@ -11,9 +11,13 @@
 
 @interface CommentFixture : NSObject
 @property(nonatomic) _Bool isTranslatable, isTranslateDNTMatched, isAnyPartTranslating, nativeButton, newLine;
+@property(nonatomic) _Bool nativeAudio, commentASRTranslatbale, shouldShowAudioASRView, shouldShowASRLoadingView;
+@property(nonatomic, copy) NSString *asrText;
 @end
 @implementation CommentFixture
 - (id)commentModel { return self; }
+- (id)audioModel { return self; }
+- (_Bool)shouldShowAudioTranslateButton { return self.nativeAudio; }
 - (_Bool)commentTextTranslatable { return 1; }
 - (_Bool)shouldShowTranslateButton { return self.nativeButton; }
 - (_Bool)shouldShowTranslateNewLineButton { return ![self shouldShowTranslateButton] && self.newLine; }
@@ -48,5 +52,30 @@ int main(void) {
         assert(![cell shouldShowTranslateButton]);
         cell.nativeButton = 1;
         assert([cell shouldShowTranslateButton]);
+        cell.nativeButton = 0;
+        cell.isTranslatable = 0;
+        cell.commentASRTranslatbale = 1;
+        cell.shouldShowAudioASRView = 1;
+        cell.asrText = @"transcript";
+        assert(![cell shouldShowAudioTranslateButton]);
+        cell.isTranslateDNTMatched = 0;
+        assert([cell shouldShowAudioTranslateButton] && ![cell shouldShowTranslateButton]);
+        cell.isAnyPartTranslating = 1;
+        assert(![cell shouldShowAudioTranslateButton]);
+        cell.isAnyPartTranslating = 0;
+        cell.shouldShowASRLoadingView = 1;
+        assert(![cell shouldShowAudioTranslateButton]);
+        cell.shouldShowASRLoadingView = 0;
+        cell.asrText = @"  \n ";
+        assert(![cell shouldShowAudioTranslateButton]);
+        cell.asrText = @"transcript";
+        cell.isTranslatable = 1;
+        assert([cell shouldShowTranslateButton] && ![cell shouldShowAudioTranslateButton]);
+        cell.nativeAudio = 1;
+        assert(![cell shouldShowTranslateButton] && [cell shouldShowAudioTranslateButton]);
+        cell.nativeAudio = 0;
+        cell.isTranslatable = 0;
+        [prefs setBool:NO forKey:@"larptok.comments.translate"];
+        assert(![cell shouldShowAudioTranslateButton]);
     }
 }
