@@ -23,6 +23,11 @@ enum LTPalette {
                     Text(text("Фиолетовый", "Violet")).tag("violet")
                     Text(text("Розовый", "Pink")).tag("coral")
                 }
+            },
+            LTRow("flex", text("Инспектор FLEX для разработчиков", "FLEX developer inspector")) {
+                Button(text("Показать или скрыть FLEX", "Show or hide FLEX")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTToggleExplorer"), object: nil)
+                }
             }
         ])
     }

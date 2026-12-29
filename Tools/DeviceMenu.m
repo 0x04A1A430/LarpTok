@@ -55,7 +55,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
-          @[@"profile.info", @"Кнопка «Инфо» рядом с аватаром"],
+          @[@"profile.info", @"Кнопка «Инфо» в профиле"],
           @[@"show_all_settings", @"Показать все разделы"],
           @[@"visitSettings", @"История просмотров профиля", @"visitSettings"],
           @[@"profilePreview", @"Предпросмотр профиля", @"profilePreview"],
@@ -100,7 +100,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         LTDisplayOptions, LTMediaOptions,
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]],
-        @[@[@"accent", @"Цвет акцента", @"accent"]]
+        @[@[@"accent", @"Цвет акцента", @"accent"], @[@"flex", @"Показать или скрыть FLEX", @"flex"]]
     ];
     self.categories = self.groups;
     self.titles = self.headings;
@@ -319,6 +319,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if ([kind isEqual:@"menuEditor"] || [kind isEqual:@"panelEditor"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTMenuEditor"
             object:[kind isEqual:@"panelEditor"] ? @"panel" : nil];
+        return;
+    }
+    if ([kind isEqual:@"flex"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTToggleExplorer" object:nil];
         return;
     }
     if ([kind isEqual:@"font"]) {

@@ -2,6 +2,7 @@
 
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallAccountRow(void);
+extern void LTInstallDeveloperMenu(void);
 extern void LTInstallFeed(void);
 extern void LTInstallAppLock(void);
 extern void LTInstallProfileLocks(void);
@@ -77,6 +78,7 @@ static void LTStart(void) {
         LTInstallAppLock();
         LTInstallFeed();
         LTInstallUpdates();
+        LTInstallDeveloperMenu();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
             LTInstallGlass();
             LTInstallGlassAreas();

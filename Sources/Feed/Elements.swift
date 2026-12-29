@@ -130,7 +130,7 @@ enum LTElements {
                 LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
-                LTOption("comments.keepVideo", t("Не уменьшать видео при прозрачных комментариях", "Keep video size with translucent comments")),
+                LTOption("comments.keepVideo", t("Оставлять видео на месте за прозрачными комментариями", "Keep video in place behind translucent comments")),
                 LTOption("comments.flags", t("Флаги стран", "Country flags"))
             ]),
             LTRow("transparency", t("Прозрачность комментариев", "Comment transparency")) {
@@ -159,7 +159,9 @@ enum LTElements {
                 }
             },
             .options("profile", t("Действия в профиле", "Profile actions"), [
-                LTOption("profile.info", t("Кнопка «Инфо» рядом с аватаром", "Info button next to avatar")),
+                LTOption("profile.info", t("Кнопка «Инфо» в профиле", "Profile info button"),
+                         note: t("Рядом с аватаром или на верхней панели. Открывает сведения и доступные истории.",
+                                 "See profile details and available stories beside the avatar or in the top bar.")),
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
                 LTOption("profile.followSearch", t("Поиск по подписчикам и подпискам", "Search followers and following"),
