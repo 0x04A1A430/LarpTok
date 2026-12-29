@@ -1,8 +1,9 @@
 #import "../Runtime.h"
-#import "Geometry.h"
+#import "ScrollGeometry.h"
 
 static char glassKey;
 static NSHashTable<UITabBar *> *bars;
+static void layoutGlass(UITabBar *bar);
 
 static NSInteger tabType(UIButton *button) {
     SEL selector = NSSelectorFromString(@"type");
@@ -30,9 +31,40 @@ static BOOL wantsHidden(NSInteger type) {
 @property(nonatomic) NSInteger selected;
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL floating;
+@property(nonatomic, weak) UIPanGestureRecognizer *scrollPan;
+- (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar;
 @end
 
 @implementation LTGlassState
++ (void)feedPan:(UIPanGestureRecognizer *)pan {
+    if (pan.state == UIGestureRecognizerStateChanged) return;
+    BOOL begin = pan.state == UIGestureRecognizerStateBegan;
+    if (begin) {
+        CGPoint velocity = [pan velocityInView:pan.view];
+        if (!LTEnabled(@"tabs.scale") || UIAccessibilityIsReduceMotionEnabled() ||
+            fabs(velocity.y) <= fabs(velocity.x) || !pan.view.window) return;
+    }
+    for (UITabBar *bar in bars.allObjects) {
+        LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+        if (!state.floating) continue;
+        if (begin && bar.window == pan.view.window && !bar.hidden) {
+            [state setScrollPan:pan forBar:bar];
+            LTRecord(@"glass.scroll", 1);
+        } else if (!begin && state.scrollPan == pan) {
+            [state setScrollPan:nil forBar:bar];
+        }
+    }
+}
+
+- (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar {
+    if (pan == self.scrollPan) return;
+    self.scrollPan = pan;
+    if (UIAccessibilityIsReduceMotionEnabled()) { layoutGlass(bar); return; }
+    [UIView animateWithDuration:pan ? 0.15 : 0.22 delay:0
+        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+        animations:^{ layoutGlass(bar); } completion:nil];
+}
+
 - (instancetype)init {
     if ((self = [super init])) {
         _frames = [NSMapTable weakToStrongObjectsMapTable];
@@ -135,6 +167,9 @@ static void layoutGlass(UITabBar *bar) {
         return;
     }
     LTBarLayout g = LTBarGeometry(width, height, bar.window.safeAreaInsets.bottom, (int)buttons.count);
+    if (state.scrollPan && state.scrollPan.view.window == bar.window && bar.window) {
+        g = LTScrollingBar(g, (int)buttons.count);
+    }
     bar.backgroundColor = UIColor.clearColor;
     for (NSString *key in @[@"backgroundView", @"bgView", @"separatorLine", @"liquidGlassSnapshotHostView"]) {
         UIView *back = LTObject(bar, key);
@@ -183,8 +218,10 @@ static void layoutGlass(UITabBar *bar) {
             state.highlight.frame = next;
         }
     }
+    BOOL switched = state.selected != selected && state.scrollPan != nil;
     state.selected = selected;
     state.busy = NO;
+    if (switched) [state setScrollPan:nil forBar:bar];
 }
 
 static void centerIcons(UIView *content) {
@@ -249,6 +286,37 @@ static void installBadges(void) {
     }
 }
 
+static void installScrollScale(void) {
+    // Observe the feed's own recognizer without changing gesture arbitration.
+    LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
+        UIView *root = [(UIViewController *)owner viewIfLoaded];
+        UIScrollView *feed = LTObject(owner, @"tableView");
+        if (![feed isKindOfClass:UIScrollView.class]) {
+            feed = [root isKindOfClass:UIScrollView.class] ? (UIScrollView *)root : nil;
+            for (UIView *child in root.subviews) {
+                if (feed) break;
+                if ([child isKindOfClass:UITableView.class] || [child isKindOfClass:UICollectionView.class])
+                    feed = (UIScrollView *)child;
+            }
+        }
+        UIPanGestureRecognizer *pan = feed.panGestureRecognizer;
+        static char observedKey;
+        if (!pan || objc_getAssociatedObject(pan, &observedKey)) return;
+        [pan addTarget:LTGlassState.class action:@selector(feedPan:)];
+        objc_setAssociatedObject(pan, &observedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        LTRecord(@"glass.feedPan", 1);
+    });
+    for (NSString *name in @[UIAccessibilityReduceMotionStatusDidChangeNotification, UIApplicationWillResignActiveNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+            usingBlock:^(NSNotification *note) {
+                for (UITabBar *bar in bars.allObjects) {
+                    LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+                    [state setScrollPan:nil forBar:bar];
+                }
+            }];
+    }
+}
+
 void LTInstallGlass(void) {
     Class cls = NSClassFromString(@"TTKTabBar");
     BOOL available = [cls isSubclassOfClass:UITabBar.class];
@@ -256,6 +324,7 @@ void LTInstallGlass(void) {
     if (!available) return;
     installBadges();
     bars = [NSHashTable weakObjectsHashTable];
+    installScrollScale();
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.glass.enabled": @YES, @"larptok.tabs.labels": @YES}];
     extendVideo();
     LTAfter(@"TTKTabBar", @"layoutSubviews", ^(id bar) { layoutGlass(bar); });
@@ -270,6 +339,10 @@ void LTInstallGlass(void) {
                 if ([name isEqual:@"LTOptionChanged"] && ![note.object hasPrefix:@"tabs."]) return;
                 for (UITabBar *bar in bars.allObjects) {
                     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+                    if ([note.object isEqual:@"tabs.scale"]) {
+                        [state setScrollPan:nil forBar:bar];
+                        continue;
+                    }
                     [state restore:bar];
                     [bar setNeedsLayout];
                 }
