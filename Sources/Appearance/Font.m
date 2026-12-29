@@ -170,6 +170,7 @@ static void notice(NSString *text) {
 
 static UIFont *replacement(NSString *name, UIFont *font) {
     if (![font isKindOfClass:UIFont.class]) return nil;
+    if ([font.fontName isEqual:name]) return nil;
     NSString *face = font.fontName.lowercaseString;
     if ([face containsString:@"emoji"] || [face containsString:@"icon"] ||
         [face containsString:@"symbol"] || [face containsString:@"dingbat"]) return nil;
@@ -235,7 +236,10 @@ void LTInstallFont(void) {
         LTRecord(@"font", -1);
         return;
     }
-    BOOL installed = NO;
+    Class descriptor = NSClassFromString(@"_TtC12TUXSwiftBase17TUXFontDescriptor");
+    BOOL installed = LTInstallFontFactories(UIFont.class, descriptor, ^id(id original) {
+        return replacement(name, original) ?: original;
+    });
     for (NSString *label in @[@"AWEUserNameLabel", @"AWEPlayInteractionDescriptionLabel", @"AWEFoldingLabel",
                               @"AWEPlayInteractionDescriptionTailLabel", @"TTKFeedDragCleanModeCaptionLabel",
                               @"TTKDetailCollectionDescriptionLabel", @"TTKMediaSubtitleLabel", @"TTKDanmakuLabel",

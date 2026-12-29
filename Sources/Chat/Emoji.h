@@ -1,6 +1,36 @@
 #pragma once
 #import "../ModelAccess.h"
 
+// Cached messages can be rendered without calling the trait setter again.
+static inline BOOL LTInstallEmojiLayout(Class utility, Class ui, NSUserDefaults *prefs) {
+    Class owner = object_getClass(ui);
+    SEL font = NSSelectorFromString(@"textFontForBigEmoji:");
+    SEL bubble = NSSelectorFromString(@"shouldShowBigEmojisWithoutBubbleForMessage:");
+    Method choose = LTMethod(owner, font, "@20@0:8B16");
+    Method hide = LTMethod(owner, bubble, "B24@0:8@16");
+    if (!choose || !hide) return NO;
+    id (*originalFont)(id, SEL, _Bool) = (void *)method_getImplementation(choose);
+    _Bool (*originalBubble)(id, SEL, id) = (void *)method_getImplementation(hide);
+    class_replaceMethod(owner, font, imp_implementationWithBlock(^id(id cls, _Bool large) {
+        return originalFont(cls, font, large && ![prefs boolForKey:@"larptok.chat.smallEmoji"]);
+    }), method_getTypeEncoding(choose));
+    class_replaceMethod(owner, bubble, imp_implementationWithBlock(^_Bool(id cls, id message) {
+        return ![prefs boolForKey:@"larptok.chat.smallEmoji"] && originalBubble(cls, bubble, message);
+    }), method_getTypeEncoding(hide));
+    SEL read = NSSelectorFromString(@"awe_isBigEmojiCandidate:");
+    Method candidate = LTMethod(object_getClass(utility), read, "@24@0:8@16");
+    if (candidate) {
+        id (*original)(id, SEL, id) = (void *)method_getImplementation(candidate);
+        class_replaceMethod(object_getClass(utility), read, imp_implementationWithBlock(^id(id cls, id message) {
+            id value = original(cls, read, message);
+            if ([value isKindOfClass:NSNumber.class] && [value boolValue] &&
+                [prefs boolForKey:@"larptok.chat.smallEmoji"]) return @NO;
+            return value;
+        }), method_getTypeEncoding(candidate));
+    }
+    return YES;
+}
+
 static inline BOOL LTInstallEmojiTraits(Class utility, NSUserDefaults *prefs) {
     Class cls = object_getClass(utility);
     SEL sel = NSSelectorFromString(@"awe_setEmojiTraits:isBigEmojiCandidate:isPureSameSystemEmoji:isPureSameOfficialEmoji:");

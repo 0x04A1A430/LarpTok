@@ -1,8 +1,29 @@
 #import "../Sources/Appearance/FontRuns.h"
 #include <assert.h>
 
+@interface FontFactoryFixture : NSObject
+@end
+@implementation FontFactoryFixture
+- (id)resolvedFont { return @"regular"; }
++ (id)tux_fontWithConfiguration:(id)config { return config; }
++ (id)tux_fontOfClass:(NSInteger)style weight:(NSInteger)weight { return @(style * 10 + weight); }
++ (id)tux_fontOfClass:(NSInteger)style weight:(NSInteger)weight scalingOption:(NSInteger)option {
+    return @(style * 100 + weight * 10 + option);
+}
++ (NSInteger)tux_oldFontOfClass:(NSInteger)style weight:(NSInteger)weight { return style + weight; }
+@end
+
 int main(void) {
     @autoreleasepool {
+        assert(LTInstallFontFactories(FontFactoryFixture.class, FontFactoryFixture.class, ^id(id value) {
+            return value ? [@"custom-" stringByAppendingString:[value description]] : nil;
+        }));
+        assert([[[FontFactoryFixture new] resolvedFont] isEqual:@"custom-regular"]);
+        assert(![FontFactoryFixture tux_fontWithConfiguration:nil]);
+        assert([[FontFactoryFixture tux_fontWithConfiguration:@"body"] isEqual:@"custom-body"]);
+        assert([[FontFactoryFixture tux_fontOfClass:2 weight:3] isEqual:@"custom-23"]);
+        assert([[FontFactoryFixture tux_fontOfClass:2 weight:3 scalingOption:4] isEqual:@"custom-234"]);
+        assert([FontFactoryFixture tux_oldFontOfClass:2 weight:3] == 5);
         NSString *text = @"А👩‍💻1️⃣\uE000\U000F0001\uFFFCБx";
         NSMutableAttributedString *input = [[NSMutableAttributedString alloc] initWithString:text
             attributes:@{@"font": @"normal", @"link": @"ok"}];

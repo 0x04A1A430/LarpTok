@@ -45,7 +45,10 @@ void LTInstallChatOptions(void) {
     LTAfter(cell, @"prepareForReuse", ^(id view) { markRecalled(view, YES); });
     Class config = NSClassFromString(@"AWEIMConfigManager");
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    BOOL traits = LTInstallEmojiTraits(NSClassFromString(@"AWEIMCoreMessageUtil"), prefs);
+    Class emoji = NSClassFromString(@"AWEIMCoreMessageUtil");
+    BOOL traits = LTInstallEmojiTraits(emoji, prefs);
+    BOOL layout = LTInstallEmojiLayout(emoji, NSClassFromString(@"AWEIMMessageUI"), prefs);
+    LTRecord(@"chat.emojiLayout", layout ? 0 : -1);
     LTRecord(@"chat.emojiTraits", traits ? 0 : -1);
     BOOL typing = LTOverrideFlag(config, @"enableReportTypingIndicator", @"chat.noTyping", NO, prefs);
     LTRecord(@"chat.noTyping", typing ? 0 : -1);

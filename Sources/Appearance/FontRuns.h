@@ -1,5 +1,50 @@
 #pragma once
-#import <Foundation/Foundation.h>
+#import "../ModelAccess.h"
+
+// Keep UIKit's own font factories unchanged. Resolve TikTok's type scale
+// and weight first, including its Dynamic Type adjustment.
+static inline BOOL LTInstallFontFactories(Class fonts, Class descriptor, id (^convert)(id)) {
+    Class owner = object_getClass(fonts);
+    BOOL installed = NO;
+    SEL resolve = NSSelectorFromString(@"resolvedFont");
+    Method getter = LTMethod(descriptor, resolve, "@16@0:8");
+    if (getter) {
+        id (*original)(id, SEL) = (void *)method_getImplementation(getter);
+        class_replaceMethod(descriptor, resolve, imp_implementationWithBlock(^id(id value) {
+            return convert(original(value, resolve));
+        }), method_getTypeEncoding(getter));
+        installed = YES;
+    }
+    SEL config = NSSelectorFromString(@"tux_fontWithConfiguration:");
+    Method factory = LTMethod(owner, config, "@24@0:8@16");
+    if (factory) {
+        id (*original)(id, SEL, id) = (void *)method_getImplementation(factory);
+        class_replaceMethod(owner, config, imp_implementationWithBlock(^id(id cls, id value) {
+            return convert(original(cls, config, value));
+        }), method_getTypeEncoding(factory));
+        installed = YES;
+    }
+    for (NSString *name in @[@"tux_fontOfClass:weight:", @"tux_oldFontOfClass:weight:"]) {
+        SEL sel = NSSelectorFromString(name);
+        Method method = LTMethod(owner, sel, "@32@0:8q16q24");
+        if (!method) continue;
+        id (*original)(id, SEL, NSInteger, NSInteger) = (void *)method_getImplementation(method);
+        class_replaceMethod(owner, sel, imp_implementationWithBlock(^id(id cls, NSInteger style, NSInteger weight) {
+            return convert(original(cls, sel, style, weight));
+        }), method_getTypeEncoding(method));
+        installed = YES;
+    }
+    SEL scale = NSSelectorFromString(@"tux_fontOfClass:weight:scalingOption:");
+    Method scaled = LTMethod(owner, scale, "@40@0:8q16q24q32");
+    if (scaled) {
+        id (*original)(id, SEL, NSInteger, NSInteger, NSInteger) = (void *)method_getImplementation(scaled);
+        class_replaceMethod(owner, scale, imp_implementationWithBlock(^id(id cls, NSInteger style, NSInteger weight, NSInteger option) {
+            return convert(original(cls, scale, style, weight, option));
+        }), method_getTypeEncoding(scaled));
+        installed = YES;
+    }
+    return installed;
+}
 
 static inline NSCharacterSet *LTProtectedGlyphs(void) {
     static NSCharacterSet *glyphs;
