@@ -91,6 +91,7 @@ static void showPost(UIViewController *presenter, id post) {
 }
 
 void LTInstallPost(void) {
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];
     __block __weak UIViewController *visibleFeed;
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;

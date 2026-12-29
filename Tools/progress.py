@@ -10,6 +10,8 @@ IMPLEMENTATIONS = {
     "API/Updates.m": "CHECK_FOR_UPDATES",
     "Chat/Streak.m": "STREAK_INFO",
     "Post/Media.m": "SHOW_NATIVE_PLAYER SHOW_DL_VIDEO SHOW_DL_MUSIC SHOW_DL_PHOTOS",
+    "Post/Export.m": "SHARE_SHEET",
+    "Post/PhotoSave.m": "SAVE_WITH_AUTHOR_NAME",
     "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS",
     "Glass/Glass.m": """HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
@@ -34,8 +36,6 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
-    "SHARE_SHEET": "Post/Export.m открывает системное меню всегда, переключателя нет",
-    "SAVE_WITH_AUTHOR_NAME": "Post/Media.m задаёт имя временного файла. Нет отдельного режима для Фото",
     "IPHONE_DUO_ADAPTIVE_FOLD": "Glass/Layouts.m при выключении возвращает выбор TikTok вместо отключения раскладки",
     "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
     "LIQUID_GLASS_TABBAR_SCROLL_SCALE": "Glass/Layouts.m включает флаг TikTok. Масштабирование собственной панели не подтверждено",

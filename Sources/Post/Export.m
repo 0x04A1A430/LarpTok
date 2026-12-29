@@ -1,7 +1,9 @@
 #import "../Runtime.h"
 #import "Formats.h"
+#import "PhotoSave.h"
+#import "Filenames.h"
 
-@interface LTExport : NSObject <NSURLSessionDownloadDelegate>
+@interface LTExport : NSObject <NSURLSessionDownloadDelegate, UIDocumentPickerDelegate>
 @property(nonatomic, weak) UIViewController *presenter;
 @property(nonatomic, strong) UIAlertController *progress;
 @property(nonatomic, strong) NSURLSession *session;
@@ -16,6 +18,10 @@
 @end
 
 @implementation LTExport
+
+- (void)dealloc {
+    [self cleanup];
+}
 
 - (void)cleanup {
     if (!self.directory) return;
@@ -38,23 +44,62 @@
     share.completionWithItemsHandler = ^(UIActivityType type, BOOL done, NSArray *items, NSError *error) {
         [self cleanup];
         if (error) LTRecord(@"media.shareError", 1);
-        else if (done) LTRecord(@"media.saved", self.files.count);
+        else if (done) LTRecord(@"media.shared", self.files.count);
     };
     [self.presenter presentViewController:share animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    LTRecord(@"media.files", urls.count);
+    [self cleanup];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    [self cleanup];
+}
+
+- (void)deliver {
+    if (!self.presenter.viewIfLoaded.window || !self.files.count) { [self cleanup]; return; }
+    if (LTEnabled(@"media.share")) { [self share]; return; }
+    if (self.type == LTAudio) {
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+            initForExportingURLs:self.files asCopy:YES];
+        picker.delegate = self;
+        // The delegate is weak. Keep temporary files alive while Files is presented.
+        objc_setAssociatedObject(picker, @selector(deliver), self, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self.presenter presentViewController:picker animated:YES completion:nil];
+        return;
+    }
+    LTSaveToPhotos(self.files.copy, self.type == LTVideo, LTEnabled(@"media.author"), ^(NSString *failure) {
+        if (!failure) {
+            LTRecord(@"media.photos", self.files.count);
+            [self cleanup];
+            return;
+        }
+        LTRecord(@"media.photosError", 1);
+        if (!self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:failure
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Поделиться", @"Share")
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self share]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
+            style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) { [self cleanup]; }]];
+        [self.presenter presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 - (void)finish {
     [self.session finishTasksAndInvalidate];
     [self.progress dismissViewControllerAnimated:YES completion:^{
         if (self.cancelled || !self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
-        if (self.files.count == self.urls.count) { [self share]; return; }
+        if (self.files.count == self.urls.count) { [self deliver]; return; }
         NSString *detail = [NSString stringWithFormat:LTTitle(@"Сохранено во временные файлы %lu из %lu. Ошибка %ld.",
             @"Downloaded %lu of %lu temporary files. Error %ld."), (unsigned long)self.files.count,
             (unsigned long)self.urls.count, (long)self.failureCode];
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:detail
             preferredStyle:UIAlertControllerStyleAlert];
         if (self.files.count) [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Продолжить", @"Continue")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self share]; }]];
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self deliver]; }]];
         [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel
             handler:^(UIAlertAction *action) { [self cleanup]; }]];
         [self.presenter presentViewController:alert animated:YES completion:nil];
@@ -113,9 +158,8 @@
     [handle closeAndReturnError:NULL];
     const char *suffix = LTMediaExtension(self.type, header.bytes, header.length);
     if (!suffix) { self.failureCode = issue ? issue.code : NSURLErrorCannotDecodeContentData; return; }
-    NSString *base = self.urls.count == 1 ? self.baseName :
-        [NSString stringWithFormat:@"%@-%03lu", self.baseName, (unsigned long)self.index + 1];
-    NSURL *target = [self.directory URLByAppendingPathComponent:[base stringByAppendingPathExtension:@(suffix)]];
+    NSString *name = LTExportName(self.baseName, self.index, self.urls.count, @(suffix));
+    NSURL *target = [self.directory URLByAppendingPathComponent:name];
     NSFileManager *fm = NSFileManager.defaultManager;
     if ([fm createDirectoryAtURL:self.directory withIntermediateDirectories:YES attributes:nil error:&issue] &&
         [fm moveItemAtURL:local toURL:target error:&issue]) [self.files addObject:target];

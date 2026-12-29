@@ -4,7 +4,8 @@ enum LTElements {
     static func section(_ t: LTLabels) -> LTSection {
         LTSection("elements", t("Действия", "Actions"), "hand.tap", rows: [
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
-                LTOption("media.author", t("Автор и подпись в имени файла", "Author and caption in filename")),
+                LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
+                LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames")),
                 LTOption("media.hidePlayer", t("Скрыть плеер iOS", "Hide native player")),
                 LTOption("media.hideSave", t("Скрыть сохранение видео", "Hide video download")),
                 LTOption("media.hidePhotos", t("Скрыть сохранение фото", "Hide photo export")),

@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "Formats.h"
+#import "Filenames.h"
 
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
@@ -38,20 +39,9 @@ NSURL *LTStickerURL(id comment) {
 }
 
 static NSString *fileName(id post) {
-    if (!LTEnabled(@"media.author")) return @"LarpTok";
     NSString *author = LTObject(LTObject(post, @"author"), @"mentionUniqueID");
     NSString *caption = LTObject(post, @"descriptionString");
-    NSMutableArray *parts = [NSMutableArray array];
-    NSCharacterSet *unsafe = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
-    for (id text in @[author ?: @"", caption ?: @""]) {
-        if (![text isKindOfClass:NSString.class]) continue;
-        for (NSString *part in [text componentsSeparatedByCharactersInSet:unsafe]) {
-            if (part.length && parts.count < 8) [parts addObject:part];
-        }
-    }
-    NSString *name = [parts componentsJoinedByString:@"-"];
-    if (name.length > 56) name = [name substringWithRange:[name rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 56)]];
-    return name.length ? name : @"LarpTok";
+    return LTPostName(author, caption);
 }
 
 void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id post) {
@@ -84,10 +74,11 @@ void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id
             }]];
     }
     NSArray *photos = LTObject(LTObject(post, @"photoAlbum"), @"photos");
-    NSMutableOrderedSet *images = [NSMutableOrderedSet orderedSet];
+    NSMutableArray<NSURL *> *images = [NSMutableArray array];
     if ([photos isKindOfClass:NSArray.class] && !LTEnabled(@"media.hidePhotos")) {
         for (id photo in photos) {
-            NSURL *image = mediaURL(LTObject(photo, @"userWatermarkedPhotoURL"));
+            NSURL *image = mediaURL(LTObject(photo, @"userWatermarkedPhotoURL")) ?:
+                           mediaURL(LTObject(photo, @"originPhotoURL"));
             if (image) [images addObject:image];
         }
     }
@@ -95,6 +86,6 @@ void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id
         NSString *title = [NSString stringWithFormat:LTTitle(@"Сохранить фото (%lu из %lu)", @"Save photos (%lu of %lu)"),
                            (unsigned long)images.count, (unsigned long)photos.count];
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *action) { LTExportFiles(presenter, images.array, base, LTImage); }]];
+            handler:^(UIAlertAction *action) { LTExportFiles(presenter, images, base, LTImage); }]];
     }
 }
