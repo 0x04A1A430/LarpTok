@@ -113,7 +113,11 @@ int main(void) {
     assert(!LTShouldHide(r, post));
     post = (LTFeedPost){.tcm = true, .recommendation = true, .rewardAd = true};
     assert(!LTShouldHide(r, post));
+    assert(!LTShouldHide((LTFeedRules){.hideTCM = true}, post));
+    post.advertisement = true;
     assert(LTShouldHide((LTFeedRules){.hideTCM = true}, post));
+    post.tcm = false;
+    assert(!LTShouldHide((LTFeedRules){.hideTCM = true}, post));
     assert(LTShouldHide((LTFeedRules){.hideRecommendations = true}, post));
     assert(LTShouldHide((LTFeedRules){.hideRewards = true}, post));
     r = (LTFeedRules){.hideShopAds = true};
@@ -145,6 +149,10 @@ int main(void) {
     assert(!LTCommissionDisclosure("creator earns a commission?"));
     assert(LTCommissionDisclosure("creator earns a commission"));
     assert(LTCommissionDisclosure("автор получает комиссию"));
+    assert(LTCommissionDisclosure("creator earns commission"));
+    assert(LTCommissionDisclosure("creator may earn a commission"));
+    assert(LTCommissionDisclosure("автор может получить комиссию"));
+    assert(!LTCommissionDisclosure("commission"));
     r = (LTFeedRules){.hideCommission = true};
     post = (LTFeedPost){.shopProducts = true, .caption = "creator earns a commission"};
     assert(!LTShouldHide(r, post));

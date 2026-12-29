@@ -26,7 +26,7 @@ struct LTRemovedPosts: View {
             ("recommendations", text("Рекомендации профилей", "Suggested profiles")),
             ("rewards", text("Реклама с наградами", "Reward ads")),
             ("poi", text("Реклама мест", "Location ads")),
-            ("tcm", text("Заказы TCM", "TCM orders"))
+            ("tcm", text("Реклама приложений", "App ads"))
         ]
     }
 

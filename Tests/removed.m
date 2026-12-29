@@ -1,8 +1,71 @@
 #import "../Sources/Feed/Removed.h"
+#import "../Sources/Feed/PostSignals.h"
 #include <assert.h>
+
+@interface LTFeedFixture : NSObject
+@property(nonatomic, copy) NSString *userID, *repostFeedRecallUserID, *itemID;
+@property(nonatomic, copy) NSString *appID, *appName, *openURL, *deepLink;
+@property(nonatomic, copy) NSArray *i18nAnchors;
+@property(nonatomic, strong) LTFeedFixture *upvoteReason, *linkModel;
+@property(nonatomic) _Bool isRepost, appStoreEnabled;
+@property(nonatomic) int64_t userId, itemId;
+@end
+@implementation LTFeedFixture @end
+
+static void checkFeedSignals(void) {
+    LTFeedFixture *item = [LTFeedFixture new], *author = [LTFeedFixture new];
+    author.userID = @"23";
+    item.repostFeedRecallUserID = @"23";
+    assert(!LTFeedRepost(item, author));
+    item.repostFeedRecallUserID = @"24";
+    assert(LTFeedRepost(item, author));
+    item.repostFeedRecallUserID = @"0";
+    item.upvoteReason = [LTFeedFixture new];
+    item.itemID = @"432";
+    item.upvoteReason.itemId = 432;
+    item.upvoteReason.userId = 24;
+    assert(!LTFeedRepost(item, author));
+    item.isRepost = YES;
+    assert(LTFeedRepost(item, author));
+    item.upvoteReason.userId = 23;
+    assert(!LTFeedRepost(item, author));
+    item.upvoteReason.userId = 24;
+    item.upvoteReason.itemId = 433;
+    assert(!LTFeedRepost(item, author));
+    assert(!LTFeedIdentifier(@"000") && !LTFeedIdentifier(@"23abc") && !LTFeedIdentifier(@(-1)));
+
+    LTFeedFixture *ad = [LTFeedFixture new];
+    assert(!LTAppPromotion(ad));
+    ad.appID = @"123";
+    assert(!LTAppPromotion(ad));
+    ad.appName = @"Example";
+    assert(LTAppPromotion(ad));
+    ad.appName = @" ";
+    ad.appStoreEnabled = YES;
+    assert(LTAppPromotion(ad));
+    ad.appID = nil;
+    assert(!LTAppPromotion(ad));
+    ad.linkModel = [LTFeedFixture new];
+    ad.linkModel.openURL = @"https://apps.apple.com/us/app/example/id123?x=1";
+    assert(LTAppPromotion(ad));
+    assert(LTStoreDestination(@"itms-apps://itunes.apple.com/app/id123"));
+    assert(!LTStoreDestination(@"https://apps.apple.com.example/app/id123"));
+    assert(!LTStoreDestination(@"https://apps.apple.com/developer/id123"));
+    assert(!LTStoreDestination(@"https://apps.apple.com/app/id123x"));
+    assert(!LTMoviePromotion(item, ad));
+    ad.linkModel.openURL = @"aweme://topic/movie/info/123";
+    assert(LTMoviePromotion(item, ad));
+    LTFeedFixture *anchor = [LTFeedFixture new];
+    anchor.deepLink = @"aweme://topic/movie/456";
+    item.i18nAnchors = @[NSNull.null, anchor];
+    assert(LTMoviePromotion(item, nil));
+    anchor.deepLink = @"aweme://topic/movie/search";
+    assert(!LTMoviePromotion(item, nil));
+}
 
 int main(void) {
     @autoreleasepool {
+        checkFeedSignals();
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         NSMutableDictionary *counts = [NSMutableDictionary dictionary];
         LTFeedRules rules = {.keywords = "match", .authors = "creator", .hidePhotos = true, .keepChatPosts = true};

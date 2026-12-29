@@ -24,7 +24,10 @@ static bool matches(const char *list, const char *value, bool exact) {
 
 bool LTCommissionDisclosure(const char *label) {
     return label && (!strcmp(label, "creator earns a commission") ||
-                     !strcmp(label, "автор получает комиссию"));
+                     !strcmp(label, "creator earns commission") ||
+                     !strcmp(label, "creator may earn a commission") ||
+                     !strcmp(label, "автор получает комиссию") ||
+                     !strcmp(label, "автор может получить комиссию"));
 }
 
 bool LTMovieRoute(const char *route) {
@@ -62,7 +65,7 @@ bool LTFeedMatches(LTFeedRules rules, LTFeedPost post, LTReasonHandler notify, v
         {"photos", rules.hidePhotos && post.photo},
         {"rewards", rules.hideRewards && post.rewardAd},
         {"recommendations", rules.hideRecommendations && post.recommendation},
-        {"tcm", rules.hideTCM && post.tcm},
+        {"tcm", rules.hideTCM && post.advertisement && post.tcm},
         {"poi", rules.hidePOI && post.location && post.advertisement},
         {"ai", rules.hideAI && post.generated},
         {"ads", rules.hideAds && post.advertisement},

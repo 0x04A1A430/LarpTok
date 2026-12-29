@@ -3,6 +3,7 @@
 #import <string.h>
 #import "Rules.h"
 #import "Locations.h"
+#import "PostSignals.h"
 #import "Removed.h"
 #import "../Post/SoundBlock.h"
 #import "../Runtime.h"
@@ -25,34 +26,31 @@ static BOOL sharedInChat(id item) {
 }
 
 static BOOL commissionLabel(id value) {
-    NSString *label = [normalized(value) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *label = normalized(value);
+    if (!label.length || label.length > 200) return NO;
+    NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    NSMutableArray *words = [NSMutableArray array];
+    for (NSString *word in [label componentsSeparatedByCharactersInSet:spaces])
+        if (word.length) [words addObject:word];
+    label = [words componentsJoinedByString:@" "];
     return LTCommissionDisclosure(label.UTF8String);
 }
 
 static BOOL commissionPost(id item) {
     // Only platform labels qualify. Captions and product links are not disclosures.
     id extras = LTObject(item, @"i18nAnchorsExtras");
+    id tips = LTObject(extras, @"tips");
+    id disclosure = LTObject(extras, @"panelTopDisclosureLabel");
     if (commissionLabel(LTObject(LTObject(extras, @"i18nAdLabel"), @"adLabelName")) ||
-        commissionLabel(LTObject(LTObject(extras, @"panelTopDisclosureLabel"), @"displayText")) ||
-        commissionLabel(LTObject(LTObject(extras, @"tips"), @"text"))) return YES;
+        commissionLabel(LTObject(disclosure, @"displayText")) || commissionLabel(LTObject(disclosure, @"truncatableText")) ||
+        [LTObject(tips, @"keyID") isEqual:@"creator_commission_label"] ||
+        commissionLabel(LTObject(tips, @"text"))) return YES;
     for (NSString *key in @[@"tagLabels", @"topTagLabels", @"hybridLabels"]) {
         id labels = LTObject(item, key);
         if (![labels isKindOfClass:NSArray.class]) continue;
         for (id label in labels) {
-            if (commissionLabel(LTObject(label, @"text"))) return YES;
+            if (commissionLabel(LTObject(label, @"text")) || commissionLabel(LTObject(label, @"byText"))) return YES;
         }
-    }
-    return NO;
-}
-
-static BOOL movieLink(id item) {
-    id target = LTObject(LTObject(item, @"originAdInfo"), @"openURL");
-    if ([target isKindOfClass:NSString.class] && LTMovieRoute([target UTF8String])) return YES;
-    id anchors = LTObject(item, @"i18nAnchors");
-    if (![anchors isKindOfClass:NSArray.class]) return NO;
-    for (id anchor in anchors) {
-        id schema = LTObject(anchor, @"schema");
-        if ([schema isKindOfClass:NSString.class] && LTMovieRoute([schema UTF8String])) return YES;
     }
     return NO;
 }
@@ -148,7 +146,8 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         NSString *name = normalized(LTObject(author, @"nickname"));
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? LTSoundID(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
-        BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || checkShop) && LTFlag(item, @"isAds");
+        BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || rules.hideTCM || checkShop) && LTFlag(item, @"isAds");
+        id ad = advertised && (rules.hideMovieAds || rules.hideTCM) ? LTObject(item, @"originAdInfo") : nil;
         LTFeedPost post = {
             .sharedInChat = rules.keepChatPosts && sharedInChat(item),
             .soundID = sound.UTF8String,
@@ -159,13 +158,12 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
             .shopAd = checkShop && shopAd(item, advertised),
             .shopProducts = rules.hideShopVideos && shopProducts(item),
             .commission = rules.hideCommission && commissionPost(item),
-            .movieLink = rules.hideMovieAds && advertised && movieLink(item),
+            .movieLink = rules.hideMovieAds && advertised && LTMoviePromotion(item, ad),
             .rewardAd = rules.hideRewards && LTObject(LTObject(item, @"originAdInfo"), @"rewardADData") != nil,
             .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),
-            .tcm = rules.hideTCM && countValue(LTObject(item, @"TCMOrderID")) > 0,
+            .tcm = rules.hideTCM && advertised && LTAppPromotion(ad),
             .location = rules.hidePOI && LTObject(LTObject(item, @"poiData"), @"poiId") != nil,
-            .repost = rules.hideReposts && LTFlag(item, @"isRepost") &&
-                LTRepostByOther(LTObject(author, @"userID"), LTObject(item, @"repostFeedRecallUserID")),
+            .repost = rules.hideReposts && LTFeedRepost(item, author),
             .caption = caption.UTF8String,
             .username = handle.UTF8String,
             .displayName = name.UTF8String,

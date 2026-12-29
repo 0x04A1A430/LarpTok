@@ -70,7 +70,7 @@ private struct LTFeedSettings: View {
             LTOption("display.recommendations", text("Фильтр рекомендаций профилей", "Filter suggested profiles")),
             LTOption("display.rewards", text("Фильтр рекламы с наградами", "Filter reward ads")),
             LTOption("display.poi", text("Фильтр рекламы мест", "Filter location ads")),
-            LTOption("display.tcm", text("Фильтр заказов TCM", "Filter TCM orders")),
+            LTOption("display.tcm", text("Реклама приложений", "App ads")),
         ]
     }
 
