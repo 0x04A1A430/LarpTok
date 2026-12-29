@@ -5,6 +5,16 @@
 static __weak id section;
 static __weak UIViewController *inbox;
 static char buttonKey;
+static __weak UINavigationController *folderPanel;
+
+static void closeFolders(void) {
+    UINavigationController *panel = folderPanel;
+    if (!panel) return;
+    folderPanel = nil;
+    [panel willMoveToParentViewController:nil];
+    [panel.view removeFromSuperview];
+    [panel removeFromParentViewController];
+}
 
 static NSString *accountKey(void) {
     id uid = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
@@ -17,6 +27,7 @@ static NSString *accountKey(void) {
 @property(nonatomic, strong) NSMutableDictionary *folders;
 @property(nonatomic, copy) NSArray *names, *groups;
 @property(nonatomic, weak) id source;
+@property(nonatomic, strong) NSMutableSet<NSString *> *collapsed;
 @end
 
 @implementation LTFolders
@@ -25,8 +36,9 @@ static NSString *accountKey(void) {
 }
 
 - (void)reload {
-    if (![self valid]) { [self dismissViewControllerAnimated:YES completion:nil]; return; }
+    if (![self valid]) { [self done]; return; }
     self.names = [self.folders.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    NSDictionary *membership = LTFolderMembership(self.names, self.folders);
     NSMutableArray *groups = [NSMutableArray array];
     for (NSUInteger i = 0; i <= self.names.count; i++) [groups addObject:[NSMutableArray array]];
     id models = LTObject(self.source, @"chatModels");
@@ -34,11 +46,8 @@ static NSString *accountKey(void) {
         if (![chat isKindOfClass:NSClassFromString(@"AWEIMChatModel")]) continue;
         NSString *identifier = LTChatID(chat);
         if (!identifier) continue;
-        NSUInteger index = 0;
-        for (NSString *name in self.names) {
-            if ([self.folders[name] containsObject:identifier]) break;
-            index++;
-        }
+        NSNumber *match = membership[identifier];
+        NSUInteger index = match ? match.unsignedIntegerValue : self.names.count;
         [groups[index] addObject:chat];
     }
     self.groups = groups;
@@ -46,16 +55,27 @@ static NSString *accountKey(void) {
 }
 
 - (void)save {
-    if (![self valid]) { [self dismissViewControllerAnimated:YES completion:nil]; return; }
+    if (![self valid]) { [self done]; return; }
     [NSUserDefaults.standardUserDefaults setObject:self.folders forKey:self.key];
     [self reload];
 }
 
-- (void)done { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)done {
+    if (self.navigationController == folderPanel) closeFolders();
+}
+
+- (void)toggle:(UIButton *)sender {
+    if (![self valid] || (NSUInteger)sender.tag >= self.groups.count) { [self reload]; return; }
+    NSString *name = (NSUInteger)sender.tag < self.names.count ? self.names[sender.tag] : @"";
+    if ([self.collapsed containsObject:name]) [self.collapsed removeObject:name];
+    else [self.collapsed addObject:name];
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:sender.tag] withRowAnimation:UITableViewRowAnimationAutomatic];
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = LTTitle(@"Папки", @"Folders");
+    self.collapsed = [NSMutableSet set];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
         target:self action:@selector(done)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:LTTitle(@"Создать", @"Create")
@@ -78,7 +98,13 @@ static NSString *accountKey(void) {
         NSString *name = LTFolderName(field.text, names);
         if (!name) { [self editName:old]; return; }
         NSArray *items = old ? self.folders[old] : @[];
-        if (old) [self.folders removeObjectForKey:old];
+        if (old) {
+            [self.folders removeObjectForKey:old];
+            if ([self.collapsed containsObject:old]) {
+                [self.collapsed removeObject:old];
+                [self.collapsed addObject:name];
+            }
+        }
         self.folders[name] = items;
         [self save];
     }]];
@@ -98,6 +124,7 @@ static NSString *accountKey(void) {
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Удалить папку", @"Delete folder")
         style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             [self.folders removeObjectForKey:name];
+            [self.collapsed removeObject:name];
             [self save];
         }]];
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
@@ -105,11 +132,19 @@ static NSString *accountKey(void) {
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)index {
-    UILabel *title = [UILabel new];
-    title.text = [self tableView:tableView titleForHeaderInSection:index];
-    title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-    title.textColor = UIColor.secondaryLabelColor;
-    title.numberOfLines = 0;
+    UIButton *title = [UIButton buttonWithType:UIButtonTypeSystem];
+    title.tag = index;
+    NSString *name = [self tableView:tableView titleForHeaderInSection:index];
+    NSString *caption = [NSString stringWithFormat:@"%@ · %lu", name, (unsigned long)[self.groups[index] count]];
+    [title setTitle:caption forState:UIControlStateNormal];
+    title.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    title.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    title.tintColor = UIColor.labelColor;
+    title.titleLabel.numberOfLines = 0;
+    [title addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventTouchUpInside];
+    [title.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    title.accessibilityValue = [self.collapsed containsObject:index < (NSInteger)self.names.count ? name : @""]
+        ? LTTitle(@"Свёрнуто", @"Collapsed") : LTTitle(@"Развёрнуто", @"Expanded");
     UIButton *edit = [UIButton buttonWithType:UIButtonTypeSystem];
     [edit setTitle:LTTitle(@"Править", @"Edit") forState:UIControlStateNormal];
     [edit addTarget:self action:@selector(manage:) forControlEvents:UIControlEventTouchUpInside];
@@ -125,6 +160,7 @@ static NSString *accountKey(void) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.groups.count; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)index {
+    if ([self.collapsed containsObject:index < (NSInteger)self.names.count ? self.names[index] : @""]) return 0;
     return [self.groups[index] count];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)index {
@@ -143,7 +179,8 @@ static NSString *accountKey(void) {
 }
 - (void)openChat:(NSString *)chat {
     if (![self valid]) { [self reload]; return; }
-    [self dismissViewControllerAnimated:YES completion:^{
+    [self done];
+    dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *page = inbox;
         if (![self valid] || !page.viewIfLoaded.window.isKeyWindow || page.presentedViewController) return;
         id controller = LTObject(self.source, @"handlerSectionController");
@@ -162,7 +199,7 @@ static NSString *accountKey(void) {
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
         [page presentViewController:alert animated:YES completion:nil];
-    }];
+    });
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
@@ -196,12 +233,12 @@ static void updateFolders(UIViewController *page) {
     UIView *view = page.viewIfLoaded;
     if (!view) return;
     UIButton *button = objc_getAssociatedObject(view, &buttonKey);
-    if (!LTEnabled(@"chat.folders")) { button.hidden = YES; return; }
+    if (!LTEnabled(@"chat.folders")) { closeFolders(); button.hidden = YES; return; }
     if (!button) {
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:[UIAction actionWithHandler:^(UIAction *action) {
             UIViewController *page = inbox;
             NSString *key = accountKey();
-            if (!page.viewIfLoaded.window.isKeyWindow || page.presentedViewController) return;
+            if (!page.viewIfLoaded.window.isKeyWindow || page.presentedViewController || folderPanel) return;
             if (!key || !section) {
                 UIAlertController *alert = [UIAlertController alertControllerWithTitle:LTTitle(@"Чаты не загружены", @"Chats unavailable")
                     message:nil preferredStyle:UIAlertControllerStyleAlert];
@@ -212,7 +249,19 @@ static void updateFolders(UIViewController *page) {
             LTFolders *list = [[LTFolders alloc] initWithStyle:UITableViewStyleInsetGrouped];
             list.key = key;
             list.source = section;
-            [page presentViewController:[[UINavigationController alloc] initWithRootViewController:list] animated:YES completion:nil];
+            UINavigationController *panel = [[UINavigationController alloc] initWithRootViewController:list];
+            folderPanel = panel;
+            [page addChildViewController:panel];
+            panel.view.translatesAutoresizingMaskIntoConstraints = NO;
+            [page.view addSubview:panel.view];
+            UILayoutGuide *safe = page.view.safeAreaLayoutGuide;
+            [NSLayoutConstraint activateConstraints:@[
+                [panel.view.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+                [panel.view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+                [panel.view.topAnchor constraintEqualToAnchor:safe.topAnchor],
+                [panel.view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+            ]];
+            [panel didMoveToParentViewController:page];
         }]];
         button.backgroundColor = UIColor.secondarySystemBackgroundColor;
         button.layer.cornerRadius = 22;
@@ -233,7 +282,7 @@ void LTInstallFolders(void) {
     NSString *name = @"TTKInboxWidgetViewController";
     LTAfter(@"AWEIMInboxDMSectionViewModel", @"viewControllerDidAppear", ^(id owner) { section = owner; });
     for (NSString *event in @[@"didFinishLogin", @"didFinishLogout"])
-        LTAfter(name, event, ^(id owner) { section = nil; });
+        LTAfter(name, event, ^(id owner) { closeFolders(); section = nil; });
     SEL sel = @selector(viewDidAppear:);
     Class cls = NSClassFromString(name);
     Method method = LTMethod(cls, sel, "v20@0:8B16");
@@ -241,7 +290,10 @@ void LTInstallFolders(void) {
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIViewController *owner, BOOL animated) {
         ((void(*)(id,SEL,BOOL))prior)(owner, sel, animated);
+        if (inbox != owner) closeFolders();
         inbox = owner;
+        LTFolders *list = (LTFolders *)folderPanel.topViewController;
+        if ([list isKindOfClass:LTFolders.class]) [list reload];
         updateFolders(owner);
     }), method_getTypeEncoding(method));
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue

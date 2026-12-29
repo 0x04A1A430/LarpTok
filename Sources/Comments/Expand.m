@@ -65,6 +65,11 @@ void LTInstallExpand(void) {
     overrideFlag(NSClassFromString(@"AWECommentModel"), @"ui_hasUnFold", @"comments.expand", YES);
     overrideFlag(object_getClass(NSClassFromString(@"AWEIMAppSettingsManager")),
                  @"enableTextMessageBigEmoji", @"chat.smallEmoji", NO);
+    overrideFlag(NSClassFromString(@"AWEIMTextMessage"), @"isBigEmojiCandidate", @"chat.smallEmoji", NO);
+    overrideFlag(NSClassFromString(@"AWEIMTextCellRenderContext"),
+                 @"showsBigEmojiWithoutBubble", @"chat.smallEmoji", NO);
+    overrideFlag(NSClassFromString(@"AWEIMTextMessageCellViewModel"),
+                 @"shouldShowBigEmojisWithoutBubble", @"chat.smallEmoji", NO);
     Class footer = NSClassFromString(@"AWESubCommentFooterView");
     BOOL ready = LTMethod(footer, @selector(accessibilityActivate), "B16@0:8") &&
                  LTMethod(footer, NSSelectorFromString(@"shouldExpandWhenTapped"), "B16@0:8") &&

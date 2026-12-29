@@ -4,6 +4,29 @@
 
 int main(void) {
     @autoreleasepool {
+        NSURLRequest *source = [NSURLRequest requestWithURL:[NSURL URLWithString:@"https://www.tiktok.com/search/"]];
+        NSMutableURLRequest *article = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://news.example.org/article/123"]];
+        assert([LTExternalWebURL(source, article) isEqual:article.URL]);
+        assert(!LTExternalWebURL(nil, article));
+        assert(!LTExternalWebURL(source, nil));
+        article.HTTPMethod = @"POST";
+        assert(!LTExternalWebURL(source, article));
+        article.HTTPMethod = @"GET";
+        [article setValue:@"placeholder" forHTTPHeaderField:@"Authorization"];
+        assert(!LTExternalWebURL(source, article));
+        [article setValue:nil forHTTPHeaderField:@"Authorization"];
+        for (NSString *invalid in @[@"https://example.org/signin", @"https://accounts.example.org/authorize",
+            @"https://example.org/oauth2/authorize", @"https://example.org/a/checkout/cart",
+            @"https://pay.example.org/order", @"https://example.org/a/redirect",
+            @"https://example.org/a?token=x", @"https://example.org/%6cogin",
+            @"http://example.org/a", @"https://127.0.0.1/a", @"https://a.local/a",
+            @"https://example.org:443/a", @"https://user@example.org/a", @"https://example.org/#token",
+            @"https://apps.apple.com/app", @"https://api.example.org/a"]) {
+            NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:invalid]];
+            assert(!LTExternalWebURL(source, request));
+            assert(!LTExternalWebURL(request, article));
+        }
+        assert(!LTExternalWebURL(article, source));
         NSString *expected = @"https://www.tiktok.com/player/v1/6718335390845095173";
         assert([LTPlayerLink(@"https://www.tiktok.com/@a.b/video/6718335390845095173?x=3#t") isEqual:expected]);
         assert([LTPlayerLink(@"https://tiktok.com/@a_b/photo/6718335390845095173/") isEqual:expected]);

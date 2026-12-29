@@ -4,6 +4,7 @@
 #import "../Post/Filenames.h"
 
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
+extern void LTPreviewFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
 extern void LTInstallBackground(void);
 extern void LTShowProfilePreview(UIViewController *presenter, id user);
@@ -46,9 +47,10 @@ static NSArray *storiesForPage(UIViewController *page, NSString *owner) {
     return LTProfileStories(LTObject(LTObject(page, @"headerAdaptor"), @"storyAvatar"), owner);
 }
 
-static void selectStory(UIViewController *page, UIViewController *top, NSString *owner) {
+static void selectStory(UIViewController *page, UIViewController *top, NSString *owner, BOOL preview) {
     NSArray *stories = storiesForPage(page, owner);
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Сохранить историю", @"Save story")
+    NSString *heading = preview ? LTTitle(@"Просмотр в iOS", @"Preview in iOS") : LTTitle(@"Сохранить историю", @"Save story");
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:heading
         message:stories.count ? nil : LTTitle(@"Нет доступных историй.", @"No available stories.")
         preferredStyle:UIAlertControllerStyleAlert];
     for (id post in stories) {
@@ -63,7 +65,9 @@ static void selectStory(UIViewController *page, UIViewController *top, NSString 
                 NSArray *urls = LTProfileStoryURLs(current, owner);
                 if (!urls.count) break;
                 NSString *base = LTPostName(stringField(profileUser(page), @"nickname"), identifier);
-                LTExportFiles(top, urls, base, LTFlag(current, @"isStoryPhoto") ? LTImage : LTVideo);
+                LTMediaType type = LTFlag(current, @"isStoryPhoto") ? LTImage : LTVideo;
+                if (preview) LTPreviewFiles(top, urls, base, type);
+                else LTExportFiles(top, urls, base, type);
                 return;
             }
             UIAlertController *error = [UIAlertController alertControllerWithTitle:LTTitle(@"История больше недоступна", @"Story no longer available")
@@ -103,9 +107,13 @@ static void profileInfo(UIViewController *page) {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:summary
         preferredStyle:UIAlertControllerStyleAlert];
     if (count) {
+        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Посмотреть историю в iOS", @"Preview story in iOS")
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            selectStory(page, top, owner, YES);
+        }]];
         NSString *save = [NSString stringWithFormat:LTTitle(@"Сохранить историю (%lu)", @"Save story (%lu)"), (unsigned long)count];
         [sheet addAction:[UIAlertAction actionWithTitle:save style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            selectStory(page, top, owner);
+            selectStory(page, top, owner, NO);
         }]];
     }
     if (details.count) {

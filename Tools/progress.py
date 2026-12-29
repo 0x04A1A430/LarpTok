@@ -7,6 +7,7 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
+    "Privacy/Folders.m": "ADD_FOLDERS",
     "Post/SharePanel.m": "SHARE_PANEL_ITEMS",
     "Modules/Preferences.swift": "SHOW_ALL_TABS",
     "Privacy/AppLock.m": "APP_LOCK",
@@ -29,7 +30,7 @@ IMPLEMENTATIONS = {
     "Glass/Layouts.m": "IPHONE_DUO_CROP_LAYOUT IPHONE_DUO_GLASS_TABS IPHONE_DUO_ADAPTIVE_FOLD",
     "Glass/Areas.m": "LIQUID_GLASS LIQUID_GLASS_CONTROLS LIQUID_GLASS_FEED LIQUID_GLASS_SURFACES LIQUID_GLASS_NOTIFICATIONS LIQUID_GLASS_STORIES_STUDIO LIQUID_GLASS_EXTRAS",
     "Stories/Ring.m": "STORY_RING",
-    "Glass/Glass.m": """LIQUID_GLASS_TABBAR_SCROLL_SCALE HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
+    "Glass/Glass.m": """LIQUID_GLASS_TABBAR_DEFERRED_SWITCH LIQUID_GLASS_TABBAR_SCROLL_SCALE HIDE_TAB_HOME HIDE_TAB_FRIENDS HIDE_PLUS_BTN HIDE_TAB_INBOX HIDE_TAB_PROFILE
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE UPLOAD_REGION PROGRESS_BAR START_FYP_IN_FOLLOWING""",
     "Stories/Stories.m": "DISABLE_STORY_DOUBLE_TAP LOOP_STORY_VIDEOS STOP_STORY_PHOTO_ADVANCE",
@@ -55,6 +56,11 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "ANON_STORY_DOWNLOAD": "Profile/Profile.m загрузка и Quick Look для доступных публичных историй без открытия ленты историй. Анонимность не проверена",
+    "VIEW_PROFILES_ANONYMOUS": "Profile/VisitSettings.m переход к штатным настройкам. Отключение истории вручную в TikTok",
+    "DISABLE_WARNINGS": "Feed/Warnings.m только текстовые плашки под видео, без экранов подтверждения",
+    "DISABLE_SENSITIVE": "Feed/Warnings.h распознавание русских и английских подписей о чувствительном контенте",
+    "HIDE_DANGEROUS_ACTION": "Feed/Warnings.h распознавание русских и английских подписей об опасных действиях",
     "ANONYMOUS_SEEN": "Chat/Receipts.m отсрочка штатной отметки в чате. Другие пути прочтения и эффект на сервере не проверены",
     "MARK_SEEN_ON_REPLY": "Chat/Receipts.m запрос прочтения при подтверждённом исходящем сообщении в активном чате. Доставка события не проверена",
     "STREAK_KEEPER": "Chat/StreakHub.m локальные напоминания, фильтры и шаблоны за сеанс. Без автоотправки",
@@ -62,7 +68,6 @@ PARTIAL = {
     "REMOVE_WATERMARK": "Post/VideoSource.m выбирает доступный оригинал видео и фото, если TikTok разрешил выгрузку без знака",
     "LOCAL_STORY_SEEN": "Stories/Seen.m отметка повторных просмотров и серые кольца при совпадении историй за сутки. Отправка событий TikTok не меняется",
     "BYPASS_FOLLOW_LIST_SEARCH": "Profile/FollowSearch.m поиск по загруженным подписчикам и подпискам без запроса к серверу",
-    "ADD_FOLDERS": "Privacy/Folders.m локальный экран папок для загруженных чатов",
     "SAVE_DM_MEDIA": "Chat/MediaShortcut.m кнопка в просмотре медиа, если доступно штатное сохранение",
     "ENABLE_PROFILE_BACKGROUND": "Profile/Background.m локальный флаг доступности. Значение группы и публикация не проверены",
     "SHOW_DELETED_BADGE": "Chat/Options.m текстовая отметка у отозванных сообщений, пока ячейка остаётся в чате",
@@ -80,7 +85,7 @@ PARTIAL = {
     "EXTENDED_COMMENTS": "Comments/Input.h расширение ввода до 2200 символов. Серверный лимит не меняется",
     "DISABLE_AI_REPLIES": "Comments/Comments.m скрывает подсказки Tako и карточки идей в комментариях",
     "INBOX_READ_ALL": "Chat/ReadAll.m чаты и загруженные группы уведомлений, без подтверждения сервера по уведомлениям",
-    "ALWAYS_OPEN_SAFARI": "Post/ExternalLinks.m только ссылки соцпрофилей, приложение выбирает iOS",
+    "ALWAYS_OPEN_SAFARI": "Post/ExternalLinks.m внешние ссылки из профиля, поиска и музыки. Приложение выбирает iOS",
     "MASS_UNFOLD": "Comments/Expand.m загружает ответы видимых веток при прокрутке, до 3 запросов на ветку и 12 в минуту",
     "SMALL_EMOJI": "Comments/Expand.m меняет только локальное отображение эмодзи в чате",
     "CONFIRM_PULL_REFRESH_FEED": "Feed/Refresh.m обрабатывает запросы во время жеста на главной и в подписках, отложенные вызовы не подтверждены",
@@ -90,7 +95,6 @@ PARTIAL = {
     "BACKGROUND_PLAY": "Player/PictureInPicture.m запрашивает фоновое аудио только у поддерживающего его плеера",
     "BLOCK_MOVIE_TOK": "Feed/Adapter.m проверяет рекламную метку и известные ссылки на карточки фильмов",
     "RAISE_VIDEO": "Comments/VideoPosition.h отключает уменьшение ролика при прозрачных комментариях. Вертикальный сдвиг не проверен",
-    "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
     "CUSTOM_FONT": "Appearance/Font.m системный, восемь шрифтов и импорт TTF, OTF и TTC. Замена только для TUXLabel",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
@@ -98,7 +102,7 @@ PARTIAL = {
     "ADD_TRANSLATION": "Comments/Translate.h только текстовые комментарии, для которых доступен штатный перевод",
     "HIDE_REPOSTS": "Feed/Adapter.m подписки и друзья, только при наличии разных ID автора и источника репоста",
     "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",
-    "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
+    "LIQUID_GLASS_TABBAR": "Glass/Glass.m системное стекло или размытие, заполнение фона требует визуальной проверки",
     "AUDIO_ONLY": "Player/PictureInPicture.m для поддерживаемых роликов ленты при выключенной блокировке приложения",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
     "PROFILE_INFO_BUTTON": "Profile/Profile.m кнопка при наличии места. Сохранение загруженных публичных историй с разрешённым экспортом",

@@ -35,4 +35,45 @@ static inline NSURL *LTExternalProfileURL(id candidate) {
     return [NSURL URLWithString:raw];
 }
 
+// Restrict both sides of a tap. Login and purchase flows must stay in their original browser.
+static inline BOOL LTOrdinaryPage(NSURL *url, BOOL destination) {
+    if (![url isKindOfClass:NSURL.class] || url.baseURL || ![url.scheme.lowercaseString isEqual:@"https"] ||
+        url.user || url.password || url.port || url.query || url.fragment) return NO;
+    NSString *raw = url.absoluteString;
+    if (raw.length > 1024 || ![raw canBeConvertedToEncoding:NSASCIIStringEncoding] ||
+        [raw rangeOfString:@"^https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9._~@/-]*)?\\z"
+                   options:NSRegularExpressionSearch].location == NSNotFound) return NO;
+    NSString *host = url.host.lowercaseString;
+    if (!host.length || host.length > 253 || [host rangeOfString:@"\\.[a-z]{2,63}\\z"
+        options:NSRegularExpressionSearch].location == NSNotFound) return NO;
+    for (NSString *label in [host componentsSeparatedByString:@"."]) {
+        if (!label.length || label.length > 63 || [label hasPrefix:@"-"] || [label hasSuffix:@"-"]) return NO;
+    }
+    for (NSString *suffix in @[@"local", @"localhost", @"internal", @"lan", @"home", @"arpa", @"onion",
+            @"apple.com", @"apple.co", @"icloud.com", @"paypal.com", @"stripe.com", @"adyen.com", @"klarna.com",
+            @"bytedance.com", @"byteoversea.com", @"tiktokv.com", @"tiktokcdn.com", @"musical.ly", @"douyin.com",
+            @"bit.ly", @"t.co", @"tinyurl.com"]) {
+        if ([host isEqual:suffix] || [host hasSuffix:[@"." stringByAppendingString:suffix]]) return NO;
+    }
+    if (destination && ([host isEqual:@"tiktok.com"] || [host hasSuffix:@".tiktok.com"])) return NO;
+    if ([raw containsString:@".."] || [url.path containsString:@"/./"]) return NO;
+    NSString *route = [host stringByAppendingString:url.path.lowercaseString ?: @""];
+    NSString *privateRoute = @"(^|[./_~-])(accounts?|auth[a-z]*|oauth[0-9]*|log[_-]?(in|out)|sign[_-]?(in|out|up)|"
+        @"sso|register|verify|verification|identity|password|passkey|consent|callback|return|redirect|redirector|"
+        @"session|token|connect|intent|private|messages|direct|settings|admin|api|checkout|purchases?|cart|orders?|"
+        @"payments?|pay|billing|wallet|shop|subscriptions?|bank|donate|donation|cashier|recharge|download|install)([./_~-]|$)";
+    if ([route rangeOfString:privateRoute options:NSRegularExpressionSearch].location != NSNotFound) return NO;
+    return YES;
+}
+
+static inline NSURL *LTExternalWebURL(NSURLRequest *source, NSURLRequest *target) {
+    for (NSURLRequest *request in @[source ?: NSNull.null, target ?: NSNull.null]) {
+        if (![request isKindOfClass:NSURLRequest.class] || ![request.HTTPMethod isEqual:@"GET"] ||
+            request.HTTPBody || request.HTTPBodyStream || [request valueForHTTPHeaderField:@"Authorization"] ||
+            [request valueForHTTPHeaderField:@"Proxy-Authorization"]) return nil;
+    }
+    if (!LTOrdinaryPage(source.URL, NO) || !LTOrdinaryPage(target.URL, YES)) return nil;
+    return target.URL;
+}
+
 void LTInstallExternalLinks(void);

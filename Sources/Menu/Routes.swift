@@ -32,7 +32,7 @@ struct LTMenuGroup: Identifiable {
                             keys: ["elements.comments", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
                 LTMenuRoute(title: t("Подтверждения", "Confirmations"), keys: ["elements.confirm"]),
                 LTMenuRoute(title: t("Пост и профиль", "Post and profile"),
-                            keys: ["feed.post", "feed.profile", "elements.profile", "elements.profilePreview"]),
+                            keys: ["feed.post", "feed.profile", "elements.profile", "elements.profilePreview", "elements.visitSettings"]),
             ]),
             Self(title: t("Приложение", "App"), routes: [
                 LTMenuRoute(title: t("Оформление", "Appearance"),

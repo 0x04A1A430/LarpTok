@@ -57,6 +57,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
           @[@"profile.info", @"Кнопка «Инфо» рядом с аватаром"],
           @[@"show_all_settings", @"Показать все разделы"],
+          @[@"visitSettings", @"История просмотров профиля", @"visitSettings"],
           @[@"profilePreview", @"Предпросмотр профиля", @"profilePreview"],
           @[@"appearance.keyboard", @"Тёмная клавиатура в тёмной теме"],
           @[@"history", @"Автоочистка истории поиска", @"history"],
@@ -287,6 +288,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"history"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeSearchHistory" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"visitSettings"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTVisitSettings" object:nil];
         return;
     }
     if ([kind isEqual:@"receipts"]) {

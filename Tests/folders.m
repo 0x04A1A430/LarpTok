@@ -34,6 +34,9 @@ int main(void) {
         assert([LTFolderName(@" New ", folders.allKeys) isEqual:@"New"]);
         LTFolderMove(folders, @"a", @"Two");
         LTFolderMove(folders, @"a", @"Two");
+        NSDictionary *index = LTFolderMembership(@[@"Two", @"One"], folders);
+        assert([index[@"a"] isEqual:@0] && [index[@"b"] isEqual:@1]);
+        assert(!index[@"unknown"]);
         assert([folders[@"One"] isEqual:@[@"b"]]);
         assert([folders[@"Two"] isEqual:@[@"a"]]);
         LTFolderMove(folders, @"a", @"Stale");

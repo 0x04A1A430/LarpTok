@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "ScrollGeometry.h"
+#import "TabMotion.h"
 
 static char glassKey;
 static NSHashTable<UITabBar *> *bars;
@@ -31,6 +32,9 @@ static BOOL wantsHidden(NSInteger type) {
 @property(nonatomic) NSInteger selected;
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL floating;
+@property(nonatomic) NSUInteger transition;
+@property(nonatomic, weak) UIButton *pending;
+@property(nonatomic, copy) NSArray<UIButton *> *visible;
 @property(nonatomic, weak) UIPanGestureRecognizer *scrollPan;
 - (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar;
 @end
@@ -70,8 +74,17 @@ static BOOL wantsHidden(NSInteger type) {
         _frames = [NSMapTable weakToStrongObjectsMapTable];
         _hidden = [NSHashTable weakObjectsHashTable];
         _selected = -1;
-        UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
-        _surface = [[UIVisualEffectView alloc] initWithEffect:blur];
+        UIVisualEffect *effect = nil;
+        Class glass = NSClassFromString(@"UIGlassEffect");
+        SEL factory = NSSelectorFromString(@"effectWithStyle:");
+        Method create = LTMethod(object_getClass(glass), factory, "@24@0:8q16") ?:
+                        LTMethod(object_getClass(glass), factory, "@24@0:8Q16");
+        if (create && !UIAccessibilityIsReduceTransparencyEnabled()) {
+            id candidate = ((id (*)(id, SEL, NSInteger))method_getImplementation(create))(glass, factory, 0);
+            if ([candidate isKindOfClass:UIVisualEffect.class]) effect = candidate;
+        }
+        _surface = [[UIVisualEffectView alloc] initWithEffect:effect ?:
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
         _surface.userInteractionEnabled = NO;
         _surface.clipsToBounds = YES;
         _surface.layer.borderWidth = 0.8;
@@ -99,6 +112,9 @@ static BOOL wantsHidden(NSInteger type) {
 }
 
 - (void)restore:(UITabBar *)bar {
+    self.transition++;
+    self.pending = nil;
+    [self.highlight.layer removeAllAnimations];
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) view.hidden = NO;
     for (UIView *view in self.frames) view.frame = [self.frames objectForKey:view].CGRectValue;
@@ -166,6 +182,7 @@ static void layoutGlass(UITabBar *bar) {
         state.busy = NO;
         return;
     }
+    state.visible = buttons;
     LTBarLayout g = LTBarGeometry(width, height, bar.window.safeAreaInsets.bottom, (int)buttons.count);
     if (state.scrollPan && state.scrollPan.view.window == bar.window && bar.window) {
         g = LTScrollingBar(g, (int)buttons.count);
@@ -205,13 +222,17 @@ static void layoutGlass(UITabBar *bar) {
         NSUInteger index = [bar.items indexOfObjectIdenticalTo:bar.selectedItem];
         if (index < buttons.count) selected = rtl ? buttons.count - 1 - index : index;
     }
+    if (state.pending) {
+        NSUInteger pending = [buttons indexOfObjectIdenticalTo:state.pending];
+        if (pending < buttons.count) selected = rtl ? buttons.count - 1 - pending : pending;
+    }
     state.highlight.hidden = selected < 0;
     if (selected >= 0) {
         CGFloat highlightWidth = MIN(g.slot, 60);
         CGRect next = CGRectMake(g.inset + selected * g.slot + (g.slot - highlightWidth) / 2,
                                  g.inset, highlightWidth, g.height - 2*g.inset);
         state.highlight.layer.cornerRadius = next.size.height / 2;
-        if (state.selected >= 0 && state.selected != selected && !UIAccessibilityIsReduceMotionEnabled()) {
+        if (!state.pending && state.selected >= 0 && state.selected != selected && !UIAccessibilityIsReduceMotionEnabled()) {
             [UIView animateWithDuration:0.23 delay:0 options:UIViewAnimationOptionBeginFromCurrentState |
                 UIViewAnimationOptionAllowUserInteraction animations:^{ state.highlight.frame = next; } completion:nil];
         } else {
@@ -241,24 +262,89 @@ static void centerIcons(UIView *content) {
     }
 }
 
-static void extendVideo(void) {
+static void installDeferredSwitch(void) {
+    Class cls = NSClassFromString(@"TTKTabBarButton");
+    SEL event = NSSelectorFromString(@"onTouchUpInside:");
+    Method m = LTMethod(cls, event, "v24@0:8@16");
+    LTRecord(@"glass.deferred", m ? 0 : -1);
+    if (!m || ![cls isSubclassOfClass:UIButton.class]) return;
+    void (*original)(id, SEL, id) = (void *)method_getImplementation(m);
+    class_replaceMethod(cls, event, imp_implementationWithBlock(^(UIButton *button, id sender) {
+        UITabBar *bar = nil;
+        for (UIView *v = button.superview; v; v = v.superview)
+            if ([v isKindOfClass:UITabBar.class]) { bar = (UITabBar *)v; break; }
+        LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+        NSUInteger index = [state.visible indexOfObjectIdenticalTo:button];
+        NSUInteger count = state.visible.count;
+        BOOL rtl = bar.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+        NSInteger next = index < count ? (NSInteger)(rtl ? count - 1 - index : index) : -1;
+        if (state.pending) {
+            state.transition++;
+            state.pending = nil;
+            layoutGlass(bar);
+        }
+        if (!state.floating || !bar.window.isKeyWindow || !LTEnabled(@"tabs.defer") ||
+            UIAccessibilityIsReduceMotionEnabled() || LTFlag(bar, @"isLiquidGlassTabBarChromeEnabled") ||
+            !LTCanSlide((int)state.selected, (int)next, (int)count, (int)tabType(button))) {
+            original(button, event, sender);
+            return;
+        }
+        NSUInteger token = ++state.transition;
+        state.pending = button;
+        [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseOut |
+            UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+            animations:^{ layoutGlass(bar); } completion:^(BOOL finished) {
+                if (state.transition != token || state.pending != button) return;
+                state.pending = nil;
+                if (bar.window.isKeyWindow && !bar.hidden && !button.hidden && button.enabled &&
+                    [button isDescendantOfView:bar] && [state.visible containsObject:button] &&
+                    bar.window.windowScene.activationState == UISceneActivationStateForegroundActive) {
+                    LTRecord(@"glass.deferred", 1);
+                    original(button, event, sender);
+                }
+                [bar setNeedsLayout];
+            }];
+    }), method_getTypeEncoding(m));
+}
+
+static UITabBar *visibleBar(void) {
+    if (!NSThread.isMainThread || !LTEnabled(@"glass.enabled")) return nil;
+    for (UITabBar *bar in bars.allObjects) {
+        LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+        if (state.floating && bar.window.isKeyWindow && !bar.hidden && bar.alpha > 0.01 &&
+            bar.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone) return bar;
+    }
+    return nil;
+}
+
+static void adjustOffset(NSString *getter) {
     Class service = NSClassFromString(@"AWEFeedModuleService");
-    SEL sel = NSSelectorFromString(@"videoContentBottomOffset");
+    SEL sel = NSSelectorFromString(getter);
     Method m = LTMethod(service, sel, "d16@0:8");
     if (!m) return;
     double (*original)(id, SEL) = (void *)method_getImplementation(m);
     IMP replacement = imp_implementationWithBlock(^double(id object) {
         double value = original(object, sel);
-        if (![NSThread isMainThread] || value < 40 ||
-            ![NSUserDefaults.standardUserDefaults boolForKey:@"larptok.glass.enabled"]) return value;
-        // Only remove a reservation equal to the visible bar, never a keyboard or sheet inset.
-        for (UITabBar *bar in bars.allObjects) {
-            if (!bar.window || bar.hidden || !objc_getAssociatedObject(bar, &glassKey)) continue;
-            if (fabs(value - CGRectGetHeight(bar.bounds)) < 1) return 0;
-        }
+        UITabBar *bar = visibleBar();
+        if (bar && LTBarReservation(value, bar.bounds.size.height, bar.window.safeAreaInsets.bottom)) return 0;
         return value;
     });
     class_replaceMethod(service, sel, replacement, method_getTypeEncoding(m));
+}
+
+static void extendVideo(void) {
+    adjustOffset(@"videoContentBottomOffset");
+    adjustOffset(@"coverImageBottomOffset");
+    Class cls = object_getClass(NSClassFromString(@"AWEFeedInteractionElementScreenAdaptor"));
+    SEL sel = NSSelectorFromString(@"p_dynamicLayoutContentExtendsToBottomForViewportWidth:");
+    Method m = LTMethod(cls, sel, "B24@0:8d16");
+    if (!m) return;
+    IMP prior = method_getImplementation(m);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(id owner, double width) {
+        UITabBar *bar = visibleBar();
+        if (bar && LTBarViewport(width, bar.bounds.size.width, bar.window.bounds.size.height)) return 1;
+        return ((_Bool (*)(id, SEL, double))prior)(owner, sel, width);
+    }), method_getTypeEncoding(m));
 }
 
 static void installBadges(void) {
@@ -327,6 +413,7 @@ void LTInstallGlass(void) {
     installScrollScale();
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.glass.enabled": @YES, @"larptok.tabs.labels": @YES}];
     extendVideo();
+    installDeferredSwitch();
     LTAfter(@"TTKTabBar", @"layoutSubviews", ^(id bar) { layoutGlass(bar); });
     LTAfter(@"TTKTabBarButtonDefaultContentView", @"layoutSubviews", ^(id view) { centerIcons(view); });
     LTAfter(@"TTKTabBarController", @"viewDidLayoutSubviews", ^(id controller) {

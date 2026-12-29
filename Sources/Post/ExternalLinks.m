@@ -4,6 +4,24 @@
 #import <WebKit/WKNavigationDelegate.h>
 #import <WebKit/WKNavigationAction.h>
 #import <WebKit/WKFrameInfo.h>
+#else
+// The Windows SDK checkout stores WebKit under Cryptexes, outside the framework search path.
+// Only delegate argument types are needed here. Keep WebKit unlinked.
+typedef NSInteger WKNavigationActionPolicy;
+enum {
+    WKNavigationActionPolicyCancel = 0, WKNavigationActionPolicyAllow = 1
+};
+enum { WKNavigationTypeLinkActivated = 0 };
+@interface WKFrameInfo : NSObject
+@property(nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
+@property(nonatomic, readonly, copy) NSURLRequest *request;
+@end
+@interface WKNavigationAction : NSObject
+@property(nonatomic, readonly) NSInteger navigationType;
+@property(nonatomic, readonly) BOOL shouldPerformDownload;
+@property(nonatomic, readonly, copy) NSURLRequest *request;
+@property(nonatomic, readonly, copy) WKFrameInfo *sourceFrame, *targetFrame;
+@end
 #endif
 
 static BOOL optedIn(void) {
@@ -34,25 +52,23 @@ static void installSocialLinks(void) {
     }), method_getTypeEncoding(method));
 }
 
-#if __has_include(<WebKit/WKNavigationDelegate.h>)
 typedef void (^LTPolicy)(WKNavigationActionPolicy);
 
-static void installProfileNavigation(void) {
-    Class cls = NSClassFromString(@"TTKProfileSparkManager");
+static void installNavigation(NSString *name, NSString *counter) {
+    Class cls = NSClassFromString(name);
     SEL sel = NSSelectorFromString(@"webView:decidePolicyForNavigationAction:decisionHandler:");
     Method method = LTMethod(cls, sel, "v40@0:8@16@24@?32");
-    LTRecord(@"media.profileNavigation", method ? 0 : -1);
+    LTRecord(counter, method ? 0 : -1);
     if (!method) return;
     void (*original)(id,SEL,id,id,LTPolicy) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id owner, id browser, WKNavigationAction *action, LTPolicy decide) {
         if (!decide || !optedIn() || ![action isKindOfClass:NSClassFromString(@"WKNavigationAction")] ||
-            action.navigationType != WKNavigationTypeLinkActivated || !action.sourceFrame.isMainFrame ||
-            !action.targetFrame.isMainFrame || ![action.request.HTTPMethod isEqual:@"GET"] ||
-            action.request.HTTPBody || action.request.HTTPBodyStream) {
+            action.navigationType != WKNavigationTypeLinkActivated || action.shouldPerformDownload ||
+            !action.sourceFrame.isMainFrame || !action.targetFrame.isMainFrame) {
             original(owner, sel, browser, action, decide);
             return;
         }
-        NSURL *url = LTExternalProfileURL(action.request.URL);
+        NSURL *url = LTExternalWebURL(action.sourceFrame.request, action.request);
         if (!url) { original(owner, sel, browser, action, decide); return; }
         // Respect the original safety decision before passing a link to iOS.
         original(owner, sel, browser, action, ^(WKNavigationActionPolicy policy) {
@@ -64,11 +80,10 @@ static void installProfileNavigation(void) {
         });
     }), method_getTypeEncoding(method));
 }
-#endif
 
 void LTInstallExternalLinks(void) {
     installSocialLinks();
-#if __has_include(<WebKit/WKNavigationDelegate.h>)
-    installProfileNavigation();
-#endif
+    installNavigation(@"TTKProfileSparkManager", @"media.profileNavigation");
+    installNavigation(@"TTKSearchSparkNavigationBar", @"media.searchNavigation");
+    installNavigation(@"TTKMusicThirdPartyAnchorSparkNavigationBar", @"media.musicNavigation");
 }

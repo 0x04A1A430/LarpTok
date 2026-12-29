@@ -49,7 +49,7 @@ def main():
         objects.append(obj)
     subprocess.run([*cc, "-dynamiclib", "-L", out, "-L", lib, "-lobjc", "-framework", "Foundation",
                     "-framework", "UIKit", "-framework", "QuartzCore", "-framework", "CoreGraphics",
-                    "-framework", "AVKit", "-framework", "AVFoundation", "-framework", "CoreMedia",
+                    "-framework", "AVKit", "-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "QuickLook",
                     "-framework", "CoreText", "-framework", "Photos",
                     "-framework", "LocalAuthentication", "-framework", "UniformTypeIdentifiers", "-Wl,-install_name,@rpath/LarpTok.dylib",
                     *objects, "-o", out / "LarpTok.dylib"], check=True)

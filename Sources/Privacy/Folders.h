@@ -26,6 +26,19 @@ static inline NSString *LTFolderName(NSString *input, NSArray *names) {
     return name;
 }
 
+static inline NSDictionary<NSString *, NSNumber *> *LTFolderMembership(NSArray *names, NSDictionary *folders) {
+    NSMutableDictionary *index = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        NSArray *items = folders[names[i]];
+        if (![items isKindOfClass:NSArray.class]) continue;
+        for (id identifier in items) {
+            if ([identifier isKindOfClass:NSString.class] && [identifier length] && !index[identifier])
+                index[identifier] = @(i);
+        }
+    }
+    return index;
+}
+
 static inline void LTFolderMove(NSMutableDictionary *folders, NSString *chat, NSString *destination) {
     if (!chat.length || (destination && !folders[destination])) return;
     for (NSString *name in folders.allKeys) {

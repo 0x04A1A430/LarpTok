@@ -16,7 +16,7 @@ enum LTElements {
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), [
                 LTOption("media.embedLinks", t("Копировать ссылку на плеер", "Copy embedded player link"),
                          note: t("Для прямых ссылок на видео и фото в меню LarpTok.", "For direct video and photo links in the LarpTok menu.")),
-                LTOption("media.externalBrowser", t("Открывать соцпрофили вне TikTok", "Open social profiles outside TikTok")),
+                LTOption("media.externalBrowser", t("Открывать веб-ссылки вне TikTok", "Open web links outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
@@ -128,6 +128,11 @@ enum LTElements {
                 LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
                 LTOption("story.loop", t("Повторять видео", "Loop videos"))
             ]),
+            LTRow("visitSettings", t("История просмотров профиля", "Profile view history")) {
+                Button(t("История просмотров профиля", "Profile view history")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTVisitSettings"), object: nil)
+                }
+            },
             LTRow("profilePreview", t("Предпросмотр профиля", "Profile preview")) {
                 Button(t("Предпросмотр профиля", "Profile preview")) {
                     NotificationCenter.default.post(name: Notification.Name("LTProfilePreview"), object: nil)
@@ -157,6 +162,9 @@ enum LTElements {
                 LTOption("hide.tabs", t("Верхние вкладки", "Top tabs")),
                 LTOption("hide.pause", t("Значок паузы", "Pause icon")),
                 LTOption("hide.tako", t("Кнопка Tako", "Tako button")),
+                LTOption("hide.feedWarnings", t("Все текстовые предупреждения под видео", "All warning labels under videos")),
+                LTOption("hide.sensitiveNotice", t("Подпись о чувствительном контенте", "Sensitive content label")),
+                LTOption("hide.stuntNotice", t("Подпись об опасных трюках", "Dangerous stunts label")),
                 LTOption("hide.survey", t("Опросы в ленте", "Feed surveys")),
                 LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
                 LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused"))
