@@ -57,8 +57,8 @@ private struct LTFeedSettings: View {
 
     var body: some View {
         Form {
-            Section(footer: Text(text("Правила применяются к новым загрузкам ленты.",
-                                      "Rules apply to newly loaded posts."))) {
+            Section(footer: Text(text("Правила применяются к новым загрузкам ленты, включая фильтры из «Оформления ленты».",
+                                      "Rules apply to new posts, including filters from Feed display."))) {
                 Toggle(text("Включить фильтры", "Enable filters"), isOn: $enabled)
             }
             Section(header: Text(text("Скрывать", "Hide"))) {

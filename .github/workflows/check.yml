@@ -11,6 +11,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
+      - run: clang -std=c11 -Wall -Wextra -Werror Tests/media.c -o /tmp/ltmedia && /tmp/ltmedia
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/version.c -o /tmp/ltversion && /tmp/ltversion
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/budget.c -o /tmp/ltbudget && /tmp/ltbudget
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/glass.c -o /tmp/ltglass && /tmp/ltglass
@@ -28,7 +29,7 @@ jobs:
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit \
-            Sources/*/*.swift build/*.o
+            -framework CoreText -framework UniformTypeIdentifiers Sources/*/*.swift build/*.o
           xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib
           cd build

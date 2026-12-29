@@ -16,6 +16,7 @@ typedef struct {
     double minSeconds, maxSeconds;
     const char *sounds;
     bool hideAI, hideAds, hideReposts;
+    bool hideRewards, hideRecommendations, hideTCM, hidePOI;
 } LTFeedRules;
 
 typedef struct {
@@ -31,6 +32,7 @@ typedef struct {
     double seconds;
     const char *soundID;
     bool generated, advertisement, repost;
+    bool rewardAd, recommendation, tcm, location;
 } LTFeedPost;
 
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post);

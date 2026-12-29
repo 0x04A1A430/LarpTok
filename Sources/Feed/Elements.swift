@@ -7,12 +7,18 @@ enum LTElements {
                 LTOption("media.author", t("Автор и подпись в имени файла", "Author and caption in filename")),
                 LTOption("media.hidePlayer", t("Скрыть плеер iOS", "Hide native player")),
                 LTOption("media.hideSave", t("Скрыть сохранение видео", "Hide video download")),
+                LTOption("media.hidePhotos", t("Скрыть сохранение фото", "Hide photo export")),
+                LTOption("media.hideSound", t("Скрыть сохранение звука", "Hide audio export")),
                 LTOption("media.hideCaption", t("Скрыть копирование описания", "Hide copy caption")),
                 LTOption("media.hideMusic", t("Скрыть копирование ссылки на звук", "Hide copy sound link"))
             ]),
             .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
                 LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),
                 LTOption("display.post", t("Кнопка загрузки и действий", "Post actions button")),
+                LTOption("display.recommendations", t("Фильтр рекомендаций профилей", "Filter suggested profiles")),
+                LTOption("display.rewards", t("Фильтр рекламы с наградами", "Filter reward ads")),
+                LTOption("display.poi", t("Фильтр рекламы мест", "Filter location ads")),
+                LTOption("display.tcm", t("Фильтр заказов TCM", "Filter TCM orders")),
                 LTOption("display.following", t("Открывать «Подписки» при запуске", "Start in Following")),
                 LTOption("display.likes", t("Лайки на миниатюрах", "Likes on thumbnails")),
                 LTOption("display.handle", t("Показывать @имя", "Show @username")),
@@ -32,6 +38,7 @@ enum LTElements {
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
                 LTOption("comments.flags", t("Флаги стран", "Country flags")),
+                LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.tooltip", t("Скрыть подсказку двойного тапа", "Hide double-tap tip"))
             ]),

@@ -7,6 +7,11 @@ enum LTPreferences {
         let mode = text("Тема меню", "Menu theme")
         let tabs = text("Показать все разделы", "Show all sections")
         return LTSection("preferences", text("Меню", "Menu"), "slider.horizontal.3", rows: [
+            LTRow("font", text("Шрифт приложения", "App font")) {
+                Button(text("Шрифт приложения", "App font")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTFont"), object: nil)
+                }
+            },
             LTRow("updates", text("API и обновления", "API and updates")) {
                 Button(text("API и обновления", "API and updates")) {
                     NotificationCenter.default.post(name: Notification.Name("LTUpdates"), object: nil)

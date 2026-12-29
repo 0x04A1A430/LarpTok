@@ -1,4 +1,33 @@
 #import "../Runtime.h"
+#import "../Post/Formats.h"
+
+extern NSURL *LTStickerURL(id comment);
+extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
+
+static char stickerKey;
+static void stickerButton(UIView *cell) {
+    UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
+    if (!LTEnabled(@"comments.sticker") || !LTStickerURL(LTObject(cell, @"commentModel"))) {
+        button.hidden = YES;
+        return;
+    }
+    if (!button) {
+        __weak UIView *weakCell = cell;
+        UIAction *save = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"square.and.arrow.down"]
+            identifier:nil handler:^(UIAction *action) {
+                UIView *source = weakCell;
+                NSURL *url = LTStickerURL(LTObject(source, @"commentModel"));
+                if (!url || !source.window) return;
+                LTExportFiles(LTTopController(source.window), @[url], @"Sticker", LTImage);
+            }];
+        button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
+        button.accessibilityLabel = LTTitle(@"Сохранить стикер", @"Save sticker");
+        [cell addSubview:button];
+        objc_setAssociatedObject(cell, &stickerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    button.frame = CGRectMake(CGRectGetWidth(cell.bounds) - 96, CGRectGetHeight(cell.bounds) - 44, 44, 44);
+    button.hidden = CGRectGetHeight(cell.bounds) < 70;
+}
 
 static char flagKey, colorKey;
 
@@ -73,10 +102,15 @@ void LTInstallComments(void) {
             return !LTEnabled(@"comments.tooltip") && ((BOOL(*)(id,SEL))old)(owner, shouldShow);
         }), method_getTypeEncoding(tip));
     }
-    LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) { flagForCell(cell); });
+    LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) {
+        flagForCell(cell);
+        stickerButton(cell);
+    });
     LTAfter(@"AWECommentPanelBaseCell", @"prepareForReuse", ^(id cell) {
         UILabel *label = objc_getAssociatedObject(cell, &flagKey);
         label.hidden = YES;
+        UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
+        button.hidden = YES;
     });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
         background(LTObject(controller, @"viewIfLoaded"));

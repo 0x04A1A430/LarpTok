@@ -91,5 +91,17 @@ int main(void) {
     assert(LTShouldHide((LTFeedRules){.hideAI = true}, post));
     assert(LTShouldHide((LTFeedRules){.hideAds = true}, post));
     assert(LTShouldHide((LTFeedRules){.hideReposts = true}, post));
+    r = (LTFeedRules){.hidePOI = true};
+    post = (LTFeedPost){.location = true};
+    assert(!LTShouldHide(r, post));
+    post.advertisement = true;
+    assert(LTShouldHide(r, post));
+    post.location = false;
+    assert(!LTShouldHide(r, post));
+    post = (LTFeedPost){.tcm = true, .recommendation = true, .rewardAd = true};
+    assert(!LTShouldHide(r, post));
+    assert(LTShouldHide((LTFeedRules){.hideTCM = true}, post));
+    assert(LTShouldHide((LTFeedRules){.hideRecommendations = true}, post));
+    assert(LTShouldHide((LTFeedRules){.hideRewards = true}, post));
     puts("Feed rules OK");
 }

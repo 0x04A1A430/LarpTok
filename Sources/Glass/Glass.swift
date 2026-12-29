@@ -6,6 +6,12 @@ enum LTGlass {
         return LTSection("glass", "Liquid Glass", "rectangle.roundedbottom", rows: [
             LTRow("tabbar", title) { LTGlassToggle(title: title) },
             .options("tabs", text("Вкладки", "Tabs"), "rectangle.split.3x1", [
+                LTOption("tabs.defer", text("Анимация перед переключением", "Animate before switching")),
+                LTOption("tabs.scale", text("Уменьшать при прокрутке", "Shrink on scroll")),
+                LTOption("tabs.duoGlass", text("Стеклянная панель на складном экране", "Glass on foldable displays")),
+                LTOption("tabs.adaptive", text("Адаптивная лента на узком экране", "Adaptive feed on narrow screens")),
+                LTOption("tabs.crop", text("Кадрировать видео под складной экран", "Crop for foldable display")),
+                LTOption("tabs.schemeD", text("Раскладка D для ленты", "Layout D for feed")),
                 LTOption("tabs.labels", text("Скрыть подписи", "Hide labels")),
                 LTOption("tabs.home", text("Скрыть главную", "Hide Home")),
                 LTOption("tabs.friends", text("Скрыть друзей", "Hide Friends")),

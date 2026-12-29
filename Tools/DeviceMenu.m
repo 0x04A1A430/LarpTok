@@ -31,7 +31,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
-          @[@"glass.enabled", @"Плавающая панель"]],
+          @[@"font", @"Шрифт приложения", @"font"], @[@"glass.enabled", @"Плавающая панель"]],
         @[@[@"budget", @"Дневной лимит", @"budget"],
           @[@"feed.enabled", @"Включить фильтры"],
           @[@"feed.photos", @"Скрыть фото"], @[@"feed.live", @"Скрыть эфиры"],
@@ -105,6 +105,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if (row.count == 2) return;
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if ([kind isEqual:@"font"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTFont" object:nil];
+        return;
+    }
     if ([kind isEqual:@"updates"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTUpdates" object:nil];
         return;

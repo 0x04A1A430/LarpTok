@@ -36,6 +36,10 @@ bool LTShouldHide(LTFeedRules rules, LTFeedPost post) {
         if (selected != rules.onlySelected) return true;
     }
     return (rules.hidePhotos && post.photo)
+        || (rules.hideRewards && post.rewardAd)
+        || (rules.hideRecommendations && post.recommendation)
+        || (rules.hideTCM && post.tcm)
+        || (rules.hidePOI && post.location && post.advertisement)
         || (rules.hideAI && post.generated)
         || (rules.hideAds && post.advertisement)
         || (rules.hideReposts && post.repost)

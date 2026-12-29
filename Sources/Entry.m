@@ -14,6 +14,8 @@ extern void LTInstallStories(void);
 extern void LTInstallDisplay(void);
 extern void LTInstallUpdates(void);
 extern void LTInstallStreak(void);
+extern void LTInstallLayouts(void);
+extern void LTInstallFont(void);
 
 @interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
 @end
@@ -62,6 +64,8 @@ static void LTStart(void) {
             LTInstallStories();
             LTInstallDisplay();
             LTInstallStreak();
+            LTInstallLayouts();
+            LTInstallFont();
             LTAfter(@"TTKSettingsViewController", @"viewDidLoad", ^(id owner) {
                 UIViewController *page = owner;
                 __weak UIViewController *weakPage = page;

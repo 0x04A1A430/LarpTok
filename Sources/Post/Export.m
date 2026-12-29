@@ -1,0 +1,141 @@
+#import "../Runtime.h"
+#import "Formats.h"
+
+@interface LTExport : NSObject <NSURLSessionDownloadDelegate>
+@property(nonatomic, weak) UIViewController *presenter;
+@property(nonatomic, strong) UIAlertController *progress;
+@property(nonatomic, strong) NSURLSession *session;
+@property(nonatomic, strong) NSURL *directory;
+@property(nonatomic, copy) NSArray<NSURL *> *urls;
+@property(nonatomic, strong) NSMutableArray<NSURL *> *files;
+@property(nonatomic, copy) NSString *baseName;
+@property(nonatomic) LTMediaType type;
+@property(nonatomic) NSUInteger index;
+@property(nonatomic) BOOL cancelled;
+@property(nonatomic) NSInteger failureCode;
+@end
+
+@implementation LTExport
+
+- (void)cleanup {
+    if (!self.directory) return;
+    NSError *issue = nil;
+    if (![NSFileManager.defaultManager removeItemAtURL:self.directory error:&issue] &&
+        issue.code != NSFileNoSuchFileError) LTRecord(@"media.cleanupError", 1);
+    self.directory = nil;
+}
+
+- (void)share {
+    if (!self.presenter.viewIfLoaded.window || !self.files.count) {
+        [self cleanup];
+        return;
+    }
+    UIActivityViewController *share = [[UIActivityViewController alloc]
+        initWithActivityItems:self.files applicationActivities:nil];
+    share.popoverPresentationController.sourceView = self.presenter.view;
+    share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.presenter.view.bounds),
+        CGRectGetMidY(self.presenter.view.bounds), 1, 1);
+    share.completionWithItemsHandler = ^(UIActivityType type, BOOL done, NSArray *items, NSError *error) {
+        [self cleanup];
+        if (error) LTRecord(@"media.shareError", 1);
+        else if (done) LTRecord(@"media.saved", self.files.count);
+    };
+    [self.presenter presentViewController:share animated:YES completion:nil];
+}
+
+- (void)finish {
+    [self.session finishTasksAndInvalidate];
+    [self.progress dismissViewControllerAnimated:YES completion:^{
+        if (self.cancelled || !self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
+        if (self.files.count == self.urls.count) { [self share]; return; }
+        NSString *detail = [NSString stringWithFormat:LTTitle(@"Сохранено во временные файлы %lu из %lu. Ошибка %ld.",
+            @"Downloaded %lu of %lu temporary files. Error %ld."), (unsigned long)self.files.count,
+            (unsigned long)self.urls.count, (long)self.failureCode];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:detail
+            preferredStyle:UIAlertControllerStyleAlert];
+        if (self.files.count) [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Продолжить", @"Continue")
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self share]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel
+            handler:^(UIAlertAction *action) { [self cleanup]; }]];
+        [self.presenter presentViewController:alert animated:YES completion:nil];
+    }];
+}
+
+- (void)next {
+    if (self.cancelled) return;
+    if (self.index >= self.urls.count) { [self finish]; return; }
+    self.progress.message = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.index + 1,
+                             (unsigned long)self.urls.count];
+    [[self.session downloadTaskWithURL:self.urls[self.index]] resume];
+}
+
+- (void)start {
+    self.files = [NSMutableArray array];
+    self.directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    config.timeoutIntervalForResource = 120;
+    config.HTTPCookieStorage = nil;
+    config.URLCredentialStorage = nil;
+    config.HTTPShouldSetCookies = NO;
+    config.URLCache = nil;
+    self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:NSOperationQueue.mainQueue];
+    self.progress = [UIAlertController alertControllerWithTitle:LTTitle(@"Загрузка", @"Downloading")
+        message:@"…" preferredStyle:UIAlertControllerStyleAlert];
+    __weak LTExport *weakSelf = self;
+    [self.progress addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
+        style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            LTExport *job = weakSelf;
+            job.cancelled = YES;
+            [job.session invalidateAndCancel];
+            [job cleanup];
+        }]];
+    [self.presenter presentViewController:self.progress animated:YES completion:^{ [self next]; }];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
+    completionHandler:(void (^)(NSURLRequest *))completion {
+    NSURL *url = request.URL;
+    completion([url.scheme.lowercaseString isEqual:@"https"] && url.host.length &&
+               !url.user && !url.password ? request : nil);
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
+    didFinishDownloadingToURL:(NSURL *)local {
+    if (self.cancelled) return;
+    NSInteger status = [task.response isKindOfClass:NSHTTPURLResponse.class] ?
+        [(NSHTTPURLResponse *)task.response statusCode] : 0;
+    if (status != 200) { self.failureCode = status; return; }
+    NSError *issue = nil;
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingFromURL:local error:&issue];
+    NSData *header = [handle readDataUpToLength:16 error:&issue];
+    [handle closeAndReturnError:NULL];
+    const char *suffix = LTMediaExtension(self.type, header.bytes, header.length);
+    if (!suffix) { self.failureCode = issue ? issue.code : NSURLErrorCannotDecodeContentData; return; }
+    NSString *base = self.urls.count == 1 ? self.baseName :
+        [NSString stringWithFormat:@"%@-%03lu", self.baseName, (unsigned long)self.index + 1];
+    NSURL *target = [self.directory URLByAppendingPathComponent:[base stringByAppendingPathExtension:@(suffix)]];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if ([fm createDirectoryAtURL:self.directory withIntermediateDirectories:YES attributes:nil error:&issue] &&
+        [fm moveItemAtURL:local toURL:target error:&issue]) [self.files addObject:target];
+    else self.failureCode = issue.code;
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    if (self.cancelled) return;
+    if (error) self.failureCode = error.code;
+    self.index++;
+    [self next];
+}
+@end
+
+void LTExportFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type) {
+    if (!urls.count || !presenter.viewIfLoaded.window) return;
+    LTExport *job = [LTExport new];
+    job.presenter = presenter;
+    job.urls = urls;
+    job.baseName = name;
+    job.type = type;
+    [job start];
+}
