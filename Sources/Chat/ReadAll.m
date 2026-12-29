@@ -1,6 +1,6 @@
 #import "../Runtime.h"
 
-static char buttonKey;
+static char buttonKey, requestKey;
 static NSUInteger accountGeneration;
 
 static NSInteger number(id model, NSString *field) {
@@ -21,7 +21,7 @@ static id conversations(void) {
 }
 
 // Use each native unread model's own identifier. Never assume a numeric group means "all".
-static BOOL markNotices(id manager, id service) {
+static BOOL processNotices(id manager, id service, BOOL verifyOnly) {
     BOOL complete = YES;
     for (NSString *field in @[@"countModelDict", @"entranceCountModelDict"]) {
         BOOL entrance = [field isEqual:@"entranceCountModelDict"];
@@ -35,6 +35,7 @@ static BOOL markNotices(id manager, id service) {
             if (![item isKindOfClass:model]) { complete = NO; continue; }
             NSInteger count = number(item, @"count");
             if (!count) continue;
+            if (verifyOnly) return NO;
             NSInteger identifier = number(item, entrance ? @"entranceID" : @"group");
             if (count < 0 || identifier < 0) { complete = NO; continue; }
             IMP imp = method_getImplementation(method);
@@ -59,6 +60,13 @@ static void result(UIButton *button, NSString *message) {
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
     [top presentViewController:alert animated:YES completion:nil];
+}
+
+static BOOL finishRequest(UIButton *button, NSObject *request) {
+    if (!button || objc_getAssociatedObject(button, &requestKey) != request) return NO;
+    objc_setAssociatedObject(button, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    button.enabled = YES;
+    return YES;
 }
 
 static void askReadAll(UIButton *button) {
@@ -89,21 +97,35 @@ static void askReadAll(UIButton *button) {
             }
             button.enabled = NO;
             LTRecord(@"chat.readAll", 1);
-            BOOL complete = markNotices(manager, service);
+            NSObject *request = [NSObject new];
+            objc_setAssociatedObject(button, &requestKey, request, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            BOOL complete = processNotices(manager, service, NO);
             // TTKIMFlowConversationListFlow declares an NSError-only completion.
             __weak UIButton *weakButton = button;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                UIButton *sender = weakButton;
+                if (finishRequest(sender, request) && generation == accountGeneration)
+                    result(sender, LTTitle(@"Нет ответа от чатов. Проверьте непрочитанные сообщения.",
+                                           @"Chats did not respond. Check your unread messages."));
+            });
             void (^completion)(NSError *) = ^(NSError *error) {
-                dispatch_async(dispatch_get_main_queue(), ^{
+                // Scheduled notice updates can reach local counters after the chat callback.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, error ? 0 : NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                     UIButton *sender = weakButton;
-                    sender.enabled = YES;
-                    if (generation != accountGeneration || !sender) return;
-                    if (error || !complete) {
+                    if (!finishRequest(sender, request) || generation != accountGeneration ||
+                        manager != notifications() || service != LTObject(manager, @"countService")) return;
+                    if (error || !complete || !processNotices(manager, service, YES)) {
                         NSString *message = error ?
                             LTTitle(@"Не удалось отметить все сообщения. Часть уведомлений могла измениться.",
                                     @"Could not mark all messages. Some notifications may have changed.") :
-                            LTTitle(@"Сообщения прочитаны. Не все уведомления удалось обработать.",
-                                    @"Messages marked as read. Some notifications could not be processed.");
+                            LTTitle(@"Чаты прочитаны. Не удалось подтвердить, что все уведомления прочитаны.",
+                                    @"Chats marked as read. Could not confirm that all notifications were read.");
                         result(sender, message);
+                    } else {
+                        LTRecord(@"chat.readAll.confirmedLocally", 1);
+                        if (sender.window.isKeyWindow && !sender.hidden)
+                            UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
+                                LTTitle(@"Чаты и уведомления прочитаны.", @"Chats and notifications marked as read."));
                     }
                 });
             };
@@ -147,7 +169,14 @@ void LTInstallReadAll(void) {
     LTRecord(@"chat.readAll", method ? 0 : -1);
     if (!method) return;
     for (NSString *event in @[@"didFinishLogout", @"didFinishLogin"]) {
-        LTAfter(name, event, ^(id owner) { accountGeneration++; });
+        LTAfter(name, event, ^(UIViewController *owner) {
+            accountGeneration++;
+            UIButton *button = objc_getAssociatedObject(owner.viewIfLoaded, &buttonKey);
+            if (button) {
+                objc_setAssociatedObject(button, &requestKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                button.enabled = YES;
+            }
+        });
     }
     __block __weak UIViewController *page;
     void (*original)(id, SEL, BOOL) = (void *)method_getImplementation(method);

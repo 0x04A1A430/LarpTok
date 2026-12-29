@@ -60,6 +60,7 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/font.m -framework Foundation -o /tmp/ltfont && /tmp/ltfont
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/emoji.m -framework Foundation -o /tmp/ltemoji && /tmp/ltemoji
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/account.m -framework Foundation -o /tmp/ltaccount && /tmp/ltaccount
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/media_shortcut.m -framework Foundation -o /tmp/ltmedia_shortcut && /tmp/ltmedia_shortcut
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
