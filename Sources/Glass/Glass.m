@@ -2,6 +2,8 @@
 #import "ScrollGeometry.h"
 #import "TabMotion.h"
 
+extern UIViewController *LTActiveFeed(void);
+
 static char glassKey;
 static NSHashTable<UITabBar *> *bars;
 static void layoutGlass(UITabBar *bar);
@@ -27,8 +29,9 @@ static BOOL wantsHidden(NSInteger type) {
 @property(nonatomic, strong) UIVisualEffectView *surface;
 @property(nonatomic, strong) UIView *highlight;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *frames;
+@property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *placed;
 @property(nonatomic, strong) NSHashTable<UIView *> *hidden;
-@property(nonatomic, strong) UIColor *background;
+@property(nonatomic, strong) NSMapTable<UIView *, UIColor *> *backgrounds;
 @property(nonatomic) NSInteger selected;
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL floating;
@@ -72,6 +75,8 @@ static BOOL wantsHidden(NSInteger type) {
 - (instancetype)init {
     if ((self = [super init])) {
         _frames = [NSMapTable weakToStrongObjectsMapTable];
+        _placed = [NSMapTable weakToStrongObjectsMapTable];
+        _backgrounds = [NSMapTable weakToStrongObjectsMapTable];
         _hidden = [NSHashTable weakObjectsHashTable];
         _selected = -1;
         UIVisualEffect *effect = nil;
@@ -105,20 +110,46 @@ static BOOL wantsHidden(NSInteger type) {
 
 - (void)place:(UIView *)view frame:(CGRect)frame {
     if (CGRectEqualToRect(view.frame, frame)) return;
-    if (![self.frames objectForKey:view]) {
+    NSValue *last = [self.placed objectForKey:view];
+    if (!last || !CGRectEqualToRect(view.frame, last.CGRectValue)) {
         [self.frames setObject:[NSValue valueWithCGRect:view.frame] forKey:view];
     }
     view.frame = frame;
+    [self.placed setObject:[NSValue valueWithCGRect:view.frame] forKey:view];
+}
+
+- (void)clearBackdrop:(UIView *)view {
+    UIColor *color = view.backgroundColor;
+    if (!color || [color isEqual:UIColor.clearColor]) return;
+    [self.backgrounds setObject:color forKey:view];
+    view.backgroundColor = UIColor.clearColor;
+}
+
+- (void)removeChrome:(UIView *)view buttons:(NSArray<UIButton *> *)buttons {
+    if (![view isKindOfClass:UIView.class] || view == self.surface) return;
+    for (UIButton *button in buttons) {
+        if ([button isDescendantOfView:view]) {
+            [self clearBackdrop:view];
+            return;
+        }
+    }
+    [self conceal:view];
 }
 
 - (void)restore:(UITabBar *)bar {
+    self.busy = YES;
     self.transition++;
     self.pending = nil;
     [self.highlight.layer removeAllAnimations];
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) view.hidden = NO;
-    for (UIView *view in self.frames) view.frame = [self.frames objectForKey:view].CGRectValue;
-    if (self.floating) bar.backgroundColor = self.background;
+    for (UIView *view in self.frames) {
+        if (CGRectEqualToRect(view.frame, [self.placed objectForKey:view].CGRectValue))
+            view.frame = [self.frames objectForKey:view].CGRectValue;
+    }
+    for (UIView *view in self.backgrounds) {
+        if ([view.backgroundColor isEqual:UIColor.clearColor]) view.backgroundColor = [self.backgrounds objectForKey:view];
+    }
     objc_setAssociatedObject(bar, &glassKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 @end
@@ -131,6 +162,10 @@ static void layoutGlass(UITabBar *bar) {
     NSArray *allButtons = LTObject(bar, @"buttons");
     CGFloat width = CGRectGetWidth(bar.bounds), height = CGRectGetHeight(bar.bounds);
     BOOL floating = [defaults boolForKey:@"larptok.glass.enabled"];
+    if (state && state.floating != floating) {
+        [state restore:bar];
+        state = nil;
+    }
     if (width < 300 || height < 44 ||
         ![allButtons isKindOfClass:NSArray.class]) {
         [state restore:bar];
@@ -161,8 +196,8 @@ static void layoutGlass(UITabBar *bar) {
         LTRecord([NSString stringWithFormat:@"glass.buttons.%lu", (unsigned long)buttons.count], 1);
         state = [LTGlassState new];
         state.floating = floating;
-        state.background = bar.backgroundColor;
         objc_setAssociatedObject(bar, &glassKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (floating) [LTActiveFeed().viewIfLoaded setNeedsLayout];
     }
     state.busy = YES;
     for (UIButton *button in excluded) [state conceal:button];
@@ -187,19 +222,15 @@ static void layoutGlass(UITabBar *bar) {
     if (state.scrollPan && state.scrollPan.view.window == bar.window && bar.window) {
         g = LTScrollingBar(g, (int)buttons.count);
     }
-    bar.backgroundColor = UIColor.clearColor;
+    [state clearBackdrop:bar];
     for (NSString *key in @[@"backgroundView", @"bgView", @"separatorLine", @"liquidGlassSnapshotHostView"]) {
         UIView *back = LTObject(bar, key);
-        if (back.superview != bar) continue;
-        BOOL containsButtons = NO;
-        for (UIButton *button in buttons) {
-            if ([button isDescendantOfView:back]) { containsButtons = YES; break; }
-        }
-        if (!containsButtons) [state conceal:back];
+        if (![back isKindOfClass:UIView.class] || back == bar || ![back isDescendantOfView:bar]) continue;
+        [state removeChrome:back buttons:buttons];
     }
     for (UIView *view in bar.subviews) {
         if ([NSStringFromClass(view.class) isEqualToString:@"_UIBarBackground"] ||
-            [view isKindOfClass:NSClassFromString(@"TTKTabBarBlurView")]) [state conceal:view];
+            [view isKindOfClass:NSClassFromString(@"TTKTabBarBlurView")]) [state removeChrome:view buttons:buttons];
     }
     if (!state.surface.superview) [bar insertSubview:state.surface atIndex:0];
     state.surface.frame = CGRectMake(g.left, g.top, g.width, g.height);
@@ -218,8 +249,10 @@ static void layoutGlass(UITabBar *bar) {
             [state conceal:LTObject(content, @"textLabel")];
         }
     }
-    if (selected < 0 && bar.selectedItem && bar.items.count == buttons.count) {
+    if (selected < 0 && bar.selectedItem && (bar.items.count == allButtons.count || bar.items.count == buttons.count)) {
         NSUInteger index = [bar.items indexOfObjectIdenticalTo:bar.selectedItem];
+        if (bar.items.count == allButtons.count && index < allButtons.count)
+            index = [buttons indexOfObjectIdenticalTo:allButtons[index]];
         if (index < buttons.count) selected = rtl ? buttons.count - 1 - index : index;
     }
     if (state.pending) {
@@ -251,7 +284,7 @@ static void centerIcons(UIView *content) {
         if ([v isKindOfClass:UITabBar.class]) { bar = (UITabBar *)v; break; }
     }
     LTGlassState *state = bar ? objc_getAssociatedObject(bar, &glassKey) : nil;
-    if (!state || !LTEnabled(@"tabs.labels")) return;
+    if (!state || state.busy || !LTEnabled(@"tabs.labels")) return;
     [state conceal:LTObject(content, @"textLabel")];
     for (NSString *key in @[@"imageView", @"selectedImageView"]) {
         UIView *icon = LTObject(content, key);
@@ -336,6 +369,21 @@ static void extendVideo(void) {
     adjustOffset(@"videoContentBottomOffset");
     adjustOffset(@"coverImageBottomOffset");
     Class cls = object_getClass(NSClassFromString(@"AWEFeedInteractionElementScreenAdaptor"));
+    // The dynamic player also reserves a separate fixed blur strip below
+    // the video. Only remove it when it matches the visible bar exactly.
+    SEL blur = NSSelectorFromString(@"p_dynamicLayoutFixedBottomBlurHeightForViewportWidth:pageScene:isLandscape:ignoringLandscapePlaybackSession:");
+    Method strip = LTMethod(cls, blur, "d40@0:8d16q24B32B36");
+    if (strip) {
+        double (*original)(id, SEL, double, NSInteger, _Bool, _Bool) = (void *)method_getImplementation(strip);
+        IMP hook = imp_implementationWithBlock(^double(id owner, double width, NSInteger scene, _Bool landscape, _Bool ignore) {
+            double height = original(owner, blur, width, scene, landscape, ignore);
+            UITabBar *bar = visibleBar();
+            if (!bar || landscape || !LTBarViewport(width, bar.bounds.size.width, bar.window.bounds.size.height))
+                return height;
+            return LTBarReservation(height, bar.bounds.size.height, bar.window.safeAreaInsets.bottom) ? 0 : height;
+        });
+        class_replaceMethod(cls, blur, hook, method_getTypeEncoding(strip));
+    }
     SEL sel = NSSelectorFromString(@"p_dynamicLayoutContentExtendsToBottomForViewportWidth:");
     Method m = LTMethod(cls, sel, "B24@0:8d16");
     if (!m) return;
@@ -420,10 +468,11 @@ void LTInstallGlass(void) {
         UITabBar *bar = LTObject(controller, @"visualTabBar");
         if ([bar isKindOfClass:cls]) layoutGlass(bar);
     });
-    for (NSString *name in @[@"LarpTokGlassChanged", @"LTOptionChanged"]) {
+    for (NSString *name in @[@"LarpTokGlassChanged", @"LTOptionChanged", UIAccessibilityReduceTransparencyStatusDidChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 if ([name isEqual:@"LTOptionChanged"] && ![note.object hasPrefix:@"tabs."]) return;
+                if ([name isEqual:@"LarpTokGlassChanged"]) [LTActiveFeed().viewIfLoaded setNeedsLayout];
                 for (UITabBar *bar in bars.allObjects) {
                     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
                     if ([note.object isEqual:@"tabs.scale"]) {
