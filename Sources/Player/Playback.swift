@@ -49,6 +49,7 @@ struct LTPlayback: View {
                 }
                 .onChange(of: end) { mode in
                     if mode != 0 { nativeScroll = false }
+                    NotificationCenter.default.post(name: Notification.Name("LTPlayerEndChanged"), object: nil)
                 }
             Section(header: Text(t("Фоновое воспроизведение", "Background playback")),
                     footer: Text(t("Автозапуск доступен для поддерживаемых роликов ленты при выключенной блокировке TikTok.",

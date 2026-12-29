@@ -181,27 +181,44 @@ enum LTElements {
                                  "Open Edit profile → Profile background on your own profile. Saving depends on TikTok.")),
                 LTOption("profile.background", t("Сохранять фото и видео фона профиля", "Save profile background photos and videos"))
             ]),
-            .options("hide", t("Скрыть в ленте", "Hide in feed"), [
+            .options("clutter", t("Скрыть подсказки", "Hide hints"), [
+                LTOption("hide.gestureHints", t("Подсказки жестов", "Gesture hints")),
+                LTOption("hide.homeGuide", t("Предложение добавить значок на экран «Домой»", "Add to Home Screen prompts")),
+                LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused")),
+                LTOption("hide.survey", t("Опросы в ленте", "Feed surveys"))
+            ]),
+            .options("suggestions", t("Скрыть предложения", "Hide suggestions"), [
+                LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
+                LTOption("hide.productTiles", t("Карточки товаров", "Product cards")),
+                LTOption("hide.userSuggestions", t("Карточки с людьми, которых вы можете знать", "People you may know")),
+                LTOption("hide.giftBanners", t("Баннеры подарков", "Gift banners")),
+                LTOption("hide.searchSuggestions", t("Похожие поисковые запросы", "Related searches")),
+                LTOption("hide.referral", t("Приглашения друзей за награды", "Referral banners")),
+                LTOption("hide.tako", t("Кнопка Tako", "Tako button"))
+            ]),
+            .options("hide", t("Автор и описание", "Creator and caption"), [
                 LTOption("hide.avatar", t("Аватар и подписку", "Avatar and follow")),
                 LTOption("hide.name", t("Имя автора", "Author name")),
                 LTOption("hide.caption", t("Описание", "Caption")),
                 LTOption("hide.track", t("Название звука", "Sound title")),
-                LTOption("hide.disc", t("Диск", "Music disc")),
+                LTOption("hide.disc", t("Диск", "Music disc"))
+            ]),
+            .options("actions", t("Кнопки справа", "Side buttons"), [
                 LTOption("hide.like", t("Лайки", "Likes")),
                 LTOption("hide.comment", t("Комментарии", "Comments")),
                 LTOption("hide.favorite", t("Избранное", "Favorites")),
-                LTOption("hide.share", t("Поделиться", "Share")),
+                LTOption("hide.share", t("Поделиться", "Share"))
+            ]),
+            .options("chrome", t("Навигация и плеер", "Navigation and player"), [
                 LTOption("hide.live", t("Кнопка LIVE", "Live button")),
                 LTOption("hide.search", t("Поиск", "Search")),
                 LTOption("hide.tabs", t("Верхние вкладки", "Top tabs")),
-                LTOption("hide.pause", t("Значок паузы", "Pause icon")),
-                LTOption("hide.tako", t("Кнопка Tako", "Tako button")),
+                LTOption("hide.pause", t("Значок паузы", "Pause icon"))
+            ]),
+            .options("notices", t("Подписи под видео", "Video notices"), [
                 LTOption("hide.feedWarnings", t("Все текстовые предупреждения под видео", "All warning labels under videos")),
                 LTOption("hide.sensitiveNotice", t("Подпись о чувствительном контенте", "Sensitive content label")),
-                LTOption("hide.stuntNotice", t("Подпись об опасных трюках", "Dangerous stunts label")),
-                LTOption("hide.survey", t("Опросы в ленте", "Feed surveys")),
-                LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
-                LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused"))
+                LTOption("hide.stuntNotice", t("Подпись об опасных трюках", "Dangerous stunts label"))
             ]),
             .options("confirm", t("Запросить подтверждение", "Ask before"), [
                 LTOption("confirm.refreshFeed", t("Обновление ленты свайпом", "Pull to refresh feed")),

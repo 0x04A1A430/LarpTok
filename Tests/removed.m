@@ -15,11 +15,26 @@
 @property(nonatomic, copy) NSString *keyID, *displayText;
 @property(nonatomic, strong) LTFeedFixture *upvoteReason, *linkModel;
 @property(nonatomic) _Bool isRepost, appStoreEnabled;
+@property(nonatomic) _Bool isAds, isBiddingAdVideo, isCPCAd, isNoAccountAd, isSoftAds, isAdsOrPseudoAds;
+@property(nonatomic, strong) LTFeedFixture *originAdInfo;
 @property(nonatomic) int64_t userId, itemId;
 @end
 @implementation LTFeedFixture @end
 
 static void checkFeedSignals(void) {
+    assert(!LTFeedAdvertisement(nil) && !LTFeedAdvertisement([NSObject new]));
+    LTFeedFixture *organic = [LTFeedFixture new];
+    organic.originAdInfo = [LTFeedFixture new];
+    organic.isAdsOrPseudoAds = YES;
+    assert(!LTFeedAdvertisement(organic));
+    for (NSString *flag in @[@"isAds", @"isBiddingAdVideo", @"isCPCAd", @"isNoAccountAd", @"isSoftAds"]) {
+        LTFeedFixture *sponsored = [LTFeedFixture new];
+        [sponsored setValue:@YES forKey:flag];
+        assert(LTFeedAdvertisement(sponsored));
+        [sponsored setValue:@NO forKey:flag];
+        assert(!LTFeedAdvertisement(sponsored));
+    }
+
     LTFeedFixture *item = [LTFeedFixture new], *author = [LTFeedFixture new];
     author.userID = @"23";
     item.hybridLabels = @[[[NSAttributedString alloc] initWithString:@"Автор\u00a0получает\nКОМИССИЮ."]];

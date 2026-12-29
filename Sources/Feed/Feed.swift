@@ -4,6 +4,29 @@ enum LTFeed {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Фильтры ленты", "Feed filters")
         return LTSection("feed", text("Лента", "Feed"), rows: [
+            .options("ads", text("Реклама в ленте", "Feed ads"), [
+                LTOption("feed.ads", text("Скрывать рекламные посты", "Hide sponsored posts"),
+                         note: text("Работает отдельно от фильтров контента. Обновите ленту после изменения.",
+                                    "Independent of content filters. Refresh the feed after changing this.")),
+                LTOption("display.shopAds", text("Скрыть рекламу TikTok Shop", "Hide TikTok Shop ads")),
+                LTOption("display.movieAds", text("Скрыть рекламу фильмов", "Hide movie ads")),
+                LTOption("display.rewards", text("Скрыть рекламу с наградами", "Filter reward ads")),
+                LTOption("display.poi", text("Скрыть рекламу мест", "Filter location ads")),
+                LTOption("display.tcm", text("Скрыть рекламу приложений", "Hide app ads"))
+            ]),
+            .options("promos", text("Рекомендации и товары", "Suggestions and shopping"), [
+                LTOption("display.recommendations", text("Скрыть рекомендации профилей", "Filter suggested profiles")),
+                LTOption("display.shopVideos", text("Скрыть видео TikTok Shop", "Hide TikTok Shop videos")),
+                LTOption("display.commission", text("Скрыть посты с пометкой о комиссии", "Hide posts with a commission disclosure"))
+            ]),
+            LTRow("scope", text("Где скрывать рекламу и контент", "Apply ads and content rules to")) {
+                LTFilterScope(text: text)
+            },
+            LTRow("statistics", text("Статистика скрытых постов", "Hidden post statistics")) {
+                NavigationLink(destination: LTRemovedPosts(text: text)) {
+                    Text(text("Статистика скрытых постов", "Hidden post statistics"))
+                }
+            },
             LTRow("post", text("Текущий пост статистика ссылка звук описание", "Current post stats link sound caption")) {
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("LTCurrentPost"), object: nil)
@@ -33,19 +56,36 @@ enum LTFeed {
     }
 }
 
-private struct LTFeedSettings: View {
+private struct LTFilterScope: View {
     let text: LTLabels
-    @AppStorage("larptok.feed.enabled") private var enabled = false
     @AppStorage("larptok.feed.forYou") private var forYou = true
     @AppStorage("larptok.feed.following") private var following = true
     @AppStorage("larptok.feed.friends") private var friends = true
     @AppStorage("larptok.feed.profiles") private var profiles = false
     @AppStorage("larptok.feed.chat") private var chat = false
     @AppStorage("larptok.display.keepFriends") private var keepFriends = false
+
+    var body: some View {
+        Section(header: Text(text("Где скрывать рекламу и контент", "Apply ads and content rules to")),
+                footer: Text(text("В чатах открытый вручную ролик остаётся. Исключение для личных сообщений важнее фильтра.",
+                                  "The video you open in a chat stays visible. The shared post exception takes priority."))) {
+            Toggle(text("Рекомендации", "For You"), isOn: $forYou)
+            Toggle(text("Подписки", "Following"), isOn: $following)
+            Toggle(text("Друзья", "Friends"), isOn: $friends)
+            Toggle(text("Публикации в профилях", "Profile posts"), isOn: $profiles)
+            Toggle(text("Лента видео в чатах", "Videos in chats"), isOn: $chat).disabled(keepFriends)
+        }
+    }
+}
+
+private struct LTFeedSettings: View {
+    let text: LTLabels
+    @AppStorage("larptok.feed.enabled") private var enabled = false
+    @AppStorage("larptok.feed.following") private var following = true
+    @AppStorage("larptok.feed.friends") private var friends = true
     @AppStorage("larptok.feed.photos") private var photos = false
     @AppStorage("larptok.feed.live") private var live = false
     @AppStorage("larptok.feed.ai") private var ai = false
-    @AppStorage("larptok.feed.ads") private var ads = false
     @AppStorage("larptok.feed.reposts") private var reposts = false
     @AppStorage("larptok.feed.sounds") private var sounds = ""
     @AppStorage("larptok.feed.minSeconds") private var minSeconds = 0
@@ -62,15 +102,7 @@ private struct LTFeedSettings: View {
     private var additionalFilters: [LTOption] {
         [
             LTOption("display.keepFriends", text("Не фильтровать посты из личных сообщений", "Skip filters for posts shared in chats")),
-            LTOption("display.shopAds", text("Скрыть рекламу TikTok Shop", "Hide TikTok Shop ads")),
-            LTOption("display.movieAds", text("Скрыть рекламу фильмов", "Hide movie ads")),
-            LTOption("display.shopVideos", text("Скрыть видео TikTok Shop", "Hide TikTok Shop videos")),
-            LTOption("display.commission", text("Скрыть посты с пометкой о комиссии", "Hide posts with a commission disclosure")),
-            LTOption("display.soundBlock", text("Кнопка блокировки на странице звука", "Block button on sound pages")),
-            LTOption("display.recommendations", text("Фильтр рекомендаций профилей", "Filter suggested profiles")),
-            LTOption("display.rewards", text("Фильтр рекламы с наградами", "Filter reward ads")),
-            LTOption("display.poi", text("Фильтр рекламы мест", "Filter location ads")),
-            LTOption("display.tcm", text("Реклама приложений", "App ads")),
+            LTOption("display.soundBlock", text("Кнопка блокировки на странице звука", "Block button on sound pages"))
         ]
     }
 
@@ -78,28 +110,19 @@ private struct LTFeedSettings: View {
         Form {
             Section(footer: Text(text("Правила применяются к новым загрузкам ленты.",
                                       "Rules apply to newly loaded posts."))) {
-                Toggle(text("Включить фильтры", "Enable filters"), isOn: $enabled)
+                Toggle(text("Фильтровать контент", "Filter content"), isOn: $enabled)
                 NavigationLink(destination: LTRemovedPosts(text: text)) {
                     Text(text("Удалённые посты", "Removed posts"))
                 }
             }
-            Section(header: Text(text("Где фильтровать", "Apply filters to")),
-                    footer: Text(text("В чатах открытый вручную ролик остаётся. Исключение для личных сообщений важнее фильтра.",
-                                      "The video you open in a chat stays visible. The shared post exception takes priority."))) {
-                Toggle(text("Рекомендации", "For You"), isOn: $forYou)
-                Toggle(text("Подписки", "Following"), isOn: $following)
-                Toggle(text("Друзья", "Friends"), isOn: $friends)
-                Toggle(text("Публикации в профилях", "Profile posts"), isOn: $profiles)
-                Toggle(text("Лента видео в чатах", "Videos in chats"), isOn: $chat).disabled(keepFriends)
-            }.disabled(!enabled)
-            Section(header: Text(text("Реклама и исключения", "Ads and exceptions"))) {
+            LTFilterScope(text: text)
+            Section(header: Text(text("Исключения и звук", "Exceptions and sound"))) {
                 ForEach(additionalFilters) { option in LTOptionSwitch(option: option) }
-            }.disabled(!enabled)
+            }
             Section(header: Text(text("Скрывать", "Hide"))) {
                 Toggle(text("Фотопосты", "Photo posts"), isOn: $photos)
                 Toggle(text("Прямые эфиры", "Live streams"), isOn: $live)
                 Toggle(text("Видео с пометкой ИИ", "AI-generated videos"), isOn: $ai)
-                Toggle(text("Рекламные посты", "Sponsored posts"), isOn: $ads)
                 Toggle(text("Чужие репосты в подписках и у друзей", "Others’ reposts in Following and Friends"), isOn: $reposts)
                     .disabled(!following && !friends)
                 terms(text("ID звуков", "Sound IDs"), $sounds, soundIDs: true)
@@ -110,13 +133,13 @@ private struct LTFeedSettings: View {
                     Spacer()
                     Text(String(countries.split(separator: "\n").count)).foregroundColor(.secondary)
                 }
-            }
+            }.disabled(!enabled)
             Section(header: Text(text("Минимум", "Minimum")),
                     footer: Text(text("0 отключает порог. Посты без статистики остаются.",
                                       "Zero disables a threshold. Missing counts are ignored."))) {
                 threshold(text("Лайки", "Likes"), $likes)
                 threshold(text("Просмотры", "Views"), $views)
-            }
+            }.disabled(!enabled)
             Section(header: Text(text("Длительность в секундах", "Duration in seconds"))) {
                 threshold(text("От", "Minimum"), $minSeconds)
                 threshold(text("До", "Maximum"), $maxSeconds)
@@ -124,7 +147,7 @@ private struct LTFeedSettings: View {
                     Text(text("Диапазон неверный. Фильтр выключен.", "Invalid range. Rule disabled."))
                         .foregroundColor(.red)
                 }
-            }
+            }.disabled(!enabled)
             Section(header: Text(text("Дата публикации", "Publication date"))) {
                 dateRow(text("С", "From"), $from)
                 dateRow(text("По", "Through"), $until)
@@ -133,7 +156,7 @@ private struct LTFeedSettings: View {
                     Text(text("Диапазон неверный. Фильтр выключен.", "Invalid range. Rule disabled."))
                         .foregroundColor(.red)
                 }
-            }
+            }.disabled(!enabled)
             Section(header: Text(text("За сеанс", "This session"))) {
                 if stats.connected {
                     Text(text("Проверено", "Checked") + " · " + String(stats.checked))

@@ -30,6 +30,7 @@ private struct LarpTokMenu: View {
     @AppStorage("larptok.selected_language") private var language = "ru"
     @AppStorage("larptok.show_all_settings") private var showAll = false
     @AppStorage("larptok.accent") private var accent = "default"
+    @AppStorage("larptok.menu.compact") private var compact = false
     @AppStorage("larptok.theme") private var theme = "system"
 
     private var text: LTLabels { LTLabels(russian: language == "ru") }
@@ -41,7 +42,7 @@ private struct LarpTokMenu: View {
             LTElements.section(text),
             LTPlayback.section(text),
             LTPreferences.section(text, language: $language, showAll: $showAll, theme: $theme),
-            LTPalette.section(text, accent: $accent),
+            LTPalette.section(text, accent: $accent, showAll: showAll),
             LTDiagnosticView.section(text)
         ]
         var result: [String: LTRow] = [:]
@@ -80,7 +81,8 @@ private struct LarpTokMenu: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(StackNavigationViewStyle())
-        .tint(showAll ? LTPalette.color(accent) : LTPalette.brand)
+        .environment(\.defaultMinListRowHeight, compact ? 44 : 52)
+        .tint(LTPalette.color(accent))
         .preferredColorScheme(theme == "system" ? nil : (theme == "dark" ? .dark : .light))
         .onChange(of: language) { _ in query = "" }
     }
@@ -103,6 +105,12 @@ private struct LarpTokMenu: View {
                 .onSubmit { searching = false }
                 .padding(.horizontal, 14).frame(minHeight: 44)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                .overlay {
+                    if searching {
+                        RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .accessibilityLabel(text("Поиск по настройкам", "Search settings"))
             if searching || !query.isEmpty {
                 Button(text("Отмена", "Cancel")) { query = ""; searching = false }
@@ -145,8 +153,8 @@ private struct LarpTokMenu: View {
     }
 
     @ViewBuilder private func results(_ groups: [LTMenuGroup], lookup: [String: LTRow]) -> some View {
-        let matches = groups.flatMap { group in
-            group.routes.filter { route in
+        let matches = groups.compactMap { group -> LTMenuGroup? in
+            let routes = group.routes.filter { route in
                 group.title.localizedCaseInsensitiveContains(term) ||
                 route.title.localizedCaseInsensitiveContains(term) ||
                 route.keys.contains { key in
@@ -155,37 +163,57 @@ private struct LarpTokMenu: View {
                         row.options.contains(where: matchesOption)
                 }
             }
+            return routes.isEmpty ? nil : LTMenuGroup(title: group.title, routes: routes)
         }
         if matches.isEmpty {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 Text(text("Ничего не найдено", "No settings found")).font(.headline)
+                Text(text("Попробуйте другое название или часть слова.", "Try another name or part of a word."))
+                    .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
                 Button(text("Очистить поиск", "Clear search")) { query = ""; searching = false }
-            }.frame(maxWidth: .infinity).padding(.top, 42)
+                    .font(.body.weight(.semibold)).frame(minHeight: 44)
+            }.padding(20).frame(maxWidth: .infinity).ltSurface()
         } else {
-            ForEach(matches) { route in
-                let options = route.keys.compactMap { lookup[$0] }.flatMap(\.options)
-                    .filter(matchesOption)
-                VStack(spacing: 0) {
-                    link(route, lookup: lookup)
-                    ForEach(options) { option in
-                        Divider().padding(.leading, 16)
-                        LTOptionSwitch(option: option).padding(.horizontal, 16).padding(.vertical, 10)
-                    }
-                }.ltSurface()
+            ForEach(matches) { group in
+                section(group, lookup: lookup)
             }
         }
     }
 
     private func section(_ group: LTMenuGroup, lookup: [String: LTRow]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(group.title).font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
-                .padding(.leading, 4).accessibilityAddTraits(.isHeader)
+            LTSectionHeading(title: group.title).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(group.routes) { route in
                     if route.id != group.routes.first?.id { Divider().padding(.leading, 16) }
                     link(route, lookup: lookup)
+                    if !term.isEmpty {
+                        ForEach(route.keys, id: \.self) { key in
+                            if let row = lookup[key] {
+                                matchedSwitches(row, routeTitle: route.title)
+                            }
+                        }
+                    }
                 }
             }.ltSurface()
+        }
+    }
+
+    @ViewBuilder private func matchedSwitches(_ row: LTRow, routeTitle: String) -> some View {
+        let options = row.options.filter(matchesOption)
+        if !options.isEmpty {
+            if let heading = row.heading, heading != routeTitle {
+                LTSectionHeading(title: heading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Color.primary.opacity(0.035))
+            }
+            ForEach(options) { option in
+                Divider().padding(.leading, 16)
+                LTOptionSwitch(option: option, match: term)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .frame(minHeight: 52)
+            }
         }
     }
 
@@ -194,10 +222,10 @@ private struct LarpTokMenu: View {
             Button {
                 searching = false
                 NotificationCenter.default.post(name: Notification.Name("LTLimitSettings"), object: nil)
-            } label: { LTMenuLabel(route: route, text: text) }.buttonStyle(LTMenuButton())
+            } label: { LTMenuLabel(route: route, text: text, match: term) }.buttonStyle(LTMenuButton())
         } else {
-            NavigationLink(destination: LTDetail(route: route, rows: lookup)) {
-                LTMenuLabel(route: route, text: text, shortcut: shortcut)
+            NavigationLink(destination: LTDetail(route: route, rows: lookup, text: text)) {
+                LTMenuLabel(route: route, text: text, shortcut: shortcut, match: term)
             }.buttonStyle(LTMenuButton())
         }
     }
@@ -212,20 +240,34 @@ private struct LTMenuButton: ButtonStyle {
 private struct LTDetail: View {
     let route: LTMenuRoute
     let rows: [String: LTRow]
+    let text: LTLabels
+
+    private func changeClutter(_ hidden: Bool) {
+        for option in route.keys.compactMap({ rows[$0] }).flatMap(\.options) {
+            UserDefaults.standard.set(hidden, forKey: "larptok." + option.id)
+            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
+        }
+    }
 
     @ViewBuilder private var content: some View {
         if route.id == "player.speed" || route.id == "feed.filters" {
             rows[route.id]?.control
         } else {
             Form {
+                if route.id == "elements.clutter" {
+                    Section {
+                        Button(text("Скрыть всё в этом разделе", "Hide everything in this section")) { changeClutter(true) }
+                        Button(text("Вернуть как в TikTok", "Restore TikTok defaults")) { changeClutter(false) }
+                    }
+                }
                 ForEach(route.keys, id: \.self) { key in
                     if let row = rows[key] {
-                        if let heading = row.heading {
-                            Section(header: Text(heading).font(.subheadline.weight(.semibold)).textCase(nil)) {
+                        if key == "glass.items" {
+                            LTTabItems(options: row.options, text: text)
+                        } else if let heading = row.heading {
+                            Section(header: LTSectionHeading(title: heading)) {
                                 ForEach(row.options) { option in
                                     LTOptionSwitch(option: option)
-                                        .padding(.vertical, 4)
-                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         } else {
@@ -239,7 +281,8 @@ private struct LTDetail: View {
 
     var body: some View {
         content
-            .environment(\.defaultMinListRowHeight, 50)
+            .textCase(nil)
+            .listStyle(.insetGrouped)
             .navigationBarHidden(false)
             .navigationTitle(route.title)
             .navigationBarTitleDisplayMode(.inline)

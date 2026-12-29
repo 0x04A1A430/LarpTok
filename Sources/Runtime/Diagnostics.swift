@@ -2,18 +2,34 @@ import SwiftUI
 
 final class LTDiagnostics: ObservableObject {
     static let shared = LTDiagnostics()
-    @Published var counts: [String: Int] = [:]
+    @Published private(set) var counts: [String: Int] = [:]
+    private let lock = NSLock()
+    private var totals: [String: Int] = [:]
+    private var queued = false
+
+    // Hooks may run on different queues. Preserve event order, but publish once per burst.
+    func record(_ name: String, _ amount: Int) {
+        lock.lock()
+        totals[name] = amount < 0 ? -1 : max(0, totals[name] ?? 0) + amount
+        let schedule = !queued
+        queued = true
+        lock.unlock()
+        guard schedule else { return }
+        DispatchQueue.main.async {
+            self.lock.lock()
+            let snapshot = self.totals
+            self.queued = false
+            self.lock.unlock()
+            self.counts = snapshot
+        }
+    }
 }
 
 // Only internal feature identifiers and counters cross this boundary.
 @_cdecl("LTLocalRecord")
 public func recordFeature(_ key: NSString, _ amount: Int, _ kind: NSString) {
     let name = "[" + (kind as String) + "] " + (key as String)
-    DispatchQueue.main.async {
-        let state = LTDiagnostics.shared
-        if amount < 0 { state.counts[name] = -1 }
-        else { state.counts[name] = max(0, state.counts[name] ?? 0) + amount }
-    }
+    LTDiagnostics.shared.record(name, amount)
 }
 
 struct LTDiagnosticView: View {

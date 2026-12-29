@@ -185,6 +185,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if (sender.on && [key isEqual:@"player.nativeScroll"]) {
         [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"larptok.player.end"];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTPlayerEndChanged" object:nil];
         [self.tableView reloadData];
     }
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -376,6 +377,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if ([kind isEqual:@"end"]) {
         [prefs setInteger:([prefs integerForKey:key] + 1) % 3 forKey:key];
         if ([prefs integerForKey:key]) [prefs setBool:NO forKey:@"larptok.player.nativeScroll"];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTPlayerEndChanged" object:nil];
         [tableView reloadData];
         return;
     }

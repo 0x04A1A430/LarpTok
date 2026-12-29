@@ -17,11 +17,19 @@ struct LTMenuGroup: Identifiable {
                 LTMenuRoute(title: t("Фильтры ленты", "Feed filters"), keys: ["feed.filters"]),
                 LTMenuRoute(title: t("Плеер", "Player"), keys: ["player.speed"])
             ]),
+            Self(title: t("Чистая лента", "Clean feed"), routes: [
+                LTMenuRoute(title: t("Реклама и товары", "Ads and shopping"),
+                            keys: ["feed.ads", "feed.promos", "feed.scope", "feed.statistics"]),
+                LTMenuRoute(title: t("Подсказки и баннеры", "Hints and banners"),
+                            keys: ["elements.clutter", "elements.suggestions"]),
+                LTMenuRoute(title: t("Скрыть элементы видео", "Hide video elements"),
+                            keys: ["elements.hide", "elements.actions", "elements.chrome", "elements.notices"])
+            ]),
             Self(title: t("Видео и лента", "Video and feed"), routes: [
                 LTMenuRoute(title: t("Загрузки и публикации", "Downloads and posts"),
                             keys: ["elements.media", "elements.menuEditor", "elements.panelEditor"]),
-                LTMenuRoute(title: t("Интерфейс видео", "Video controls"),
-                            keys: ["elements.display", "elements.hide"]),
+                LTMenuRoute(title: t("Настройки видео", "Video settings"),
+                            keys: ["elements.display"]),
                 LTMenuRoute(title: t("Истории", "Stories"), keys: ["elements.story", "elements.storyRing", "elements.resetStorySeen"]),
                 LTMenuRoute(title: t("Лимит просмотра", "Viewing limit"), keys: ["feed.budget"])
             ]),
@@ -39,7 +47,7 @@ struct LTMenuGroup: Identifiable {
                 LTMenuRoute(title: t("Оформление", "Appearance"),
                             keys: ["preferences.theme", "preferences.font", "palette.accent", "preferences.keyboard"]),
                 LTMenuRoute(title: t("Liquid Glass и вкладки", "Liquid Glass and tabs"),
-                            keys: ["glass.tabbar", "glass.areas", "glass.tabs"]),
+                            keys: ["glass.tabbar", "glass.items", "glass.tabs", "glass.areas"]),
                 LTMenuRoute(title: t("Блокировка", "App and profile locks"),
                             keys: ["preferences.appLock", "preferences.tabLocks"]),
                 LTMenuRoute(title: t("Язык и данные", "Language and data"),

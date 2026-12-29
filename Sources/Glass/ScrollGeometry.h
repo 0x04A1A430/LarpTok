@@ -3,11 +3,9 @@
 
 // Keep the capsule centred and preserve 44 pt hit targets on narrow displays.
 static inline LTBarLayout LTScrollingBar(LTBarLayout bar, int count) {
-    if (count < 2) return bar;
-    double slot = bar.slot * 0.9;
-    double height = bar.height * 0.9;
-    if (slot < 44) slot = 44;
-    if (height < 44) height = 44;
+    if (count < 1 || count > 6 || bar.slot < 44 || bar.height < 44) return bar;
+    double slot = fmax(44, bar.slot * 0.9);
+    double height = fmax(44, bar.height * 0.9);
     double width = slot * count + 2 * bar.inset;
     bar.left += (bar.width - width) / 2;
     bar.top += (bar.height - height) / 2;

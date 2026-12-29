@@ -1,27 +1,50 @@
 import SwiftUI
 
-extension View {
-    func ltSurface() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+private struct LTCard: ViewModifier {
+    @AppStorage("larptok.menu.radius") private var radius = 12.0
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CGFloat(min(24, max(0, radius))), style: .continuous)
+        return content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
             .clipShape(shape)
+    }
+}
+
+extension View {
+    func ltSurface() -> some View { modifier(LTCard()) }
+}
+
+struct LTSectionHeading: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(.secondary)
+            .textCase(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 struct LTMenuLabel: View {
     let route: LTMenuRoute
     let text: LTLabels
+    @AppStorage("larptok.menu.compact") private var compact = false
     var shortcut = false
+    var match = ""
     @AppStorage("larptok.glass.enabled") private var glass = true
     @AppStorage("larptok.theme") private var theme = "system"
     @AppStorage("larptok.privacy.appLock") private var locked = false
     @AppStorage("larptok.feed.enabled") private var filtering = false
+    @AppStorage("larptok.feed.ads") private var blockAds = false
     @AppStorage("larptok.player.enabled") private var customRate = false
     @AppStorage("larptok.player.rate") private var rate = 1.0
     @Environment(\.dynamicTypeSize) private var size
 
     private var detail: String? {
         switch route.id {
+        case "feed.ads": return blockAds ? text("Фильтр вкл.", "Filter on") : nil
         case "feed.filters": return filtering ? text("Вкл.", "On") : text("Выкл.", "Off")
         case "player.speed": return customRate ? String(format: "%g×", rate) : text("Авто", "Auto")
         case "preferences.selected_language": return text("Русский", "English")
@@ -36,7 +59,7 @@ struct LTMenuLabel: View {
     }
 
     var body: some View {
-        let title = Text(route.title).font(.body.weight(.medium)).foregroundColor(.primary)
+        let title = Text(ltLabel: route.title, match: match).font(.body.weight(.medium)).foregroundColor(.primary)
         let value = detail.map { Text($0).font(.subheadline).foregroundColor(.secondary) }
         Group {
             if shortcut {
@@ -48,7 +71,7 @@ struct LTMenuLabel: View {
                             .foregroundStyle(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     }
                 }
-            } else if size.isAccessibilitySize {
+            } else if size >= .xxLarge {
                 VStack(alignment: .leading, spacing: 4) {
                     title
                     value
@@ -62,8 +85,8 @@ struct LTMenuLabel: View {
             }
         }
         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .frame(maxWidth: .infinity, minHeight: shortcut ? 84 : 52, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, compact ? 8 : 14)
+        .frame(maxWidth: .infinity, minHeight: shortcut ? (compact ? 72 : 84) : (compact ? 44 : 52), alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

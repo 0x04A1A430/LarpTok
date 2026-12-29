@@ -48,6 +48,7 @@ class OptionsTests(unittest.TestCase):
         sources = ROOT / "Sources"
         swift = "\n".join(p.read_text(encoding="utf-8") for p in sources.glob("*/*.swift"))
         native = "\n".join(p.read_text(encoding="utf-8") for p in sources.glob("*/*.m"))
+        native += (sources / "Feed/Locations.h").read_text(encoding="utf-8")
         for key in re.findall(r'LTOption\("([\w.]+)"', swift):
             with self.subTest(key=key):
                 self.assertTrue(f'@"{key}"' in native or f'@"larptok.{key}"' in native)

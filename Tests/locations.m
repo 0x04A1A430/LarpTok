@@ -6,7 +6,18 @@ int main(void) {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         LTRegisterFeedLocations(prefs);
         assert(!LTFilterLocation(prefs, @"feed.forYou"));
+        [prefs setBool:YES forKey:@"larptok.feed.ads"];
+        [prefs setBool:YES forKey:@"larptok.feed.reposts"];
+        assert(LTFilterLocation(prefs, @"feed.forYou") == LTFilterAds);
+        assert(LTFilterLocation(prefs, @"feed.friends") == LTFilterAds);
+        assert(!LTFilterLocation(prefs, @"feed.chat"));
+        [prefs setBool:YES forKey:@"larptok.display.shopAds"];
+        assert(LTFilterLocation(prefs, @"feed.following") == (LTFilterAds | LTFilterShopAds));
+        [prefs setBool:NO forKey:@"larptok.feed.ads"];
+        assert(LTFilterLocation(prefs, @"feed.forYou") == LTFilterShopAds);
+        [prefs setBool:NO forKey:@"larptok.display.shopAds"];
         [prefs setBool:YES forKey:@"larptok.feed.enabled"];
+        assert(LTFilterLocation(prefs, @"feed.friends") == (LTFilterContent | LTFilterReposts));
         assert(LTFilterLocation(prefs, @"feed.forYou"));
         assert(LTFilterLocation(prefs, @"feed.following"));
         assert(LTFilterLocation(prefs, @"feed.friends"));

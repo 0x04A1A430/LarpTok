@@ -63,43 +63,40 @@ static int64_t day(NSUserDefaults *prefs, NSString *key, BOOL end) {
     return (int64_t)date.timeIntervalSince1970;
 }
 
-static NSUInteger disclosureMask(NSString *location) {
-    return LTDisclosureFilters(location, LTEnabled(@"feed.reposts"), LTEnabled(@"display.commission"), LTEnabled(@"display.movieAds"));
-}
-
 static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selection, NSUInteger mask, BOOL report) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    if (![items isKindOfClass:NSArray.class] || !LTFilterLocation(prefs, location)) return items;
-    NSString *words = normalized([prefs stringForKey:@"larptok.feed.words"]);
-    NSString *authors = normalized([prefs stringForKey:@"larptok.feed.authors"]);
-    NSString *countries = normalized([prefs stringForKey:@"larptok.feed.countries"]);
-    NSString *sounds = normalized([prefs stringForKey:@"larptok.feed.sounds"]);
+    if (!mask || ![items isKindOfClass:NSArray.class]) return items;
+    NSUserDefaults *content = mask & LTFilterContent ? prefs : nil;
+    NSString *words = normalized([content stringForKey:@"larptok.feed.words"]);
+    NSString *authors = normalized([content stringForKey:@"larptok.feed.authors"]);
+    NSString *countries = normalized([content stringForKey:@"larptok.feed.countries"]);
+    NSString *sounds = normalized([content stringForKey:@"larptok.feed.sounds"]);
     LTFeedRules rules = {
         .keepChatPosts = [prefs boolForKey:@"larptok.display.keepFriends"],
         .sounds = sounds.UTF8String,
-        .hideAI = [prefs boolForKey:@"larptok.feed.ai"],
-        .hideAds = [prefs boolForKey:@"larptok.feed.ads"],
+        .hideAI = [content boolForKey:@"larptok.feed.ai"],
+        .hideAds = (mask & LTFilterAds) != 0,
         .hideReposts = (mask & LTFilterReposts) != 0,
-        .hideRewards = LTEnabled(@"display.rewards"),
-        .hideRecommendations = LTEnabled(@"display.recommendations"),
-        .hideTCM = LTEnabled(@"display.tcm"),
-        .hidePOI = LTEnabled(@"display.poi"),
-        .hideShopAds = LTEnabled(@"display.shopAds"),
-        .hideShopVideos = LTEnabled(@"display.shopVideos"),
+        .hideRewards = (mask & LTFilterRewards) != 0,
+        .hideRecommendations = (mask & LTFilterSuggestions) != 0,
+        .hideTCM = (mask & LTFilterApps) != 0,
+        .hidePOI = (mask & LTFilterPOI) != 0,
+        .hideShopAds = (mask & LTFilterShopAds) != 0,
+        .hideShopVideos = (mask & LTFilterShopVideos) != 0,
         .hideCommission = (mask & LTFilterCommission) != 0,
         .hideMovieAds = (mask & LTFilterMovieAds) != 0,
-        .after = day(prefs, @"larptok.feed.from", NO),
-        .before = day(prefs, @"larptok.feed.until", YES),
-        .minSeconds = [prefs integerForKey:@"larptok.feed.minSeconds"],
-        .maxSeconds = [prefs integerForKey:@"larptok.feed.maxSeconds"],
+        .after = day(content, @"larptok.feed.from", NO),
+        .before = day(content, @"larptok.feed.until", YES),
+        .minSeconds = [content integerForKey:@"larptok.feed.minSeconds"],
+        .maxSeconds = [content integerForKey:@"larptok.feed.maxSeconds"],
         .keywords = words.UTF8String,
         .authors = authors.UTF8String,
-        .minimumLikes = [prefs integerForKey:@"larptok.feed.likes"],
-        .minimumViews = [prefs integerForKey:@"larptok.feed.views"],
-        .hidePhotos = [prefs boolForKey:@"larptok.feed.photos"],
-        .hideLive = [prefs boolForKey:@"larptok.feed.live"],
+        .minimumLikes = [content integerForKey:@"larptok.feed.likes"],
+        .minimumViews = [content integerForKey:@"larptok.feed.views"],
+        .hidePhotos = [content boolForKey:@"larptok.feed.photos"],
+        .hideLive = [content boolForKey:@"larptok.feed.live"],
         .countries = countries.UTF8String,
-        .onlySelected = [prefs boolForKey:@"larptok.feed.onlySelected"]
+        .onlySelected = [content boolForKey:@"larptok.feed.onlySelected"]
     };
     Class model = NSClassFromString(@"AWEAwemeModel");
     if (!model) return items;
@@ -120,7 +117,7 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         NSString *name = normalized(LTObject(author, @"nickname"));
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? LTSoundID(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
-        BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || rules.hideTCM || checkShop) && LTFlag(item, @"isAds");
+        BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || rules.hideTCM || checkShop) && LTFeedAdvertisement(item);
         id ad = advertised && (rules.hideMovieAds || rules.hideTCM) ? LTObject(item, @"originAdInfo") : nil;
         LTFeedPost post = {
             .sharedInChat = rules.keepChatPosts && sharedInChat(item),
@@ -165,27 +162,41 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
 
 typedef void (*LTListSetter)(id, SEL, NSArray *);
 static LTListSetter original;
+static char cacheKey;
 
-static void setList(id object, SEL selector, NSArray *items) {
+static BOOL socialList(id object) {
     id response = LTObject(object, @"response");
     // Social responses have their own mapped lists. Do not apply For You rules twice.
-    BOOL social = [response isKindOfClass:NSClassFromString(@"TTKFriendsFeedResponseModel")] ||
+    return [response isKindOfClass:NSClassFromString(@"TTKFriendsFeedResponseModel")] ||
         [response isKindOfClass:NSClassFromString(@"AWESmartFeedResponseModel")] ||
         [response isKindOfClass:NSClassFromString(@"_TtC14TikTokFeedImpl26FollowingFeedInnerResponse")];
-    original(object, selector, social ? items : filtered(items, @"feed.forYou", NULL,
-        disclosureMask(@"feed.forYou"), YES));
 }
 
-static void installResponse(NSString *name, NSString *getter, NSString *location) {
-    static char cacheKey;
+static void setList(id object, SEL selector, NSArray *items) {
+    NSUInteger mask = socialList(object) ? 0 : LTFilterLocation(NSUserDefaults.standardUserDefaults, @"feed.forYou");
+    NSArray *visible = filtered(items, @"feed.forYou", NULL, mask, YES);
+    // Seed the getter cache so reading a freshly assigned page does not
+    // count its surviving posts twice. Mutable lists may grow after assignment.
+    if (mask && [visible isKindOfClass:NSArray.class]) {
+        NSArray *snapshot = [visible copy];
+        objc_setAssociatedObject(object, &cacheKey, @[snapshot, @(mask), snapshot], OBJC_ASSOCIATION_RETAIN);
+    } else {
+        objc_setAssociatedObject(object, &cacheKey, nil, OBJC_ASSOCIATION_RETAIN);
+    }
+    original(object, selector, visible);
+}
+
+static BOOL installResponse(NSString *name, NSString *getter, NSString *location) {
     Class cls = NSClassFromString(name);
     SEL selector = NSSelectorFromString(getter);
     Method method = LTMethod(cls, selector, "@16@0:8");
-    if (!method) { LTRecord(location, -1); return; }
+    if (!method) { LTRecord(location, -1); return NO; }
     id (*prior)(id, SEL) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, selector, imp_implementationWithBlock(^id(id response) {
         id items = prior(response, selector);
-        if (![items isKindOfClass:NSArray.class] || !LTFilterLocation(NSUserDefaults.standardUserDefaults, location)) return items;
+        NSUInteger mask = LTFilterLocation(NSUserDefaults.standardUserDefaults, location);
+        if (!mask || ![items isKindOfClass:NSArray.class] ||
+            ([location isEqual:@"feed.forYou"] && socialList(response))) return items;
         // Locate responses carry an absolute index into the unmodified post list.
         if ([location isEqual:@"feed.profiles"] && LTFlag(response, @"hasLocateItem")) return items;
         // A layout pass can read a response repeatedly. Count the same page only once.
@@ -200,7 +211,6 @@ static void installResponse(NSString *name, NSString *getter, NSString *location
                     if (snapshot[i] != [items objectAtIndex:i]) { same = NO; break; }
                 }
             }
-            NSUInteger mask = disclosureMask(location);
             if (!same || [cache[1] unsignedIntegerValue] != mask) {
                 snapshot = [items copy];
                 NSArray *visible = [filtered(snapshot, location, NULL, mask, !same) copy];
@@ -211,6 +221,7 @@ static void installResponse(NSString *name, NSString *getter, NSString *location
             return mutable ? [cache.lastObject mutableCopy] : cache.lastObject;
         }
     }), method_getTypeEncoding(method));
+    return YES;
 }
 
 static void installChat(NSString *name) {
@@ -223,7 +234,8 @@ static void installChat(NSString *name) {
     LTListSetter prior = (LTListSetter)method_getImplementation(method);
     // Override the two video lists only. The inherited setter also serves unrelated screens.
     class_replaceMethod(cls, setter, imp_implementationWithBlock(^(id owner, NSArray *items) {
-        if (![items isKindOfClass:NSArray.class] || !LTFilterLocation(NSUserDefaults.standardUserDefaults, @"feed.chat")) {
+        NSUInteger mask = LTFilterLocation(NSUserDefaults.standardUserDefaults, @"feed.chat");
+        if (!mask || ![items isKindOfClass:NSArray.class]) {
             prior(owner, setter, items);
             return;
         }
@@ -231,7 +243,7 @@ static void installChat(NSString *name) {
         if (selected < 0 || (NSUInteger)selected >= items.count) { prior(owner, setter, items); return; }
         NSInteger position = selected;
         NSArray *visible = filtered(items, @"feed.chat", &position,
-            disclosureMask(@"feed.chat"), YES);
+            mask, YES);
         if (position != selected) ((void (*)(id, SEL, NSInteger))method_getImplementation(update))(owner, write, position);
         prior(owner, setter, visible);
     }), method_getTypeEncoding(method));
@@ -239,21 +251,25 @@ static void installChat(NSString *name) {
 
 void LTInstallFeed(void) {
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (![version isEqualToString:@"48.3.0"] || original) return;
+    static BOOL installed;
+    if (![version isEqualToString:@"48.3.0"] || installed || !NSClassFromString(@"AWEAwemeModel")) return;
+    installed = YES;
     LTRegisterFeedLocations(NSUserDefaults.standardUserDefaults);
     Class cls = NSClassFromString(@"TTKFeedDataResponseResult");
-    if (!cls || !NSClassFromString(@"AWEAwemeModel")) return;
     SEL setter = NSSelectorFromString(@"setAwemeList:");
     Method method = class_getInstanceMethod(cls, setter);
-    if (!method || method == class_getInstanceMethod(class_getSuperclass(cls), setter) ||
-        strcmp(method_getTypeEncoding(method), "v24@0:8@16") != 0) return;
-    original = (LTListSetter)method_getImplementation(method);
-    method_setImplementation(method, (IMP)setList);
+    if (method && method != class_getInstanceMethod(class_getSuperclass(cls), setter) &&
+        strcmp(method_getTypeEncoding(method), "v24@0:8@16") == 0) {
+        original = (LTListSetter)method_getImplementation(method);
+        method_setImplementation(method, (IMP)setList);
+    }
+    BOOL getter = installResponse(@"TTKFeedDataResponseResult", @"awemeList", @"feed.forYou");
+    LTRecord(@"feed.forYou", getter || original ? 0 : -1);
     installResponse(@"AWESmartFeedResponseModel", @"mappedAwemeList", @"feed.following");
     installResponse(@"TTKFriendsFeedResponseModel", @"mappedAwemeList", @"feed.friends");
     installResponse(@"_TtC14TikTokFeedImpl26FollowingFeedInnerResponse", @"mappedAwemeList", @"feed.following");
     installResponse(@"AWEUserPostsResponseModel", @"awemes", @"feed.profiles");
     installChat(@"AWEIMFeedListDataController");
     installChat(@"AWEIMLazyFeedListDataController");
-    LTFeedReport(0, 0);
+    if (getter || original) LTFeedReport(0, 0);
 }

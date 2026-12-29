@@ -3,6 +3,14 @@
 #import "Locations.h"
 #import "Rules.h"
 
+static inline BOOL LTFeedAdvertisement(id item) {
+    // AWEAwemeModel 48.3.0 has separate ad flags. Neither a pseudo-ad nor
+    // attached campaign metadata alone establishes a paid placement.
+    return LTFlag(item, @"isAds") || LTFlag(item, @"isBiddingAdVideo") ||
+           LTFlag(item, @"isCPCAd") || LTFlag(item, @"isNoAccountAd") ||
+           LTFlag(item, @"isSoftAds");
+}
+
 static inline NSString *LTFeedIdentifier(id value) {
     if ([value isKindOfClass:NSNumber.class]) value = [value stringValue];
     if (![value isKindOfClass:NSString.class] || ![value length] || [value length] > 20) return nil;

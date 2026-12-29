@@ -19,10 +19,12 @@ static char stripKey;
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
     if (LTEnabled(key) || (collapsed && [key hasPrefix:@"hide."])) {
-        if (!prior) objc_setAssociatedObject(view, &savedAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // A reused cell or entrance animation can replace our zero with a new native alpha.
+        if (!prior || view.alpha != 0)
+            objc_setAssociatedObject(view, &savedAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (view.alpha != 0) view.alpha = 0;
     } else if (prior) {
-        view.alpha = prior.doubleValue;
+        if (view.alpha == 0) view.alpha = prior.doubleValue;
         objc_setAssociatedObject(view, &savedAlpha, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
@@ -63,6 +65,30 @@ static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key
         UIView *view = getter ? LTObject(owner, getter) : owner;
         track(view, key);
     });
+}
+
+static void bindFeedExtras(void) {
+    // The shared banner and anchor containers also carry safety notices.
+    // Only track the individual optional components, including late-loaded views.
+    NSDictionary<NSString *, NSString *> *components = @{
+        @"TTKFeedReferralStandardBannerElement": @"hide.referral",
+        @"TTKFeedSearchRSBannerElement": @"hide.searchSuggestions",
+        @"TTKFeedVideoGiftBannerElement": @"hide.giftBanners",
+        @"TTKFeedVideoGiftBagBannerElement": @"hide.giftBanners",
+        @"TTKFeedDualButtonsUserSuggestionElement": @"hide.userSuggestions",
+        @"TTKFeedInteractionCardInsertUserRecommendElement": @"hide.userSuggestions",
+        @"TTKFeedInteractionCardInsertHomeScreenIconGuideElement": @"hide.homeGuide",
+        @"TTKPlayInteractionProductTileElement": @"hide.productTiles"
+    };
+    for (NSString *name in components) {
+        bind(name, @"componentViewDidLoad", @"viewIfLoaded", components[name]);
+        bind(name, @"containerWillDisplay", @"viewIfLoaded", components[name]);
+    }
+    for (NSString *name in @[@"TTKPlayInteractionProductTileLynxView", @"TTKPlayInteractionProductTileNativeView"])
+        bind(name, @"onShowing", nil, @"hide.productTiles");
+    for (NSString *name in @[@"TTKFeedContainerLeftPanGuideView", @"TTKFeedPinchToClearModeGuideView",
+                             @"TTKFeedLongPressPanelMoveTipView", @"TTKFeedShareMoveTipView"])
+        bind(name, @"layoutSubviews", nil, @"hide.gestureHints");
 }
 
 static void toggleOverlay(BOOL hidden) {
@@ -129,6 +155,7 @@ static void configureStrip(UIViewController *controller) {
 void LTInstallElements(void) {
     observed = [NSMutableDictionary dictionary];
     bindReportButton();
+    bindFeedExtras();
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     Class music = NSClassFromString(@"AWEPlayInteractionMusicView");
     SEL disabled = NSSelectorFromString(@"disableAnimation");

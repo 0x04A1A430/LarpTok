@@ -21,32 +21,38 @@
 
 - (void)tick {
     UIView *view = self.superview;
-    if (!view.window.isKeyWindow || self.page.presentedViewController || view.hidden || view.alpha < 0.01 ||
-        (self.page.navigationController && self.page.navigationController.visibleViewController != self.page) ||
-        !CGRectIntersectsRect(view.window.bounds, [view convertRect:view.bounds toView:view.window]) ||
-        view.window.windowScene.activationState != UISceneActivationStateForegroundActive ||
+    UIWindow *window = view.window;
+    UIViewController *page = self.page;
+    if (!window.isKeyWindow || window.windowScene.activationState != UISceneActivationStateForegroundActive ||
+        !page || page.presentedViewController || view.hidden || view.alpha < 0.01 ||
+        (page.navigationController && page.navigationController.visibleViewController != page) ||
+        !CGRectIntersectsRect(window.bounds, [view convertRect:view.bounds toView:window]) ||
         !LTEnabled(@"story.localSeen")) {
-        self.hidden = YES;
+        if (!self.hidden) self.hidden = YES;
         return;
     }
     NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
-    NSString *item = LTDisplayedStoryIdentifier(self.page);
-    if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item) ||
+    NSString *item = LTStoryIdentifier(account) ? LTDisplayedStoryIdentifier(page) : nil;
+    if (!LTStoryIdentifier(item) ||
         (self.account && ![self.account isEqual:account] && [self.item isEqual:item])) {
-        self.hidden = YES;
+        if (!self.hidden) self.hidden = YES;
         return;
     }
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (![account isEqual:self.account] || ![item isEqual:self.item]) {
+    BOOL accountChanged = ![account isEqual:self.account];
+    if (accountChanged || ![item isEqual:self.item]) {
         self.account = account;
         self.item = item;
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
         BOOL replay = LTRememberStory(prefs, account, item, now);
-        self.expiration = now + LTStoryRemainingForItem(prefs, account, item, now);
+        self.expiration = replay ? now + LTStoryRemainingForItem(prefs, account, item, now) : 0;
         self.text = replay ? LTTitle(@"Уже смотрели", @"Seen before") : nil;
-        [NSNotificationCenter.defaultCenter postNotificationName:@"LTStorySeenChanged" object:nil];
+        // Replaying an item keeps the original timestamp. Its ring already has an expiration timer.
+        if (!replay || accountChanged)
+            [NSNotificationCenter.defaultCenter postNotificationName:@"LTStorySeenChanged" object:nil];
     }
-    self.hidden = !self.text.length || now >= self.expiration || now < self.expiration - 86400;
+    BOOL hidden = !self.text.length || now >= self.expiration || now < self.expiration - 86400;
+    if (self.hidden != hidden) self.hidden = hidden;
 }
 
 - (void)didMoveToWindow {
@@ -91,5 +97,6 @@ void LTUpdateStorySeen(UIViewController *page) {
         [view addSubview:seen];
     }
     CGRect safe = view.safeAreaLayoutGuide.layoutFrame;
-    seen.frame = CGRectMake(CGRectGetMinX(safe) + 12, CGRectGetMinY(safe) + 64, 112, 24);
+    CGRect frame = CGRectMake(CGRectGetMinX(safe) + 12, CGRectGetMinY(safe) + 64, 112, 24);
+    if (!CGRectEqualToRect(seen.frame, frame)) seen.frame = frame;
 }

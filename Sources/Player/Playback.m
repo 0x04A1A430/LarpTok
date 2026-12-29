@@ -6,6 +6,7 @@ extern void LTInstallPictureInPicture(void);
 
 static __weak UIViewController *feed;
 static __weak id currentPlayer;
+static BOOL pauseAtEnd;
 
 UIViewController *LTActiveFeed(void) { return feed; }
 id LTActivePlayer(void) { return currentPlayer; }
@@ -22,11 +23,11 @@ static NSInteger endMode(void) {
 }
 
 static void refreshEndMode(void) {
-    LTSetSinglePlay(endMode() == 1 && active(currentPlayer) ? currentPlayer : nil);
+    pauseAtEnd = endMode() == 1;
+    LTSetSinglePlay(pauseAtEnd && active(currentPlayer) ? currentPlayer : nil);
 }
 
-static void applyRate(id player, BOOL reset) {
-    if (!active(player)) return;
+static void applyActiveRate(id player, BOOL reset) {
     BOOL enabled = LTEnabled(@"player.enabled");
     if (!enabled && !reset) return;
     double rate = enabled ? [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.player.rate"] : 1;
@@ -59,9 +60,9 @@ static void installPlayer(Class cls) {
             refreshEndMode();
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!active(player)) return;
-                refreshEndMode();
+                if (pauseAtEnd) LTSetSinglePlay(player);
                 LTRecord(@"player.display", 1);
-                applyRate(player, NO);
+                applyActiveRate(player, NO);
             });
         });
         class_replaceMethod(cls, display, replacement, method_getTypeEncoding(m));
@@ -76,7 +77,9 @@ static void installPlayer(Class cls) {
             if (!NSThread.isMainThread || !active(player)) return;
             LTRecord(@"player.speed", 1);
             if (rate >= 0.5 && rate <= 3 && LTEnabled(@"player.enabled") && LTEnabled(@"player.remember")) {
-                [NSUserDefaults.standardUserDefaults setDouble:rate forKey:@"larptok.player.rate"];
+                NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+                if ([prefs doubleForKey:@"larptok.player.rate"] != rate)
+                    [prefs setDouble:rate forKey:@"larptok.player.rate"];
             }
         });
         class_replaceMethod(cls, speed, replacement, method_getTypeEncoding(m));
@@ -88,7 +91,7 @@ static void installPlayer(Class cls) {
     if (m && pauseMethod) {
         IMP prior = method_getImplementation(m);
         class_replaceMethod(cls, willLoop, imp_implementationWithBlock(^(id player, id event) {
-            if (NSThread.isMainThread && active(player) && endMode() == 1) {
+            if (NSThread.isMainThread && endMode() == 1 && active(player)) {
                 if (((BOOL(*)(id, SEL))method_getImplementation(pauseMethod))(player, pause))
                     LTRecord(@"player.end", 1);
             }
@@ -195,26 +198,21 @@ void LTInstallPlayer(void) {
     LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;
-        if (controller.viewIfLoaded.window) {
-            feed = controller;
-            refreshEndMode();
-        }
+        if (!controller.viewIfLoaded.window) return;
+        feed = controller;
+        // The feed may attach after the player. Only pause mode needs this retry.
+        if (pauseAtEnd) LTSetSinglePlay(active(currentPlayer) ? currentPlayer : nil);
     });
     installPlayer(NSClassFromString(@"TTKMediaVideoPlayerController"));
-    __block NSInteger lastMode = endMode();
-    [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification
-        object:NSUserDefaults.standardUserDefaults queue:nil usingBlock:^(NSNotification *note) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                NSInteger mode = endMode();
-                if (lastMode == mode) return;
-                lastMode = mode;
-                refreshEndMode();
-            });
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTPlayerEndChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            refreshEndMode();
         }];
     LTInstallSpeedPanel();
     installGestures();
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTPlayerChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            applyRate(currentPlayer, YES);
+            id player = currentPlayer;
+            if (active(player)) applyActiveRate(player, YES);
         }];
 }

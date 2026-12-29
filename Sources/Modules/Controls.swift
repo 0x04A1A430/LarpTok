@@ -12,24 +12,44 @@ struct LTOption: Identifiable {
     }
 }
 
+extension Text {
+    init(ltLabel label: String, match: String) {
+        guard !match.isEmpty, let range = label.range(of: match, options: [.caseInsensitive, .diacriticInsensitive],
+                                                     locale: .current) else {
+            self = Text(verbatim: label)
+            return
+        }
+        self = Text(verbatim: String(label[..<range.lowerBound]))
+            + Text(verbatim: String(label[range])).bold().underline()
+            + Text(verbatim: String(label[range.upperBound...]))
+    }
+}
+
 struct LTOptionSwitch: View {
     let option: LTOption
+    let match: String
     @AppStorage private var active: Bool
 
-    init(option: LTOption) {
+    init(option: LTOption, match: String = "") {
         self.option = option
+        self.match = match
         _active = AppStorage(wrappedValue: option.id == "tabs.labels", "larptok." + option.id)
     }
 
     var body: some View {
         Toggle(isOn: $active) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(option.title)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(ltLabel: option.title, match: match).font(.body)
                 if let note = option.note {
-                    Text(note).font(.footnote).foregroundColor(.secondary)
+                    Text(ltLabel: note, match: match)
+                        .font(.footnote).foregroundColor(.secondary).lineSpacing(2)
                 }
             }
-        }.onChange(of: active) { _ in
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, option.note == nil ? 4 : 7)
+        .onChange(of: active) { _ in
             NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
         }
     }
