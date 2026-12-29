@@ -12,7 +12,7 @@ IMPLEMENTATIONS = {
     "Modules/Preferences.swift": "SHOW_ALL_TABS",
     "Privacy/AppLock.m": "APP_LOCK",
     "Privacy/SearchHistory.m": "AUTO_CLEAR",
-    "Chat/Options.m": "PIN_CHATS DISABLE_TYPING",
+    "Chat/Options.m": "PIN_CHATS DISABLE_TYPING SHOW_DELETED_BADGE",
     "Chat/Activity.h": "FULL_LAST_SEEN",
     "Privacy/ProfileLocks.m": "LOCKED_SAVED_ENABLE LOCKED_TAB_SAVED LOCKED_TAB_PRIVATE LOCKED_TAB_LIKED",
     "Comments/Expand.m": "AUTO_UNFOLD",
@@ -52,7 +52,7 @@ IMPLEMENTATIONS = {
         HIDE_CALL_BUTTON REMOVE_STAR_BUTTON DISABLE_TYPING_STICKER HIDE_EMOJI""",
     "Feed/Confirmations.m": """CONFIRM_LIKE CONFIRM_FOLLOW CONFIRM_FAVORITE CONFIRM_COMMENT_LIKE
         CONFIRM_COMMENT_DISLIKE CONFIRM_CALL CONFIRM_REPOST CONFIRM_QUICK_SHARE CONFIRM_SHARE_SEND STORY_LIKE_CONFIRMATION""",
-    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED DISABLE_SWIPE PAD_AUTO_SCROLL",
+    "Player/Playback.m": "AUTO_PLAY DISABLE_FEED_DOUBLE_TAP REMEMBER_SPEED DISABLE_SWIPE PAD_AUTO_SCROLL STOP_PLAYBACK",
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
@@ -71,7 +71,8 @@ PARTIAL = {
     "BYPASS_FOLLOW_LIST_SEARCH": "Profile/FollowSearch.m поиск по загруженным подписчикам и подпискам без запроса к серверу",
     "SAVE_DM_MEDIA": "Chat/MediaShortcut.m кнопка в просмотре медиа, если доступно штатное сохранение",
     "ENABLE_PROFILE_BACKGROUND": "Profile/Background.m локальный флаг доступности. Значение группы и публикация не проверены",
-    "SHOW_DELETED_BADGE": "Chat/Options.m текстовая отметка у отозванных сообщений, пока ячейка остаётся в чате",
+    "ENABLE_VOICE_SWAP": "Voice/Editor.m выбор файла с панели чата, экспорт M4A через iOS без отправки голосового",
+    "ENABLE_COMMENT_VOICE_SWAP": "Voice/Editor.m выбор файла с панели комментариев, экспорт M4A без публикации голосового",
     "EMBED_LINKS": "Post/Embed.h прямые ссылки на видео и фото в меню LarpTok. Встраивание зависит от получателя",
     **dict.fromkeys("FAKE_CHANGES FAKE_VERIFIED FOLLOWER_COUNT FOLLOWING_COUNT LIKES_COUNT".split(),
                     "Profile/Preview.m только локальный макет своего профиля"),
@@ -88,7 +89,7 @@ PARTIAL = {
     "INBOX_READ_ALL": "Chat/ReadAll.m чаты и загруженные группы уведомлений, без подтверждения сервера по уведомлениям",
     "ALWAYS_OPEN_SAFARI": "Post/ExternalLinks.m внешние ссылки из профиля, поиска и музыки. Приложение выбирает iOS",
     "MASS_UNFOLD": "Comments/Expand.m загружает ответы видимых веток при прокрутке, до 3 запросов на ветку и 12 в минуту",
-    "SMALL_EMOJI": "Comments/Expand.m меняет только локальное отображение эмодзи в чате",
+    "SMALL_EMOJI": "Chat/Emoji.h снимает признак увеличения при назначении свойств сообщения, передача получателю не подтверждена",
     "CONFIRM_PULL_REFRESH_FEED": "Feed/Refresh.m обрабатывает запросы во время жеста на главной и в подписках, отложенные вызовы не подтверждены",
     "CONFIRM_PULL_REFRESH_INBOX": "Feed/Refresh.m распознаёт только штатные заголовки MJRefreshHeader в сообщениях",
     "ALWAYS_PIP": "Player/PictureInPicture.m сохраняет включённый режим для старого механизма сброса",
@@ -97,7 +98,7 @@ PARTIAL = {
     "BLOCK_MOVIE_TOK": "Feed/Adapter.m проверяет рекламную метку и известные ссылки на карточки фильмов",
     "RAISE_VIDEO": "Comments/VideoPosition.h отключает уменьшение ролика при прозрачных комментариях. Вертикальный сдвиг не проверен",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
-    "CUSTOM_FONT": "Appearance/Font.m системный, восемь шрифтов и импорт TTF, OTF и TTC. Замена только для TUXLabel",
+    "CUSTOM_FONT": "Appearance/Font.m импорт и замена в восьми классах UILabel, включая форматированный текст. Остальные компоненты не охвачены",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
     "DOWNLOAD_PROFILE_BACKGROUND": "Profile/Background.m поддерживает фото в просмотре открытого профиля другого пользователя",
     "ADD_TRANSLATION": "Comments/Translate.h только текстовые комментарии, для которых доступен штатный перевод",
@@ -105,7 +106,6 @@ PARTIAL = {
     "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",
     "LIQUID_GLASS_TABBAR": "Glass/Glass.m системное стекло или размытие, заполнение фона требует визуальной проверки",
     "AUDIO_ONLY": "Player/PictureInPicture.m для поддерживаемых роликов ленты при выключенной блокировке приложения",
-    "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
     "PROFILE_INFO_BUTTON": "Profile/Profile.m кнопка при наличии места. Сохранение загруженных публичных историй с разрешённым экспортом",
 }
 

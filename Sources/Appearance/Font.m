@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "FontRuns.h"
 #import <CoreText/CoreText.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -167,6 +168,38 @@ static void notice(NSString *text) {
 }
 @end
 
+static UIFont *replacement(NSString *name, UIFont *font) {
+    if (![font isKindOfClass:UIFont.class]) return nil;
+    NSString *face = font.fontName.lowercaseString;
+    if ([face containsString:@"emoji"] || [face containsString:@"icon"] ||
+        [face containsString:@"symbol"] || [face containsString:@"dingbat"]) return nil;
+    UIFont *custom = [UIFont fontWithName:name size:font.pointSize];
+    UIFontDescriptorSymbolicTraits traits = font.fontDescriptor.symbolicTraits &
+        (UIFontDescriptorTraitBold | UIFontDescriptorTraitItalic);
+    if (!custom || !traits) return custom;
+    UIFontDescriptor *styled = [custom.fontDescriptor fontDescriptorWithSymbolicTraits:traits];
+    return styled ? [UIFont fontWithDescriptor:styled size:font.pointSize] : custom;
+}
+
+static BOOL installLabel(Class cls, NSString *name) {
+    if (![cls isSubclassOfClass:UILabel.class]) return NO;
+    SEL plain = @selector(setFont:), rich = @selector(setAttributedText:);
+    Method fontMethod = LTMethod(cls, plain, "v24@0:8@16");
+    Method textMethod = LTMethod(cls, rich, "v24@0:8@16");
+    if (!fontMethod || !textMethod) return NO;
+    void (*setFont)(id, SEL, id) = (void *)method_getImplementation(fontMethod);
+    void (*setRich)(id, SEL, id) = (void *)method_getImplementation(textMethod);
+    class_replaceMethod(cls, plain, imp_implementationWithBlock(^(UILabel *label, UIFont *font) {
+        setFont(label, plain, replacement(name, font) ?: font);
+    }), method_getTypeEncoding(fontMethod));
+    class_replaceMethod(cls, rich, imp_implementationWithBlock(^(UILabel *label, NSAttributedString *text) {
+        NSAttributedString *styled = LTFontRuns(text, NSFontAttributeName, NSAttachmentAttributeName,
+            label.font, ^id(id font) { return replacement(name, font); });
+        setRich(label, rich, styled);
+    }), method_getTypeEncoding(textMethod));
+    return YES;
+}
+
 void LTInstallFont(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     NSURL *url = importedFile();
@@ -189,16 +222,15 @@ void LTInstallFont(void) {
         for (NSArray *item in fonts()) if ([name isEqual:item[0]]) known = YES;
         if (!known) name = nil;
     }
-    Class cls = NSClassFromString(@"TUXLabel");
-    SEL sel = @selector(setFont:);
-    Method method = LTMethod(cls, sel, "v24@0:8@16");
-    if (!name.length || !method || ![UIFont fontWithName:name size:17]) {
+    if (!name.length || ![UIFont fontWithName:name size:17]) {
         LTRecord(@"font", -1);
         return;
     }
-    IMP prior = method_getImplementation(method);
-    class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id owner, UIFont *font) {
-        UIFont *custom = font ? [UIFont fontWithName:name size:font.pointSize] : nil;
-        ((void(*)(id, SEL, id))prior)(owner, sel, custom ?: font);
-    }), method_getTypeEncoding(method));
+    BOOL installed = NO;
+    for (NSString *label in @[@"AWEUserNameLabel", @"AWEPlayInteractionDescriptionLabel", @"AWEFoldingLabel",
+                              @"TTKPhotoModeBackdropLabel", @"TTKCommentTagLabel", @"TTKMusicCycleLoopLabel",
+                              @"TTKMutualConnectionLabel", @"TUXLabel"]) {
+        if (installLabel(NSClassFromString(label), name)) installed = YES;
+    }
+    if (!installed) LTRecord(@"font", -1);
 }

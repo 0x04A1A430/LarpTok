@@ -56,6 +56,10 @@ jobs:
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/warnings.m -framework Foundation -o /tmp/ltwarnings && /tmp/ltwarnings
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/tab_motion.c -o /tmp/lttabmotion && /tmp/lttabmotion
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/batches.m -framework Foundation -o /tmp/ltbatches && /tmp/ltbatches
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/end.m -framework Foundation -o /tmp/ltend && /tmp/ltend
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/font.m -framework Foundation -o /tmp/ltfont && /tmp/ltfont
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/emoji.m -framework Foundation -o /tmp/ltemoji && /tmp/ltemoji
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/account.m -framework Foundation -o /tmp/ltaccount && /tmp/ltaccount
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"

@@ -14,6 +14,7 @@
 @property(nonatomic, strong) UIButton *selectFile, *preview, *share;
 @property(nonatomic, strong) UIStackView *controls;
 @property(nonatomic) double duration;
+- (void)pick;
 @end
 
 static void removeClip(NSURL *url) {
@@ -229,12 +230,63 @@ static void removeClip(NSURL *url) {
 }
 @end
 
+static void openEditor(UIView *source) {
+    UIWindow *window = source.window;
+    UIViewController *top = LTTopController(window);
+    if ((source && (!window.isKeyWindow || ![source isDescendantOfView:top.viewIfLoaded])) ||
+        !top.viewIfLoaded.window.isKeyWindow || top.isBeingDismissed || top.isBeingPresented ||
+        [top isKindOfClass:UIAlertController.class] || [top isKindOfClass:UIDocumentPickerViewController.class] ||
+        ([top isKindOfClass:UINavigationController.class] &&
+         [((UINavigationController *)top).topViewController isKindOfClass:LTVoiceEditor.class])) return;
+    LTVoiceEditor *editor = [LTVoiceEditor new];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:editor];
+    BOOL pickImmediately = source != nil;
+    [top presentViewController:nav animated:YES completion:^{
+        if (pickImmediately && editor.view.window.isKeyWindow && !editor.presentedViewController) [editor pick];
+    }];
+}
+
+@interface LTVoiceShortcut : UITapGestureRecognizer <UIGestureRecognizerDelegate>
+@property(nonatomic, copy) NSString *option;
+@end
+
+@implementation LTVoiceShortcut
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+    return LTEnabled(self.option);
+}
+
+- (void)openFile {
+    if (self.state == UIGestureRecognizerStateRecognized && LTEnabled(self.option) && self.view.window)
+        openEditor(self.view);
+}
+@end
+
+static void installShortcut(NSString *className, NSString *option) {
+    Class cls = NSClassFromString(className);
+    BOOL supported = [cls isSubclassOfClass:UIView.class] && LTMethod(cls, @selector(didMoveToWindow), "v16@0:8");
+    LTRecord(option, supported ? 0 : -1);
+    if (!supported) return;
+    LTAfter(className, @"didMoveToWindow", ^(UIView *bar) {
+        if (!bar.window) return;
+        for (UIGestureRecognizer *item in bar.gestureRecognizers)
+            if ([item isKindOfClass:LTVoiceShortcut.class]) return;
+        // A single-finger hold belongs to the native recorder.
+        LTVoiceShortcut *tap = [LTVoiceShortcut new];
+        tap.option = option;
+        tap.delegate = tap;
+        tap.numberOfTouchesRequired = 2;
+        tap.cancelsTouchesInView = NO;
+        tap.delaysTouchesEnded = NO;
+        [tap addTarget:tap action:@selector(openFile)];
+        [bar addGestureRecognizer:tap];
+    });
+}
+
 void LTInstallVoiceEditor(void) {
+    installShortcut(@"TTKCommentPanelFakeInputBarView", @"comments.voiceFile");
+    installShortcut(@"_TtC17TikTokIMImplSwift18ChatInputStageView", @"chat.voiceFile");
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTVoiceEditor" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) {
-            UIViewController *top = LTTopController(nil);
-            if (!top.viewIfLoaded.window.isKeyWindow || [top isKindOfClass:UIAlertController.class]) return;
-            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[LTVoiceEditor new]];
-            [top presentViewController:nav animated:YES completion:nil];
+            openEditor(nil);
         }];
 }

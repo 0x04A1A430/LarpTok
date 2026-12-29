@@ -1,34 +1,42 @@
 #import "../Runtime.h"
 #import "../Runtime/Visibility.h"
 #import "Activity.h"
+#import "Emoji.h"
 
 static char recallKey;
 
 static void markRecalled(UIView *cell, BOOL reuse) {
-    UILabel *label = objc_getAssociatedObject(cell, &recallKey);
+    UIImageView *badge = objc_getAssociatedObject(cell, &recallKey);
     if (reuse || !LTEnabled(@"chat.recalled") || !LTFlag(LTObject(cell, @"message"), @"recalled") ||
         cell.bounds.size.width < 100 || cell.bounds.size.height < 22) {
-        label.hidden = YES;
+        badge.hidden = YES;
         return;
     }
-    if (!label) {
-        label = [UILabel new];
-        label.userInteractionEnabled = NO;
-        label.textAlignment = NSTextAlignmentCenter;
-        label.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-        label.backgroundColor = UIColor.secondarySystemBackgroundColor;
-        label.textColor = UIColor.secondaryLabelColor;
-        label.layer.cornerRadius = 9;
-        label.clipsToBounds = YES;
-        objc_setAssociatedObject(cell, &recallKey, label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [cell addSubview:label];
+    if (!badge) {
+        UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:12];
+        badge = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"trash" withConfiguration:size]];
+        badge.contentMode = UIViewContentModeCenter;
+        badge.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        badge.tintColor = UIColor.secondaryLabelColor;
+        badge.layer.cornerRadius = 10;
+        badge.clipsToBounds = YES;
+        badge.isAccessibilityElement = YES;
+        objc_setAssociatedObject(cell, &recallKey, badge, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [cell addSubview:badge];
     }
-    NSString *title = LTTitle(@"Отозвано", @"Recalled");
-    if (![label.text isEqual:title]) label.text = title;
-    CGFloat width = ceil(label.intrinsicContentSize.width) + 12;
-    label.frame = CGRectMake(CGRectGetMaxX(cell.bounds) - width - 6, CGRectGetMinY(cell.bounds) + 2, width, 18);
-    label.hidden = NO;
-    if (cell.subviews.lastObject != label) [cell bringSubviewToFront:label];
+    badge.accessibilityLabel = LTTitle(@"Отозвано", @"Recalled");
+    CGRect bounds = cell.bounds;
+    CGFloat x = CGRectGetMaxX(bounds) - 24, y = CGRectGetMidY(bounds) - 10;
+    UIView *bubble = LTObject(cell, @"gestureBubbleView") ?: LTObject(cell, @"mainContentView");
+    if ([bubble isKindOfClass:UIView.class] && [bubble isDescendantOfView:cell] && !CGRectIsEmpty(bubble.bounds)) {
+        CGRect rect = [bubble convertRect:bubble.bounds toView:cell];
+        if (CGRectGetMaxX(rect) + 24 <= CGRectGetMaxX(bounds)) x = CGRectGetMaxX(rect) + 4;
+        else if (CGRectGetMinX(rect) - 24 >= CGRectGetMinX(bounds)) x = CGRectGetMinX(rect) - 24;
+        y = MIN(CGRectGetMaxY(bounds) - 20, MAX(CGRectGetMinY(bounds), CGRectGetMidY(rect) - 10));
+    }
+    badge.frame = CGRectMake(round(x), round(y), 20, 20);
+    badge.hidden = NO;
+    if (cell.subviews.lastObject != badge) [cell bringSubviewToFront:badge];
 }
 
 void LTInstallChatOptions(void) {
@@ -37,6 +45,8 @@ void LTInstallChatOptions(void) {
     LTAfter(cell, @"prepareForReuse", ^(id view) { markRecalled(view, YES); });
     Class config = NSClassFromString(@"AWEIMConfigManager");
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    BOOL traits = LTInstallEmojiTraits(NSClassFromString(@"AWEIMCoreMessageUtil"), prefs);
+    LTRecord(@"chat.emojiTraits", traits ? 0 : -1);
     BOOL typing = LTOverrideFlag(config, @"enableReportTypingIndicator", @"chat.noTyping", NO, prefs);
     LTRecord(@"chat.noTyping", typing ? 0 : -1);
     BOOL dates = LTInstallActivityLabelsForClass(NSClassFromString(@"AWEIMActivityStatusModel"), prefs);

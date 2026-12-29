@@ -1,6 +1,11 @@
 import SwiftUI
 
 enum LTElements {
+    private static func voiceFileHint(_ t: LTLabels) -> String {
+        t("Коснитесь панели ввода двумя пальцами. Редактор извлечёт звук из видео или аудио для экспорта в M4A через iOS.",
+          "Tap the input bar with two fingers. Extract audio from a movie or audio file and share M4A through iOS.")
+    }
+
     static func section(_ t: LTLabels) -> LTSection {
         LTSection("elements", t("Действия", "Actions"), rows: [
             LTRow("menuEditor", t("Настроить меню загрузок", "Customize download menu")) {
@@ -75,9 +80,12 @@ enum LTElements {
                 LTOption("chat.saveMedia", t("Сохранить медиа в просмотре чата", "Save media in chat viewer"),
                          note: t("Вторая кнопка снизу, когда доступна штатная загрузка.", "Bottom shortcut when native download is available.")),
                 LTOption("chat.voice", t("Кнопка голосовых сообщений", "Voice message button")),
+                LTOption("chat.voiceFile", t("Аудио из файла в чате", "Audio from file in chat"),
+                         note: voiceFileHint(t)),
                 LTOption("chat.showStreak", t("Показывать серии с друзьями", "Show streaks with friends")),
                 LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
-                LTOption("chat.smallEmoji", t("Маленькие эмодзи на этом устройстве", "Small emoji on this device")),
+                LTOption("chat.smallEmoji", t("Маленькие эмодзи", "Small emoji"),
+                         note: t("Размер у получателя зависит от его версии приложения.", "The recipient’s app controls how emoji appear.")),
                 LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
                 LTOption("chat.report", t("Скрыть флажок в шапке личного чата", "Hide flag in direct chat header")),
                 LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
@@ -106,6 +114,8 @@ enum LTElements {
             .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), [
                 LTOption("comments.photoInput", t("Кнопка добавления фото", "Show photo button")),
                 LTOption("comments.voice", t("Кнопка голосового комментария", "Voice comment button")),
+                LTOption("comments.voiceFile", t("Аудио из файла в комментариях", "Audio from file in comments"),
+                         note: voiceFileHint(t)),
                 LTOption("comments.stickerInput", t("Панель стикеров", "Show sticker panel")),
                 LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos")),
                 LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button"))

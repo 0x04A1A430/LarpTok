@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "../Runtime/Visibility.h"
 #import "SpeedPanel.h"
+#import "End.h"
 extern void LTInstallPictureInPicture(void);
 
 static __weak UIViewController *feed;
@@ -16,6 +17,14 @@ static BOOL active(id player) {
     return model && (model == current || [LTObject(model, @"itemID") isEqual:LTObject(current, @"itemID")]);
 }
 
+static NSInteger endMode(void) {
+    return [NSUserDefaults.standardUserDefaults integerForKey:@"larptok.player.end"];
+}
+
+static void refreshEndMode(void) {
+    LTSetSinglePlay(endMode() == 1 && active(currentPlayer) ? currentPlayer : nil);
+}
+
 static void applyRate(id player, BOOL reset) {
     if (!active(player)) return;
     BOOL enabled = LTEnabled(@"player.enabled");
@@ -26,6 +35,19 @@ static void applyRate(id player, BOOL reset) {
 }
 
 static void installPlayer(Class cls) {
+    BOOL singlePlay = LTInstallSinglePlay(cls);
+    SEL leave = NSSelectorFromString(@"containerDidEndDisplaying");
+    Method endDisplay = LTMethod(cls, leave, "v16@0:8");
+    if (endDisplay) {
+        IMP original = method_getImplementation(endDisplay);
+        class_replaceMethod(cls, leave, imp_implementationWithBlock(^(id player) {
+            if (player == currentPlayer) {
+                currentPlayer = nil;
+                LTSetSinglePlay(nil);
+            }
+            ((void(*)(id,SEL))original)(player, leave);
+        }), method_getTypeEncoding(endDisplay));
+    }
     SEL display = NSSelectorFromString(@"containerDidFullyDisplayWithReason:");
     Method m = LTMethod(cls, display, "v24@0:8q16");
     LTRecord(@"player.display", m ? 0 : -1);
@@ -34,8 +56,10 @@ static void installPlayer(Class cls) {
         IMP replacement = imp_implementationWithBlock(^(id player, NSInteger reason) {
             ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
             currentPlayer = player;
+            refreshEndMode();
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!active(player)) return;
+                refreshEndMode();
                 LTRecord(@"player.display", 1);
                 applyRate(player, NO);
             });
@@ -57,19 +81,34 @@ static void installPlayer(Class cls) {
         });
         class_replaceMethod(cls, speed, replacement, method_getTypeEncoding(m));
     }
+    SEL willLoop = NSSelectorFromString(@"playerWillLoopPlaying:");
+    m = LTMethod(cls, willLoop, "v24@0:8@16");
+    SEL pause = NSSelectorFromString(@"pause");
+    Method pauseMethod = LTMethod(cls, pause, "B16@0:8");
+    if (m && pauseMethod) {
+        IMP prior = method_getImplementation(m);
+        class_replaceMethod(cls, willLoop, imp_implementationWithBlock(^(id player, id event) {
+            if (NSThread.isMainThread && active(player) && endMode() == 1) {
+                if (((BOOL(*)(id, SEL))method_getImplementation(pauseMethod))(player, pause))
+                    LTRecord(@"player.end", 1);
+            }
+            ((void(*)(id, SEL, id))prior)(player, willLoop, event);
+        }), method_getTypeEncoding(m));
+    }
     SEL loop = NSSelectorFromString(@"playerDidLoopPlaying:");
     m = LTMethod(cls, loop, "v24@0:8@16");
-    LTRecord(@"player.end", m ? 0 : -1);
+    LTRecord(@"player.end", m || singlePlay ? 0 : -1);
     if (m) {
         IMP prior = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^(id player, id event) {
+            BOOL advance = endMode() == 2;
             ((void(*)(id, SEL, id))prior)(player, loop, event);
+            if (!advance) return;
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!active(player) || feed.presentedViewController) return;
+                if (endMode() != 2) return;
                 LTRecord(@"player.end", 1);
-                NSInteger mode = [NSUserDefaults.standardUserDefaults integerForKey:@"larptok.player.end"];
-                if (mode != 1 && mode != 2) return;
-                SEL action = NSSelectorFromString(mode == 1 ? @"pause" : @"scrollToNextVideo");
+                SEL action = NSSelectorFromString(@"scrollToNextVideo");
                 Method handler = LTMethod(feed.class, action, "v16@0:8");
                 if (handler) ((void(*)(id, SEL))method_getImplementation(handler))(feed, action);
             });
@@ -156,9 +195,22 @@ void LTInstallPlayer(void) {
     LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;
-        if (controller.viewIfLoaded.window) feed = controller;
+        if (controller.viewIfLoaded.window) {
+            feed = controller;
+            refreshEndMode();
+        }
     });
     installPlayer(NSClassFromString(@"TTKMediaVideoPlayerController"));
+    __block NSInteger lastMode = endMode();
+    [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification
+        object:NSUserDefaults.standardUserDefaults queue:nil usingBlock:^(NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSInteger mode = endMode();
+                if (lastMode == mode) return;
+                lastMode = mode;
+                refreshEndMode();
+            });
+        }];
     LTInstallSpeedPanel();
     installGestures();
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTPlayerChanged" object:nil
