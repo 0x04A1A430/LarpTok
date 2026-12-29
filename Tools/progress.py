@@ -28,16 +28,18 @@ IMPLEMENTATIONS = {
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE PROGRESS_BAR START_FYP_IN_FOLLOWING""",
     "Stories/Stories.m": "DISABLE_STORY_DOUBLE_TAP LOOP_STORY_VIDEOS STOP_STORY_PHOTO_ADVANCE",
-    "Comments/Comments.m": "COPY_WITHOUT_USERNAME ENABLE_COMMENT_FLAGS MULTI_EMOJI TRANSPARENT_COMMENTS ENABLE_STICKER_DOWNLOAD",
+    "Comments/Comments.m": "COPY_WITHOUT_USERNAME ENABLE_COMMENT_FLAGS MULTI_EMOJI TRANSPARENT_COMMENTS ENABLE_STICKER_DOWNLOAD DISABLE_COMMENT_TOOLTIP",
+    "Post/Quality.m": "UPLOAD_HD",
+    "Player/Playback.swift": "PLAYBACK_SPEED_SCREEN",
     "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
     "Profile/Profile.m": "PROFILE_COPY PROFILE_SAVE USER_POST_COUNT",
     "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL DISABLE_FILTERING_FRIEND_POSTS
-        BLOCK_SHOP_ADS BLOCK_SHOP_VIDEOS
+        BLOCK_SHOP_ADS BLOCK_SHOP_VIDEOS FILTER_LOCATIONS
         SKIP_RECOMMENDED DISABLE_REWARDS_ADS BLOCK_POI
         DISABLE_LIVE DURATION_FILTER DURATION_MAX DURATION_MIN HIDE_ADS HIDE_PHOTO_POSTS
         MIN_LIKES MIN_VIEWS WORD_BLOCKLIST""",
     "Feed/Elements.m": """HIDE_ACTIVITY_STATUS HIDE_STREAK_PET DISABLE_VISUAL_SEARCH_TAG
-        UI_BUTTON SHOW_HIDE_ELEMENTS FEED_LAYOUT
+        UI_BUTTON SHOW_HIDE_ELEMENTS FEED_LAYOUT HIDE_REPORT_BUTTON PULL_TO_CAMERA DISABLE_SURVEY REMOVE_TIKTOK_AI_BUTTON
         HIDE_FEED_AUDIO_TITLE HIDE_FEED_AVATAR HIDE_FEED_CAPTION HIDE_FEED_COMMENT
         HIDE_FEED_FAVORITE HIDE_FEED_LIKE HIDE_FEED_LIVE_BUTTON HIDE_FEED_MUSIC HIDE_FEED_SEARCH_BUTTON
         HIDE_FEED_SHARE HIDE_FEED_TAKO HIDE_FEED_TOP_TABS HIDE_FEED_USERNAME HIDE_PLAY_PAUSE REMOVE_PENDANT
@@ -62,16 +64,16 @@ PARTIAL = {
     "RAISE_VIDEO": "Comments/VideoPosition.h отключает уменьшение ролика при прозрачных комментариях. Вертикальный сдвиг не проверен",
     "LIQUID_GLASS_TABBAR_DEFERRED_SWITCH": "Glass/Layouts.m включает флаг TikTok. Для собственной панели анимация не подтверждена",
     "BLOCK_TCM": "Фильтруются положительные TCMOrderID, принадлежность к рекламе приложений не доказана",
-    "CUSTOM_FONT": "Импорт TTF, OTF и TTC для TUXLabel. Не охватывает все надписи",
+    "CUSTOM_FONT": "Appearance/Font.m системный, восемь шрифтов и импорт TTF, OTF и TTC. Замена только для TUXLabel",
     "IPHONE_DUO_LAYOUT_SCHEME_D": "Флаг раскладки ленты, без отдельной боковой панели",
     "SHARE_PANEL_ITEMS": "Post/SharePanel.m добавляет кнопку с действиями на панели, без встраивания в штатные ряды",
     "DOWNLOAD_PROFILE_BACKGROUND": "Profile/Background.m поддерживает фото в просмотре открытого профиля другого пользователя",
-    "DISABLE_COMMENT_TOOLTIP": "Только подсказка о двойном касании",
-    "HIDE_REPOSTS": "Без разграничения по разделам ленты",
+    "ADD_TRANSLATION": "Comments/Translate.h только текстовые комментарии, для которых доступен штатный перевод",
+    "HIDE_REPOSTS": "Feed/Adapter.m подписки и друзья, только при наличии разных ID автора и источника репоста",
     "HIDE_COMMISSION_POSTS": "Feed/Adapter.m проверяет известные русские и английские пометки о комиссии",
     "LIQUID_GLASS_TABBAR": "Размытие UIKit, заполнение фона требует проверки",
     "SHOW_ALL_TABS": "Только SwiftUI, состав скрытых вкладок отличается",
-    "PLAYBACK_SPEED_SCREEN": "Без аудиорежима",
+    "AUDIO_ONLY": "Player/PictureInPicture.m для поддерживаемых роликов ленты при выключенной блокировке приложения",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
     "PROFILE_INFO_BUTTON": "Информация через меню мода, сохранение историй отсутствует",
 }

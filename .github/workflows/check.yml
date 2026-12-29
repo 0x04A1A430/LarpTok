@@ -11,6 +11,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/removed.m Sources/Feed/Rules.c -framework Foundation -o /tmp/ltremoved && /tmp/ltremoved
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/position.m -framework Foundation -o /tmp/ltposition && /tmp/ltposition
+      - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/locations.m -framework Foundation -o /tmp/ltlocations && /tmp/ltlocations
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/visibility.m -framework Foundation -o /tmp/ltvisibility && /tmp/ltvisibility
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/audio.m -framework Foundation -o /tmp/ltaudio && /tmp/ltaudio
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/filenames.m -framework Foundation -o /tmp/ltnames && /tmp/ltnames
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/Menu.m Tests/menu.m -framework Foundation -o /tmp/ltmenu && /tmp/ltmenu
       - run: clang -fobjc-arc -Wall -Wextra -Werror Sources/Post/VideoSource.m Sources/Post/PostContext.m Tests/post.m -framework Foundation -o /tmp/ltpost && /tmp/ltpost
