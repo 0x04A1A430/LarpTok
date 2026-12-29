@@ -63,7 +63,11 @@ static int64_t day(NSUserDefaults *prefs, NSString *key, BOOL end) {
     return (int64_t)date.timeIntervalSince1970;
 }
 
-static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selection) {
+static NSUInteger disclosureMask(NSString *location) {
+    return LTDisclosureFilters(location, LTEnabled(@"feed.reposts"), LTEnabled(@"display.commission"), LTEnabled(@"display.movieAds"));
+}
+
+static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selection, NSUInteger mask, BOOL report) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     if (![items isKindOfClass:NSArray.class] || !LTFilterLocation(prefs, location)) return items;
     NSString *words = normalized([prefs stringForKey:@"larptok.feed.words"]);
@@ -75,15 +79,15 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         .sounds = sounds.UTF8String,
         .hideAI = [prefs boolForKey:@"larptok.feed.ai"],
         .hideAds = [prefs boolForKey:@"larptok.feed.ads"],
-        .hideReposts = LTRepostLocation(location) && [prefs boolForKey:@"larptok.feed.reposts"],
+        .hideReposts = (mask & LTFilterReposts) != 0,
         .hideRewards = LTEnabled(@"display.rewards"),
         .hideRecommendations = LTEnabled(@"display.recommendations"),
         .hideTCM = LTEnabled(@"display.tcm"),
         .hidePOI = LTEnabled(@"display.poi"),
         .hideShopAds = LTEnabled(@"display.shopAds"),
         .hideShopVideos = LTEnabled(@"display.shopVideos"),
-        .hideCommission = LTEnabled(@"display.commission"),
-        .hideMovieAds = LTEnabled(@"display.movieAds"),
+        .hideCommission = (mask & LTFilterCommission) != 0,
+        .hideMovieAds = (mask & LTFilterMovieAds) != 0,
         .after = day(prefs, @"larptok.feed.from", NO),
         .before = day(prefs, @"larptok.feed.until", YES),
         .minSeconds = [prefs integerForKey:@"larptok.feed.minSeconds"],
@@ -143,15 +147,17 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
             .photo = (rules.hidePhotos || checkShop) && LTFlag(item, @"isPhotoClip"),
             .live = (rules.hideLive || checkShop) && LTFlag(item, @"isLive")
         };
-        if (LTCountRemoved(removed, rules, post)) [hidden addIndex:current];
+        if (report ? LTCountRemoved(removed, rules, post) : LTShouldHide(rules, post)) [hidden addIndex:current];
     }
-    LTStoreRemoved(prefs, removed);
-    LTFeedReport(examined, hidden.count);
-    if (examined) LTRecord(@"feed.checked", examined);
-    if (hidden.count) LTRecord(@"feed.hidden", hidden.count);
+    if (report) {
+        LTStoreRemoved(prefs, removed);
+        LTFeedReport(examined, hidden.count);
+        if (examined) LTRecord(@"feed.checked", examined);
+        if (hidden.count) LTRecord(@"feed.hidden", hidden.count);
+    }
     if (!hidden.count) return items;
     if (selection) *selection = LTShiftSelection(*selection, hidden);
-    LTRecord(location, (NSInteger)hidden.count);
+    if (report) LTRecord(location, (NSInteger)hidden.count);
     NSMutableArray *visible = [items mutableCopy];
     [visible removeObjectsAtIndexes:hidden];
     return visible;
@@ -166,7 +172,8 @@ static void setList(id object, SEL selector, NSArray *items) {
     BOOL social = [response isKindOfClass:NSClassFromString(@"TTKFriendsFeedResponseModel")] ||
         [response isKindOfClass:NSClassFromString(@"AWESmartFeedResponseModel")] ||
         [response isKindOfClass:NSClassFromString(@"_TtC14TikTokFeedImpl26FollowingFeedInnerResponse")];
-    original(object, selector, social ? items : filtered(items, @"feed.forYou", NULL));
+    original(object, selector, social ? items : filtered(items, @"feed.forYou", NULL,
+        disclosureMask(@"feed.forYou"), YES));
 }
 
 static void installResponse(NSString *name, NSString *getter, NSString *location) {
@@ -193,10 +200,11 @@ static void installResponse(NSString *name, NSString *getter, NSString *location
                     if (snapshot[i] != [items objectAtIndex:i]) { same = NO; break; }
                 }
             }
-            if (!same) {
+            NSUInteger mask = disclosureMask(location);
+            if (!same || [cache[1] unsignedIntegerValue] != mask) {
                 snapshot = [items copy];
-                NSArray *visible = [filtered(snapshot, location, NULL) copy];
-                cache = @[snapshot, visible];
+                NSArray *visible = [filtered(snapshot, location, NULL, mask, !same) copy];
+                cache = @[snapshot, @(mask), visible];
                 objc_setAssociatedObject(response, &cacheKey, cache, OBJC_ASSOCIATION_RETAIN);
             }
             if (snapshot == cache.lastObject) return items;
@@ -222,7 +230,8 @@ static void installChat(NSString *name) {
         NSInteger selected = ((NSInteger (*)(id, SEL))method_getImplementation(getter))(owner, read);
         if (selected < 0 || (NSUInteger)selected >= items.count) { prior(owner, setter, items); return; }
         NSInteger position = selected;
-        NSArray *visible = filtered(items, @"feed.chat", &position);
+        NSArray *visible = filtered(items, @"feed.chat", &position,
+            disclosureMask(@"feed.chat"), YES);
         if (position != selected) ((void (*)(id, SEL, NSInteger))method_getImplementation(update))(owner, write, position);
         prior(owner, setter, visible);
     }), method_getTypeEncoding(method));

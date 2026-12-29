@@ -11,6 +11,12 @@ int main(void) {
         assert(LTFilterLocation(prefs, @"feed.following"));
         assert(LTFilterLocation(prefs, @"feed.friends"));
         assert(LTRepostLocation(@"feed.following") && LTRepostLocation(@"feed.friends"));
+        assert(LTDisclosureFilters(@"feed.following", YES, NO, NO) == LTFilterReposts);
+        assert(LTDisclosureFilters(@"feed.friends", YES, NO, NO) == LTFilterReposts);
+        assert(!LTDisclosureFilters(@"feed.profiles", YES, NO, NO));
+        assert(LTDisclosureFilters(@"feed.friends", YES, NO, YES) == (LTFilterReposts | LTFilterMovieAds));
+        assert(LTDisclosureFilters(@"feed.friends", NO, NO, YES) == LTFilterMovieAds);
+        assert(LTDisclosureFilters(@"feed.forYou", YES, YES, NO) == LTFilterCommission);
         assert(!LTRepostLocation(@"feed.profiles") && !LTRepostLocation(@"feed.forYou"));
         assert(LTRepostByOther(@"45", @46));
         assert(!LTRepostByOther(@45, @"45"));

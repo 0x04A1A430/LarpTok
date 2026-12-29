@@ -7,6 +7,9 @@
 @property(nonatomic, copy) NSString *recentRepostedUid, *repostedItemId;
 @property(nonatomic, copy) NSString *appID, *appName, *openURL, *deepLink;
 @property(nonatomic, copy) NSArray *i18nAnchors;
+@property(nonatomic, copy) NSArray *actions;
+@property(nonatomic, copy) NSString *schema, *webURL;
+@property(nonatomic, strong) LTFeedFixture *adLinkModel;
 @property(nonatomic, copy) NSArray *hybridLabels;
 @property(nonatomic, strong) LTFeedFixture *i18nAnchorsExtras, *tips, *panelTopDisclosureLabel;
 @property(nonatomic, copy) NSString *keyID, *displayText;
@@ -49,8 +52,14 @@ static void checkFeedSignals(void) {
     item.upvoteReason.itemId = 433;
     assert(!LTFeedRepost(item, author));
     item.recentRepostedUid = @"24";
+    item.upvoteReason.itemId = 434;
     item.repostedItemId = @"433";
     assert(!LTFeedRepost(item, author));
+    item.upvoteReason.itemId = 433;
+    assert(LTFeedRepost(item, author));
+    item.upvoteReason.userId = 23;
+    assert(!LTFeedRepost(item, author));
+    item.upvoteReason.userId = 24;
     item.repostedItemId = @"432";
     assert(LTFeedRepost(item, author));
     item.recentRepostedUid = @"23";
@@ -87,6 +96,18 @@ static void checkFeedSignals(void) {
     assert(LTMoviePromotion(item, nil));
     anchor.deepLink = @"aweme://topic/movie/search";
     assert(!LTMoviePromotion(item, nil));
+    LTFeedFixture *action = [LTFeedFixture new];
+    anchor.actions = @[action];
+    action.schema = @"aweme://topic/movie/search?movie_id=123";
+    assert(!LTMoviePromotion(item, nil));
+    action.schema = @"aweme://topic/movie?movie_id=0";
+    assert(!LTMoviePromotion(item, nil));
+    action.schema = @"aweme://topic/movie?movie_id=123";
+    assert(LTMoviePromotion(item, nil));
+    anchor.actions = nil;
+    item.adLinkModel = [LTFeedFixture new];
+    item.adLinkModel.webURL = @"aweme://topic/movie/info/456";
+    assert(LTMoviePromotion(item, nil));
 }
 
 int main(void) {

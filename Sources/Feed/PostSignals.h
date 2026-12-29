@@ -24,16 +24,18 @@ static inline BOOL LTFeedRepost(id item, id author) {
     // Recent upvotes also occur on original posts. Require the repost wrapper
     // and a matching post before using the recent reposter as a fallback.
     NSString *itemID = LTFeedIdentifier(LTObject(item, @"itemID"));
+    NSString *originalID = LTFeedIdentifier(LTObject(item, @"repostedItemId"));
     NSString *recent = LTFeedIdentifier(LTObject(item, @"recentRepostedUid"));
-    if (recent && [itemID isEqual:LTFeedIdentifier(LTObject(item, @"repostedItemId"))])
-        return LTRepostByOther(owner, recent);
+    BOOL recentMatch = [itemID isEqual:originalID] && LTRepostByOther(owner, recent);
     id reason = LTObject(item, @"upvoteReason");
     SEL user = NSSelectorFromString(@"userId"), post = NSSelectorFromString(@"itemId");
     Method uid = LTMethod(object_getClass(reason), user, "q16@0:8");
     Method pid = LTMethod(object_getClass(reason), post, "q16@0:8");
-    if (!uid || !pid) return NO;
+    if (!uid || !pid) return recentMatch;
     int64_t postID = ((int64_t (*)(id, SEL))method_getImplementation(pid))(reason, post);
-    if (postID <= 0 || ![itemID isEqual:@(postID).stringValue]) return NO;
+    // A wrapper and the original video can have distinct identifiers.
+    NSString *target = @(postID).stringValue;
+    if (postID <= 0 || (![itemID isEqual:target] && ![originalID isEqual:target])) return recentMatch;
     int64_t userID = ((int64_t (*)(id, SEL))method_getImplementation(uid))(reason, user);
     return userID > 0 && LTRepostByOther(owner, @(userID));
 }
@@ -97,22 +99,37 @@ static inline BOOL LTAppPromotion(id ad) {
 }
 
 static inline BOOL LTMovieDestination(id value) {
+    if ([value isKindOfClass:NSURL.class]) value = [value absoluteString];
     if (![value isKindOfClass:NSString.class] || [value length] > 4096) return NO;
-    return LTMovieRoute([value UTF8String]);
+    const char *route = [value UTF8String];
+    if (!route || strlen(route) != [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) return NO;
+    if (LTMovieRoute(route)) return YES;
+    if (![value hasPrefix:@"aweme://topic/movie"]) return NO;
+    NSURLComponents *url = [NSURLComponents componentsWithString:value];
+    if (![@[@"/movie", @"/movie/", @"/movie/info", @"/movie/info/"] containsObject:url.path]) return NO;
+    for (NSURLQueryItem *part in url.queryItems)
+        if ([part.name.lowercaseString isEqual:@"movie_id"] && LTFeedIdentifier(part.value)) return YES;
+    return NO;
+}
+
+static inline BOOL LTMovieLink(id link) {
+    return LTMovieDestination(LTObject(link, @"openURL")) || LTMovieDestination(LTObject(link, @"webURL"));
 }
 
 static inline BOOL LTMoviePromotion(id item, id ad) {
-    id anchorInfo = LTObject(item, @"anchorInfo");
-    if (LTMovieDestination(LTObject(ad, @"openURL")) ||
-        LTMovieDestination(LTObject(LTObject(ad, @"linkModel"), @"openURL")) ||
-        LTMovieDestination(LTObject(anchorInfo, @"openURL"))) return YES;
+    if (LTMovieLink(ad) || LTMovieLink(LTObject(ad, @"linkModel")) ||
+        LTMovieLink(LTObject(item, @"adLinkModel")) || LTMovieLink(LTObject(item, @"anchorInfo"))) return YES;
     id anchors = LTObject(item, @"i18nAnchors");
     if (![anchors isKindOfClass:NSArray.class]) return NO;
     for (id anchor in anchors) {
         if (LTMovieDestination(LTObject(anchor, @"schema")) ||
             LTMovieDestination(LTObject(anchor, @"deepLink")) ||
-            LTMovieDestination(LTObject(anchor, @"url")) ||
+            LTMovieDestination(LTObject(anchor, @"universalLink")) ||
             LTMovieDestination(LTObject(LTObject(anchor, @"anchorStrongModel"), @"schema"))) return YES;
+        id actions = LTObject(anchor, @"actions");
+        if ([actions isKindOfClass:NSArray.class])
+            for (id action in actions)
+                if (LTMovieDestination(LTObject(action, @"schema"))) return YES;
     }
     return NO;
 }

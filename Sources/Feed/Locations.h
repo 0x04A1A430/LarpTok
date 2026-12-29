@@ -16,6 +16,18 @@ static inline BOOL LTRepostLocation(NSString *location) {
     return [location isEqual:@"feed.following"] || [location isEqual:@"feed.friends"];
 }
 
+enum {
+    LTFilterReposts = 1, LTFilterCommission = 2, LTFilterMovieAds = 4
+};
+
+static inline NSUInteger LTDisclosureFilters(NSString *location, BOOL reposts, BOOL commission, BOOL movies) {
+    NSUInteger mask = 0;
+    if (LTRepostLocation(location) && reposts) mask |= LTFilterReposts;
+    if (commission) mask |= LTFilterCommission;
+    if (movies) mask |= LTFilterMovieAds;
+    return mask;
+}
+
 static inline BOOL LTRepostByOther(id author, id sharer) {
     if ([author isKindOfClass:NSNumber.class]) author = [author stringValue];
     if ([sharer isKindOfClass:NSNumber.class]) sharer = [sharer stringValue];
