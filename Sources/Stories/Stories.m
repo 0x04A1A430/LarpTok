@@ -1,6 +1,9 @@
 #import "../Runtime.h"
 
+extern void LTInstallStoryButton(void);
+
 void LTInstallStories(void) {
+    LTInstallStoryButton();
     Class gestures = NSClassFromString(@"TTKStoryFeedGestureManager");
     SEL tap = NSSelectorFromString(@"onDoubleTap:");
     Method m = LTMethod(gestures, tap, "v24@0:8@16");

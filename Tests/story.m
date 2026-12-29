@@ -1,0 +1,52 @@
+#import "../Sources/Stories/StoryModel.h"
+#include <assert.h>
+
+// Use the arm64 iOS "B" getter encoding even on Intel macOS.
+@interface LTStoryFixture : NSObject
+@property(nonatomic) _Bool isPrivate, isNotPublic, isFriendVisible, deleted, isDraggingInProgress;
+@property(nonatomic, strong) id currentDisplayingAweme, dataService, collectionViewService;
+@end
+@implementation LTStoryFixture
+@end
+
+@interface AWEAwemeModel : NSObject
+@property(nonatomic, strong) id status;
+@end
+@implementation AWEAwemeModel
+@end
+
+int main(void) {
+    @autoreleasepool {
+        LTStoryFixture *controller = [LTStoryFixture new];
+        LTStoryFixture *collection = [LTStoryFixture new];
+        LTStoryFixture *data = [LTStoryFixture new];
+        LTStoryFixture *flags = [LTStoryFixture new];
+        AWEAwemeModel *post = [AWEAwemeModel new];
+        data.currentDisplayingAweme = post;
+        controller.dataService = data;
+        post.status = flags;
+        assert(!LTCurrentPublicStory(controller));
+        controller.collectionViewService = collection;
+        post.status = nil;
+        assert(!LTCurrentPublicStory(controller));
+        post.status = [NSObject new];
+        assert(!LTCurrentPublicStory(controller));
+        post.status = flags;
+        assert(LTCurrentPublicStory(controller) == post);
+        for (NSString *key in @[@"isPrivate", @"isNotPublic", @"isFriendVisible", @"deleted"]) {
+            [flags setValue:@YES forKey:key];
+            assert(!LTCurrentPublicStory(controller));
+            [flags setValue:@NO forKey:key];
+        }
+        collection.isDraggingInProgress = YES;
+        assert(!LTCurrentPublicStory(controller));
+        collection.isDraggingInProgress = NO;
+        controller.dataService = nil;
+        collection.dataService = data;
+        assert(LTCurrentPublicStory(controller) == post);
+        data.currentDisplayingAweme = [NSObject new];
+        assert(!LTCurrentPublicStory(controller));
+        data.currentDisplayingAweme = nil;
+        assert(!LTCurrentPublicStory(controller));
+    }
+}
