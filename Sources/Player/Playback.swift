@@ -14,9 +14,7 @@ struct LTPlayback: View {
         return LTSection("player", text("Плеер", "Player"), "play.circle", rows: [
             LTRow("speed", title + text(" скорость повтор прокрутка свайп лайк",
                                         " speed loop auto scroll swipe like")) {
-                NavigationLink(destination: LTPlayback(t: text)) {
-                    Label(title, systemImage: "speedometer")
-                }
+                LTPlayback(t: text)
             }
         ])
     }

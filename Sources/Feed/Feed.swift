@@ -27,9 +27,7 @@ enum LTFeed {
             },
             LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ TikTok Shop сообщения",
                                           " words authors countries likes views photos live date duration sound ads reposts AI TikTok Shop chats")) {
-                NavigationLink(destination: LTFeedSettings(text: text)) {
-                    Label(title, systemImage: "line.horizontal.3.decrease.circle")
-                }
+                LTFeedSettings(text: text)
             }
         ])
     }

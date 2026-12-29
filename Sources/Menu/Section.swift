@@ -25,25 +25,23 @@ struct LTSection: Identifiable {
 struct LTRow: Identifiable {
     let id: String
     let title: String
-    let control: AnyView
+    let control: AnyView?
+    let options: [LTOption]
+    let heading: String?
 
     init<V: View>(_ id: String, _ title: String, @ViewBuilder control: () -> V) {
         self.id = id
         self.title = title
+        self.options = []
+        self.heading = nil
         self.control = AnyView(control())
     }
-}
 
-extension LTSection {
-    static func filtered(_ modules: [LTSection], query: String, showAll: Bool) -> [LTSection] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return modules.compactMap { section in
-            if section.experimental && !showAll { return nil }
-            if term.isEmpty || section.title.localizedCaseInsensitiveContains(term) { return section }
-            let rows = section.rows.filter { $0.title.localizedCaseInsensitiveContains(term) }
-            guard !rows.isEmpty else { return nil }
-            return LTSection(section.id, section.title, section.icon,
-                             experimental: section.experimental, rows: rows)
-        }
+    init(_ id: String, _ title: String, options: [LTOption], heading: String) {
+        self.id = id
+        self.title = title
+        self.options = options
+        self.heading = heading
+        self.control = nil
     }
 }

@@ -30,12 +30,6 @@ struct LTOptionSwitch: View {
 extension LTRow {
     static func options(_ id: String, _ title: String, _ icon: String, _ choices: [LTOption]) -> LTRow {
         let search = ([title] + choices.map(\.title)).joined(separator: " ")
-        return LTRow(id, search) {
-            NavigationLink(destination: Form {
-                ForEach(choices) { option in LTOptionSwitch(option: option) }
-            }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)) {
-                Label(title, systemImage: icon)
-            }
-        }
+        return LTRow(id, search, options: choices, heading: title)
     }
 }
