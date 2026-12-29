@@ -11,6 +11,20 @@ enum LTFeed {
                     Label(text("Текущий пост", "Current post"), systemImage: "doc.on.doc")
                 }
             },
+            LTRow("profile", text("Профиль автора био аватар", "Creator profile bio avatar")) {
+                Button {
+                    NotificationCenter.default.post(name: Notification.Name("LTProfileInfo"), object: nil)
+                } label: {
+                    Label(text("Информация о профиле", "Profile info"), systemImage: "person.crop.circle")
+                }
+            },
+            LTRow("budget", text("Дневной лимит ленты отсрочка", "Daily feed limit snooze")) {
+                Button {
+                    NotificationCenter.default.post(name: Notification.Name("LTLimitSettings"), object: nil)
+                } label: {
+                    Label(text("Дневной лимит", "Daily limit"), systemImage: "hourglass")
+                }
+            },
             LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ",
                                           " words authors countries likes views photos live date duration sound ads reposts AI")) {
                 NavigationLink(destination: LTFeedSettings(text: text)) {

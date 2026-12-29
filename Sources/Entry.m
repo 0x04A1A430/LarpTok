@@ -7,6 +7,8 @@ extern void LTInstallElements(void);
 extern void LTInstallConfirmations(void);
 extern void LTInstallPlayer(void);
 extern void LTInstallPost(void);
+extern void LTInstallLimit(void);
+extern void LTInstallProfile(void);
 
 @interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
 @end
@@ -48,6 +50,8 @@ static void LTStart(void) {
             LTInstallConfirmations();
             LTInstallPlayer();
             LTInstallPost();
+            LTInstallLimit();
+            LTInstallProfile();
         }
         [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

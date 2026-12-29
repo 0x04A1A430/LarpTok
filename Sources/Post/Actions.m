@@ -96,17 +96,9 @@ void LTInstallPost(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTCurrentPost" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             UIViewController *feed = visibleFeed;
-            UIWindow *window = feed.viewIfLoaded.window;
-            if (!window) {
-                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-                    if (![scene isKindOfClass:UIWindowScene.class] ||
-                        scene.activationState != UISceneActivationStateForegroundActive) continue;
-                    for (UIWindow *w in ((UIWindowScene *)scene).windows) if (w.isKeyWindow) window = w;
-                }
-            }
-            UIViewController *presenter = window.rootViewController;
-            while (presenter.presentedViewController) presenter = presenter.presentedViewController;
-            id post = feed.viewIfLoaded.window ? LTObject(feed, @"currentAweme") : nil;
+            UIViewController *presenter = LTTopController(feed.viewIfLoaded.window);
+            id post = feed.viewIfLoaded.window && LTFlag(feed, @"isCurrentFeedVCEqualsSelf")
+                ? LTObject(feed, @"currentAweme") : nil;
             LTRecord(@"post.read", post ? 1 : 0);
             if (presenter) showPost(presenter, post);
         }];

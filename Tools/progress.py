@@ -7,6 +7,8 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
+    "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
+    "Profile/Profile.m": "PROFILE_COPY PROFILE_SAVE USER_POST_COUNT",
     "Feed/Adapter.m": """AUTHOR_BLOCKLIST BLOCK_AI_GENERATED COUNTRY_FILTER DATE_FILTER DATE_UNTIL
         DISABLE_LIVE DURATION_FILTER DURATION_MAX DURATION_MIN HIDE_ADS HIDE_PHOTO_POSTS
         MIN_LIKES MIN_VIEWS WORD_BLOCKLIST""",
@@ -29,7 +31,7 @@ PARTIAL = {
     "PLAYBACK_SPEED_SCREEN": "Без аудиорежима",
     "SPEED_3X": "В меню мода, без системного меню долгого нажатия",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
-    "PROFILE_COPY": "Из меню поста, без долгого нажатия в профиле",
+    "PROFILE_INFO_BUTTON": "Информация через меню мода, сохранение историй отсутствует",
     "UPLOAD_DATE": "В информации о посте, без подписи поверх видео",
 }
 

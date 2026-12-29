@@ -3,6 +3,10 @@ import SwiftUI
 enum LTElements {
     static func section(_ t: LTLabels) -> LTSection {
         LTSection("elements", t("Действия", "Actions"), "hand.tap", rows: [
+            .options("profile", t("Долгое нажатие в профиле", "Long press in profile"), "person.crop.circle", [
+                LTOption("profile.copy", t("Копировать био", "Copy bio")),
+                LTOption("profile.save", t("Сохранить аватар", "Save avatar"))
+            ]),
             .options("hide", t("Скрыть в ленте", "Hide in feed"), "eye.slash", [
                 LTOption("hide.avatar", t("Аватар и подписку", "Avatar and follow")),
                 LTOption("hide.name", t("Имя автора", "Author name")),

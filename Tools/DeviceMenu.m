@@ -28,8 +28,11 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Проверка"];
     self.groups = @[
-        @[@[@"current", @"Текущий пост", @"post"], @[@"glass.enabled", @"Плавающая панель"]],
-        @[@[@"feed.enabled", @"Включить фильтры"],
+        @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
+          @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
+          @[@"glass.enabled", @"Плавающая панель"]],
+        @[@[@"budget", @"Дневной лимит", @"budget"],
+          @[@"feed.enabled", @"Включить фильтры"],
           @[@"feed.photos", @"Скрыть фото"], @[@"feed.live", @"Скрыть эфиры"],
           @[@"feed.ai", @"Скрыть ИИ"], @[@"feed.ads", @"Скрыть рекламу"],
           @[@"feed.reposts", @"Скрыть репосты"], @[@"feed.words", @"Слова", @"list"],
@@ -100,6 +103,14 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if (row.count == 2) return;
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if ([kind isEqual:@"profile"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTProfileInfo" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"budget"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTLimitSettings" object:self];
+        return;
+    }
     if ([kind isEqual:@"post"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:nil];
         return;

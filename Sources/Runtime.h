@@ -5,6 +5,23 @@
 
 extern void LTRecord(NSString *key, NSInteger delta);
 
+static inline NSString *LTTitle(NSString *ru, NSString *en) {
+    return [[NSUserDefaults.standardUserDefaults stringForKey:@"larptok.selected_language"] isEqual:@"en"] ? en : ru;
+}
+
+static inline UIViewController *LTTopController(UIWindow *window) {
+    if (!window) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class] ||
+                scene.activationState != UISceneActivationStateForegroundActive) continue;
+            for (UIWindow *w in ((UIWindowScene *)scene).windows) if (w.isKeyWindow) window = w;
+        }
+    }
+    UIViewController *top = window.rootViewController;
+    while (top.presentedViewController) top = top.presentedViewController;
+    return top;
+}
+
 static inline BOOL LTEnabled(NSString *key) {
     return [NSUserDefaults.standardUserDefaults boolForKey:[@"larptok." stringByAppendingString:key]];
 }
