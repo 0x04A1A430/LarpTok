@@ -29,14 +29,18 @@ int main(void) {
         assert(!LTCanExpandReplies(footer, info, @1));
         assert(!LTCanExpandReplies(footer, info, @2));
         info.isLoading = YES;
+        assert(LTRepliesLoading(footer, info));
         assert(!LTCanExpandReplies(footer, info, @0));
         info.isLoading = NO;
         info.isPreLoading = YES;
+        assert(LTRepliesLoading(footer, info));
         assert(!LTCanExpandReplies(footer, info, @0));
         info.isPreLoading = NO;
         footer.isLoading = YES;
+        assert(LTRepliesLoading(footer, info));
         assert(!LTCanExpandReplies(footer, info, @0));
         footer.isLoading = NO;
+        assert(!LTRepliesLoading(footer, info));
         footer.subCommentInfo = [LTReplyFixture new];
         assert(!LTCanExpandReplies(footer, info, @0));
         footer.subCommentInfo = nil;

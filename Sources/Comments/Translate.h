@@ -1,5 +1,22 @@
 #pragma once
 #import "../ModelAccess.h"
+#import <TargetConditionals.h>
+
+static inline NSString *LTCommentTranslationSource(id cell) {
+    id model = LTObject(cell, @"commentModel");
+    if (!model || LTFlag(model, @"isTranslateDNTMatched") || LTFlag(cell, @"isAnyPartTranslating") ||
+        LTFlag(cell, @"shouldShowTranslateButton") || LTFlag(cell, @"shouldShowAudioTranslateButton") ||
+        LTFlag(cell, @"shouldShowTranslateNewLineButton") || LTFlag(cell, @"shouldShowCommentTranslationLabel")) return nil;
+    NSString *text = LTObject(model, @"content");
+    if (![text isKindOfClass:NSString.class] || ![text stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+        if (!LTFlag(cell, @"shouldShowAudioASRView") || LTFlag(cell, @"shouldShowASRLoadingView")) return nil;
+        text = LTObject(LTObject(model, @"audioModel"), @"asrText");
+    }
+    if (![text isKindOfClass:NSString.class] ||
+        [text rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet].location == NSNotFound) return nil;
+    return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
 
 static inline BOOL LTNeedsTranslateButton(id cell, BOOL audio) {
     id model = LTObject(cell, @"commentModel");
@@ -33,8 +50,16 @@ static inline BOOL LTInstallTranslateButton(Class cls, NSUserDefaults *prefs, BO
     return YES;
 }
 
+#if TARGET_OS_IOS
+extern BOOL LTInstallSystemCommentTranslation(Class cls);
+#endif
+
 static inline BOOL LTInstallCommentTranslation(Class cls, NSUserDefaults *prefs) {
     BOOL text = LTInstallTranslateButton(cls, prefs, NO);
     BOOL audio = LTInstallTranslateButton(cls, prefs, YES);
-    return text || audio;
+    BOOL system = NO;
+#if TARGET_OS_IOS
+    if (@available(iOS 17.4, *)) system = LTInstallSystemCommentTranslation(cls);
+#endif
+    return text || audio || system;
 }

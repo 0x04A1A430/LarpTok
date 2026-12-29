@@ -2,8 +2,8 @@ import SwiftUI
 
 enum LTElements {
     private static func voiceFileHint(_ t: LTLabels) -> String {
-        t("Коснитесь панели ввода двумя пальцами. Редактор извлечёт звук из видео или аудио для экспорта в M4A через iOS.",
-          "Tap the input bar with two fingers. Extract audio from a movie or audio file and share M4A through iOS.")
+        t("Коснитесь панели ввода двумя пальцами. Запишите голос или выберите «Фото» и «Файлы». Экспорт M4A через меню iOS.",
+          "Tap the input bar with two fingers. Record or import from Photos or Files. Share M4A through iOS.")
     }
 
     static func section(_ t: LTLabels) -> LTSection {
@@ -26,9 +26,9 @@ enum LTElements {
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
-                LTOption("media.draftSource", t("Исходник в своих черновиках", "Source video in my drafts"),
-                         note: t("Копия MP4 или MOV в Файлы. Монтаж и музыка могут отсутствовать.",
-                                 "Copy MP4 or MOV to Files. Edits and music may be missing.")),
+                LTOption("media.draftSource", t("Исходники моих черновиков", "My draft media"),
+                         note: t("Сохранить клипы и компоненты Live Photo в Файлы без монтажа и добавленной музыки.",
+                                 "Save clips and Live Photo components to Files without edits or added music.")),
                 LTOption("media.original", t("Без водяного знака, если доступно", "Prefer watermark-free downloads"),
                          note: t("Для обычной загрузки видео и фото. При отсутствии оригинала сохраняется доступная версия.",
                                  "For standard video and photo downloads. Falls back to the available version.")),
@@ -81,7 +81,7 @@ enum LTElements {
                 LTOption("chat.saveMedia", t("Сохранить медиа в просмотре чата", "Save media in chat viewer"),
                          note: t("Вторая кнопка снизу, когда доступна штатная загрузка.", "Bottom shortcut when native download is available.")),
                 LTOption("chat.voice", t("Кнопка голосовых сообщений", "Voice message button")),
-                LTOption("chat.voiceFile", t("Аудио из файла в чате", "Audio from file in chat"),
+                LTOption("chat.voiceFile", t("Редактор голоса в чате", "Voice editor in chat"),
                          note: voiceFileHint(t)),
                 LTOption("chat.showStreak", t("Показывать серии с друзьями", "Show streaks with friends")),
                 LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
@@ -110,8 +110,8 @@ enum LTElements {
                 LTOption("comments.longInput", t("Ввод до 2200 символов в редакторе", "Allow 2,200 characters in the editor"),
                          note: t("TikTok может отклонить длинный комментарий.", "TikTok may reject longer comments.")),
                 LTOption("comments.translate", t("Кнопка перевода", "Translation button"),
-                         note: t("Для текста и расшифровок голосовых комментариев, когда TikTok поддерживает перевод.",
-                                 "For text and voice transcripts when TikTok supports translation.")),
+                         note: t("Перевод текста и расшифровок. Если кнопки TikTok нет, на iOS 17.4 и новее доступен системный перевод при наличии места.",
+                                 "Translate text and transcripts. On iOS 17.4 or later, show Apple Translate when there’s room and TikTok has no button.")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.hideAI", t("Скрыть ответы и подсказки Tako", "Hide Tako replies and suggestions")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
@@ -119,7 +119,7 @@ enum LTElements {
             .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), [
                 LTOption("comments.photoInput", t("Кнопка добавления фото", "Show photo button")),
                 LTOption("comments.voice", t("Кнопка голосового комментария", "Voice comment button")),
-                LTOption("comments.voiceFile", t("Аудио из файла в комментариях", "Audio from file in comments"),
+                LTOption("comments.voiceFile", t("Редактор голоса в комментариях", "Voice editor in comments"),
                          note: voiceFileHint(t)),
                 LTOption("comments.stickerInput", t("Панель стикеров", "Show sticker panel")),
                 LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos")),
@@ -165,7 +165,7 @@ enum LTElements {
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
                 LTOption("profile.followSearch", t("Поиск по подписчикам и подпискам", "Search followers and following"),
-                         note: t("По имени и нику среди загруженных профилей.", "Search loaded profiles by name or username.")),
+                         note: t("По имени или нику. В результатах можно загрузить следующую страницу.", "Search by name or username and load more results.")),
                 LTOption("profile.enableBackground", t("Включить фон профиля", "Enable profile background")),
                 LTOption("profile.background", t("Сохранять фото и видео фона профиля", "Save profile background photos and videos"))
             ]),

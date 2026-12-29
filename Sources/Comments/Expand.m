@@ -19,7 +19,7 @@ static BOOL visibleFooter(UIView *view) {
     return YES;
 }
 
-static void queueReplies(UIView *footer, id info, NSTimeInterval delay) {
+static void queueReplies(UIView *footer, id info, NSTimeInterval delay, NSUInteger remaining) {
     if (!info || objc_getAssociatedObject(info, &collapsedKey) ||
         objc_getAssociatedObject(footer, &scheduledKey) == info) return;
     objc_setAssociatedObject(footer, &scheduledKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -31,23 +31,32 @@ static void queueReplies(UIView *footer, id info, NSTimeInterval delay) {
         if (!view || !model || objc_getAssociatedObject(view, &scheduledKey) != model) return;
         objc_setAssociatedObject(view, &scheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!LTEnabled(@"comments.expandAll") || !visibleFooter(view) ||
-            objc_getAssociatedObject(model, &collapsedKey) ||
-            !LTCanExpandReplies(view, model, objc_getAssociatedObject(model, &lastCountKey))) return;
+            objc_getAssociatedObject(model, &collapsedKey) || LTObject(view, @"subCommentInfo") != model) return;
+        // Preloading can finish without a second willDisplay callback.
+        if (LTRepliesLoading(view, model)) {
+            if (remaining) queueReplies(view, model, 0.5, remaining - 1);
+            return;
+        }
+        if (!LTCanExpandReplies(view, model, objc_getAssociatedObject(model, &lastCountKey))) return;
         NSTimeInterval wait = LTReplyWait(&budget, NSProcessInfo.processInfo.systemUptime);
         if (wait > 0) {
-            queueReplies(view, model, wait + 0.05);
+            queueReplies(view, model, wait + 0.05, remaining);
             return;
         }
         NSArray *comments = LTObject(model, @"subComments");
         objc_setAssociatedObject(model, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if ([view accessibilityActivate]) LTRecord(@"comments.expandAll", 1);
-        else LTRecord(@"comments.expandUnavailable", 1);
+        if ([view accessibilityActivate]) {
+            LTRecord(@"comments.expandAll", 1);
+            queueReplies(view, model, 0.5, 12);
+        } else {
+            LTRecord(@"comments.expandUnavailable", 1);
+        }
     });
 }
 
 static void scheduleReplies(UIView *footer) {
     if (NSThread.isMainThread && LTEnabled(@"comments.expandAll"))
-        queueReplies(footer, LTObject(footer, @"subCommentInfo"), 0.15);
+        queueReplies(footer, LTObject(footer, @"subCommentInfo"), 0.15, 12);
 }
 
 static void observeFooter(Class cls, NSString *name) {
@@ -107,6 +116,7 @@ void LTInstallExpand(void) {
         }), method_getTypeEncoding(handler));
     }
     LTAfter(@"AWESubCommentFooterView", @"updateExpandButtonHiddenState", ^(id view) { scheduleReplies(view); });
+    LTAfter(@"AWESubCommentFooterView", @"p_updateFooterExpandAndHideVisibility", ^(id view) { scheduleReplies(view); });
     observeFooter(footer, @"willDisplayWithCommentListManager:mainComment:");
     observeFooter(footer, @"updateWithSubCommentInfo:mainComment:");
 }

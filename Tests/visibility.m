@@ -13,6 +13,8 @@
 @property(nonatomic) _Bool isTranslatable, isTranslateDNTMatched, isAnyPartTranslating, nativeButton, newLine;
 @property(nonatomic) _Bool nativeAudio, commentASRTranslatbale, shouldShowAudioASRView, shouldShowASRLoadingView;
 @property(nonatomic, copy) NSString *asrText;
+@property(nonatomic, copy) NSString *content;
+@property(nonatomic) _Bool shouldShowCommentTranslationLabel;
 @end
 @implementation CommentFixture
 - (id)commentModel { return self; }
@@ -75,6 +77,28 @@ int main(void) {
         assert(![cell shouldShowTranslateButton] && [cell shouldShowAudioTranslateButton]);
         cell.nativeAudio = 0;
         cell.isTranslatable = 0;
+        assert(!LTCommentTranslationSource(cell));
+        cell.commentASRTranslatbale = 0;
+        assert([LTCommentTranslationSource(cell) isEqual:@"transcript"]);
+        cell.shouldShowASRLoadingView = 1;
+        assert(!LTCommentTranslationSource(cell));
+        cell.content = @"  Привет!\n";
+        assert([LTCommentTranslationSource(cell) isEqual:@"Привет!"]);
+        cell.newLine = 1;
+        assert(!LTCommentTranslationSource(cell));
+        cell.newLine = 0;
+        cell.shouldShowCommentTranslationLabel = 1;
+        assert(!LTCommentTranslationSource(cell));
+        cell.shouldShowCommentTranslationLabel = 0;
+        cell.isTranslateDNTMatched = 1;
+        assert(!LTCommentTranslationSource(cell));
+        cell.isTranslateDNTMatched = 0;
+        cell.content = @"123 🙃";
+        assert(!LTCommentTranslationSource(cell));
+        cell.content = @"中文";
+        assert([LTCommentTranslationSource(cell) isEqual:@"中文"]);
+        cell.commentASRTranslatbale = 1;
+        cell.shouldShowASRLoadingView = 0;
         [prefs setBool:NO forKey:@"larptok.comments.translate"];
         assert(![cell shouldShowAudioTranslateButton]);
     }
