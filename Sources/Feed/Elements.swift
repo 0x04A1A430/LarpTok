@@ -113,7 +113,7 @@ enum LTElements {
                          note: t("Для текста и расшифровок голосовых комментариев, когда TikTok поддерживает перевод.",
                                  "For text and voice transcripts when TikTok supports translation.")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
-                LTOption("comments.hideAI", t("Скрыть ИИ-подсказки для ответов", "Hide AI reply suggestions")),
+                LTOption("comments.hideAI", t("Скрыть ответы и подсказки Tako", "Hide Tako replies and suggestions")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
             ]),
             .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), [

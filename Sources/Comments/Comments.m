@@ -180,14 +180,17 @@ void LTInstallComments(void) {
     LTRecord(@"comments.replyButton", LTReplyButton(replies, prefs) ? 0 : -1);
     BOOL limit = LTLongCommentLimit(object_getClass(NSClassFromString(@"TTKCommentABCharacterLimit")),
                                     @"postCommentCharacterLimit", prefs);
-    BOOL editor = LTLongCommentLimit(object_getClass(NSClassFromString(@"TTKCommentInputLongCommentOptConfig")),
-                                     @"maxInputLimit", prefs);
+    Class longInput = object_getClass(NSClassFromString(@"TTKCommentInputLongCommentOptConfig"));
+    BOOL editor = LTLongCommentLimit(longInput, @"maxInputLimit", prefs);
+    if (editor) LTRecord(@"comments.longEditor", LTConfigureLongEditor(longInput, prefs) ? 0 : -1);
     LTRecord(@"comments.longInput", limit && editor ? 0 : -1);
     Class cells = object_getClass(NSClassFromString(@"TTKCommentNewCellABTestConfig"));
-    // Keep the existing renderer for sticker, translation and photo controls.
+    // Both renderers use the same style, so no renderer switch is needed.
     LTRecord(@"comments.spacing", LTCommentSpacing(cells, prefs) ? 0 : -1);
     LTOverrideFlag(cells, @"commentPanelEnableNewFont", @"comments.typography", YES, prefs);
     LTOverrideFlag(cells, @"commentEnableMoreSpaceBetweenParagraph", @"comments.typography", YES, prefs);
+    LTOverrideFlag(cells, @"usesLegacyDisplayEfficiencyPadding", @"comments.typography", NO, prefs);
+    LTOverrideFlag(cells, @"commentAutoTranslationButtonAvoidLikeButton", @"comments.typography", YES, prefs);
     LTOverrideFlag(cells, @"longCommentShowAllEnable", @"comments.expand", YES, prefs);
     BOOL post = LTOverrideFlag(replies, @"isAddAsPostOn", @"comments.replyPost", YES, prefs);
     BOOL story = LTOverrideFlag(replies, @"isAddAsStoryOn", @"comments.replyStory", YES, prefs);
@@ -200,6 +203,11 @@ void LTInstallComments(void) {
     LTOverrideFlag(input, @"showStickerIcon", @"comments.stickerInput", YES, prefs);
     LTOverrideFlag(input, @"showEmojiOrStickerButton", @"comments.stickerInput", YES, prefs);
     LTOverrideFlag(object_getClass(NSClassFromString(@"TTKCommentStickerConfig")), @"enableStickerBoard", @"comments.stickerInput", YES, prefs);
+    Class model = NSClassFromString(@"AWECommentModel");
+    Class tako = NSClassFromString(@"TTKCommentTakoGateHelper");
+    BOOL roots = LTFilterTakoReplies(NSClassFromString(@"AWECommentResponseModel"), @"commentArray", model, tako, prefs);
+    BOOL nested = LTFilterTakoReplies(model, @"replyComments", model, tako, prefs);
+    LTRecord(@"comments.hideAI", roots && nested ? 0 : -1);
     Class ideas = object_getClass(NSClassFromString(@"TTKCommentInspirationHelper"));
     LTOverrideFlag(ideas, @"enableInspirationCard", @"comments.hideAI", NO, prefs);
     LTOverrideFlag(ideas, @"shouldShowInputInspirationGuide", @"comments.hideAI", NO, prefs);
@@ -247,6 +255,17 @@ void LTInstallComments(void) {
             tips |= LTOverrideFlag(NSClassFromString(name), getter, @"comments.tooltip", NO, NSUserDefaults.standardUserDefaults);
     }
     LTRecord(@"comments.tooltip", tips ? 0 : -1);
+    NSString *swiftCell = @"_TtC17TikTokCommentImpl23TTKCommentTableViewCell";
+    Class swift = NSClassFromString(swiftCell);
+    if ([swift isSubclassOfClass:UITableViewCell.class] &&
+        ![swift isSubclassOfClass:NSClassFromString(@"AWECommentPanelBaseCell")] &&
+        LTMethod(swift, NSSelectorFromString(@"commentModel"), "@16@0:8")) {
+        LTAfter(swiftCell, @"layoutSubviews", ^(id cell) {
+            [commentCells addObject:cell];
+            styleCell(cell, LTEnabled(@"comments.typography"));
+        });
+        LTAfter(swiftCell, @"prepareForReuse", ^(id cell) { styleCell(cell, NO); });
+    }
     LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) {
         [commentCells addObject:cell];
         styleCell(cell, LTEnabled(@"comments.typography"));
