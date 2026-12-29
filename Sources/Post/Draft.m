@@ -1,5 +1,7 @@
 #import "../Runtime.h"
 #import "Draft.h"
+#import "DraftMovie.h"
+#import "Filenames.h"
 
 static char exportKey;
 
@@ -18,20 +20,25 @@ static void exportDraft(UIView *cell, UIButton *button) {
         !LTEnabled(@"media.draftSource") || button.hidden) return;
     NSString *identifier = [LTObject(draft, @"draftID") copy];
     NSString *account = [LTObject(draft, @"userID") copy];
-    NSArray<NSURL *> *urls = LTDraftURLs(draft);
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Исходники черновика", @"Draft sources")
-        message:urls.count ? LTTitle(@"Монтаж, эффекты и музыка могут отсутствовать. Части Live Photo сохраняются отдельно.",
-                                     @"Edits, effects and music may be missing. Live Photo parts are saved separately.")
-                           : LTTitle(@"В папке черновика нет доступных исходников.", @"No accessible media in this draft.")
-        preferredStyle:UIAlertControllerStyleAlert];
-    if (urls.count) {
-        NSString *save = [NSString stringWithFormat:LTTitle(@"Сохранить в Файлы (%lu)", @"Save to Files (%lu)"),
-                          (unsigned long)urls.count];
-        [sheet addAction:[UIAlertAction actionWithTitle:save style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            id current = ownDraft(cell);
-            if (!cell.window.isKeyWindow || ![cell isDescendantOfView:top.viewIfLoaded] ||
-                !LTEnabled(@"media.draftSource") || ![account isEqual:LTObject(current, @"userID")] ||
-                ![identifier isEqual:LTObject(current, @"draftID")] || ![urls isEqual:LTDraftURLs(current)]) {
+    NSDictionary *snapshot = LTDraftSnapshot(draft);
+    NSArray *urls = snapshot[@"sources"], *clips = snapshot[@"clips"], *ranges = snapshot[@"ranges"];
+    __weak UIView *weakCell = cell;
+    __weak UIViewController *weakTop = top;
+    BOOL (^valid)(void) = ^BOOL{
+        UIView *source = weakCell;
+        id current = ownDraft(source);
+        return source.window.isKeyWindow && [source isDescendantOfView:weakTop.viewIfLoaded] &&
+            LTEnabled(@"media.draftSource") && [account isEqual:LTObject(current, @"userID")] &&
+            [identifier isEqual:LTObject(current, @"draftID")] && [snapshot isEqual:LTDraftSnapshot(current)];
+    };
+    NSString *message = snapshot ? LTTitle(@"Готовая копия может быть устаревшей. Сборка клипов не включает эффекты и добавленную музыку. Части Live Photo сохраняются отдельно.",
+        @"A saved copy may be out of date. Joining clips excludes effects and added music. Live Photo parts are separate.")
+        : LTTitle(@"Для этого черновика нет доступных исходников.", @"No accessible media in this draft.");
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Экспорт черновика", @"Export draft")
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    void (^choose)(NSString *, NSInteger) = ^(NSString *title, NSInteger mode) {
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if (!valid()) {
                 LTRecord(@"media.draftChanged", 1);
                 if (top.viewIfLoaded.window.isKeyWindow) {
                     UIAlertController *error = [UIAlertController alertControllerWithTitle:@"LarpTok"
@@ -42,12 +49,26 @@ static void exportDraft(UIView *cell, UIButton *button) {
                 }
                 return;
             }
-            UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                initForExportingURLs:urls asCopy:YES];
-            [top presentViewController:picker animated:YES completion:nil];
-            LTRecord(@"media.draftPicker", 1);
+            if (mode == 0) {
+                UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+                    initForExportingURLs:urls asCopy:YES];
+                [top presentViewController:picker animated:YES completion:nil];
+                LTRecord(@"media.draftPicker", 1);
+                return;
+            }
+            id user = LTObject(NSClassFromString(@"AWEUser"), @"currentUser");
+            NSString *name = LTEnabled(@"media.author") ? LTPostName(LTObject(user, @"mentionUniqueID"),
+                LTObject(ownDraft(weakCell), @"title")) : @"LarpTok";
+            LTSaveDraftMovie(top, snapshot, mode == 2, name, valid);
         }]];
+    };
+    if (snapshot[@"render"]) choose(LTTitle(@"Готовая копия", @"Saved video"), 1);
+    if (clips.count > 1 || ranges.count) {
+        choose(ranges.count ? LTTitle(@"Собрать по обрезкам", @"Join trimmed clips")
+                            : LTTitle(@"Соединить целые клипы", @"Join full clips"), 2);
     }
+    if (urls.count) choose([NSString stringWithFormat:LTTitle(@"Исходники в Файлы (%lu)", @"Sources to Files (%lu)"),
+                           (unsigned long)urls.count], 0);
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
     [top presentViewController:sheet animated:YES completion:nil];
 }
@@ -60,7 +81,7 @@ static void layout(UIView *cell) {
     }
     if (!button) {
         __weak UIView *weak = cell;
-        UIAction *open = [UIAction actionWithTitle:LTTitle(@"Исходник", @"Source") image:nil identifier:nil
+        UIAction *open = [UIAction actionWithTitle:LTTitle(@"Экспорт", @"Export") image:nil identifier:nil
             handler:^(UIAction *action) { exportDraft(weak, action.sender); }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:open];
         button.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];

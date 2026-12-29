@@ -30,3 +30,9 @@ static inline BOOL LTCanExpandReplies(id footer, id info, NSNumber *lastCount) {
 }
 
 void LTInstallExpand(void);
+
+#include "ReplyState.h"
+
+LTReplyResult LTStepReply(id footer);
+void LTInstallReplyBatch(void);
+BOOL LTBatchRunning(id view);

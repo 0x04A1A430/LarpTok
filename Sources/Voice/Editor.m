@@ -4,6 +4,8 @@
 #import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy } LTVoiceAction;
+
 @interface LTVoiceEditor : UIViewController <UIDocumentPickerDelegate, PHPickerViewControllerDelegate, AVAudioPlayerDelegate>
 @property(nonatomic, strong) AVURLAsset *asset;
 @property(nonatomic, strong) AVURLAsset *loadingAsset;
@@ -22,6 +24,7 @@
 @property(nonatomic, strong) NSProgress *importProgress;
 @property(nonatomic, strong) UIStackView *controls;
 @property(nonatomic) double duration;
+@property(nonatomic) NSInteger copyVersion;
 - (void)loadInput:(NSURL *)url temporary:(BOOL)temporary;
 @end
 
@@ -54,6 +57,7 @@ static void removeClip(NSURL *url) {
 }
 
 - (void)pauseForBackground:(NSNotification *)note {
+    self.copyVersion = -1;
     [self stop];
     if (self.capture) [self finishRecording];
 }
@@ -74,6 +78,7 @@ static void removeClip(NSURL *url) {
     self.photos = [self button:LTTitle(@"Видео из «Фото»", @"Video from Photos") action:@selector(pickVideo)];
     self.preview = [self button:LTTitle(@"Прослушать", @"Preview") action:@selector(play)];
     self.share = [self button:LTTitle(@"Экспорт M4A", @"Export M4A") action:@selector(exportFile)];
+    UIButton *copy = [self button:LTTitle(@"Скопировать M4A на 2 минуты", @"Copy M4A for 2 minutes") action:@selector(copyAudio)];
     self.status = [UILabel new];
     self.times = [UILabel new];
     self.times.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
@@ -92,7 +97,7 @@ static void removeClip(NSURL *url) {
     self.effect.selectedSegmentIndex = 0;
     for (UIControl *field in @[self.start, self.end, self.rate, self.effect])
         [field addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
-    self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.times, self.start, self.end, self.rate, self.effect, self.preview, self.share]];
+    self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.times, self.start, self.end, self.rate, self.effect, self.preview, copy, self.share]];
     self.controls.hidden = YES;
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.record, self.photos, self.selectFile, self.status, self.controls]];
     stack.axis = self.controls.axis = UILayoutConstraintAxisVertical;
@@ -308,17 +313,23 @@ static void removeClip(NSURL *url) {
 
 - (void)play {
     if (self.player.isPlaying) { [self stop]; return; }
-    [self render:YES];
+    [self render:LTVoiceListen];
 }
 
 - (void)exportFile {
     [self stop];
-    [self render:NO];
+    [self render:LTVoiceShare];
 }
 
-- (void)render:(BOOL)listen {
+- (void)copyAudio {
+    [self stop];
+    self.copyVersion = UIPasteboard.generalPasteboard.changeCount;
+    [self render:LTVoiceCopy];
+}
+
+- (void)render:(LTVoiceAction)action {
     if (!self.track || self.job) return;
-    if (self.output) { [self useClip:listen]; return; }
+    if (self.output) { [self useClip:action]; return; }
     NSURL *url = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
         URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"m4a"]];
     NSError *issue = nil;
@@ -348,15 +359,52 @@ static void removeClip(NSURL *url) {
             editor.output = url;
             LTRecord(@"voice.exported", 1);
             editor.status.text = LTTitle(@"Аудио готово", @"Audio ready");
-            [editor useClip:listen];
+            [editor useClip:action];
         });
     }];
 }
 
-- (void)useClip:(BOOL)listen {
+- (void)useClip:(LTVoiceAction)action {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     if (!self.view.window.isKeyWindow || self.presentedViewController || self.navigationController.isBeingDismissed) return;
-    if (listen) {
+    if (action == LTVoiceCopy) {
+        NSURL *url = self.output;
+        __weak LTVoiceEditor *weak = self;
+        [self setBusy:YES];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *issue = nil;
+            NSNumber *size = nil;
+            [url getResourceValue:&size forKey:NSURLFileSizeKey error:&issue];
+            NSData *data = LTVoiceClipboardSize(size.unsignedLongLongValue)
+                ? [NSData dataWithContentsOfURL:url options:0 error:&issue] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                LTVoiceEditor *editor = weak;
+                [editor setBusy:NO];
+                if (!editor || editor.output != url || editor.navigationController.isBeingDismissed ||
+                    !editor.view.window.isKeyWindow || editor.presentedViewController ||
+                    UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+                if (!LTVoiceClipboardSize(data.length)) {
+                    editor.status.text = issue.localizedDescription ?: LTTitle(@"Для файлов больше 16 МБ используйте экспорт.",
+                        @"Use Export for files larger than 16 MB.");
+                    return;
+                }
+                UIPasteboard *board = UIPasteboard.generalPasteboard;
+                if (editor.copyVersion != board.changeCount) {
+                    editor.status.text = LTTitle(@"Копирование отменено. Чтобы скопировать аудио, нажмите ещё раз.",
+                                                  @"Copy cancelled. Tap again to copy the audio.");
+                    return;
+                }
+                [board setItems:@[@{UTTypeMPEG4Audio.identifier: data}]
+                    options:@{UIPasteboardOptionLocalOnly: @YES,
+                              UIPasteboardOptionExpirationDate: [NSDate dateWithTimeIntervalSinceNow:120]}];
+                editor.status.text = LTTitle(@"M4A скопирован на 2 минуты. Вставка доступна только в приложениях с поддержкой аудио.",
+                                              @"M4A copied for 2 minutes. Paste only works in apps that accept audio.");
+                UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, editor.status.text);
+            });
+        });
+        return;
+    }
+    if (action == LTVoiceListen) {
         NSError *issue = nil;
         self.player = [[AVAudioPlayer alloc] initWithContentsOfURL:self.output error:&issue];
         self.player.delegate = self;
@@ -386,9 +434,92 @@ static void openEditor(UIView *source) {
 
 @interface LTVoiceShortcut : UITapGestureRecognizer <UIGestureRecognizerDelegate>
 @property(nonatomic, copy) NSString *option;
+@property(nonatomic, strong) UIButton *button;
+@property(nonatomic, weak) UITextView *chatField;
+- (void)updateButton;
 @end
 
+static UITextView *inputField(UIView *view, Class cls) {
+    if (view.hidden || view.alpha < 0.01) return nil;
+    if ([view isKindOfClass:cls]) return (UITextView *)view;
+    for (UIView *child in view.subviews) {
+        UITextView *field = inputField(child, cls);
+        if (field) return field;
+    }
+    return nil;
+}
+
+// Place the shortcut only in the empty end of the input. Preserve the native
+// recorder, mention controls, placeholder and any pre-existing accessory.
+static BOOL overlapsControl(UIView *view, UIButton *own, CGRect rect) {
+    for (UIView *child in view.subviews) {
+        if (child == own || child.hidden || child.alpha < 0.01 || !CGRectIntersectsRect(child.frame, rect)) continue;
+        if ([child isKindOfClass:UIControl.class] || [child isKindOfClass:UIImageView.class]) return YES;
+        if ([child isKindOfClass:UILabel.class]) {
+            UILabel *label = (UILabel *)child;
+            if (!label.text.length) continue;
+            CGRect text = [label textRectForBounds:label.bounds limitedToNumberOfLines:label.numberOfLines];
+            if (CGRectIntersectsRect([label convertRect:text toView:view], rect)) return YES;
+        } else if (overlapsControl(child, own, [view convertRect:rect toView:child])) return YES;
+    }
+    return NO;
+}
+
 @implementation LTVoiceShortcut
+- (void)updateButton {
+    UIView *bar = self.view;
+    BOOL chat = [self.option isEqual:@"chat.voiceFile"];
+    if (!bar.window || !LTEnabled(self.option) || bar.hidden) { self.button.hidden = YES; return; }
+    UIView *area = nil;
+    CGFloat reserved = 80;
+    if (chat) {
+        UITextView *field = self.chatField;
+        if (!field || ![field isDescendantOfView:bar]) {
+            Class cls = NSClassFromString(@"_TtC17TikTokIMImplSwiftP33_0440A4F47D4EC7CA59C3FD900FF502E217ChatInputTextView");
+            if ([cls isSubclassOfClass:UITextView.class]) self.chatField = field = inputField(bar, cls);
+        }
+        if (field.hasText || field.isFirstResponder || !field.editable) { self.button.hidden = YES; return; }
+        area = field;
+    } else {
+        area = LTObject(bar, @"textBgView");
+        UILabel *label = LTObject(bar, @"placeholderLabel");
+        if ([label isKindOfClass:UILabel.class] && !label.hidden)
+            reserved = MAX(reserved, label.intrinsicContentSize.width + 12);
+    }
+    if (![area isKindOfClass:UIView.class] || ![area isDescendantOfView:bar]) { self.button.hidden = YES; return; }
+    for (UIView *v = area; v && v != bar; v = v.superview) {
+        if (v.hidden || v.alpha < 0.01) { self.button.hidden = YES; return; }
+    }
+    if (!self.button) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        button.accessibilityLabel = LTTitle(@"Редактор голоса", @"Voice editor");
+        [button setTitle:LTTitle(@"Аудио", @"Audio") forState:UIControlStateNormal];
+        [button addTarget:self action:@selector(openButton) forControlEvents:UIControlEventTouchUpInside];
+        button.hidden = YES;
+        self.button = button;
+    }
+    CGRect field = [area convertRect:area.bounds toView:bar];
+    CGFloat width = MAX(44, ceil(self.button.intrinsicContentSize.width + 6));
+    if (!LTVoiceButtonFits(field.size.width, field.size.height, reserved, width)) { self.button.hidden = YES; return; }
+    BOOL rtl = area.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat x = rtl ? CGRectGetMinX(field) + 4 : CGRectGetMaxX(field) - 4 - width;
+    CGFloat height = MIN(44, field.size.height);
+    CGRect rect = CGRectMake(x, CGRectGetMidY(field) - height / 2, width, height);
+    if (!CGRectContainsRect(bar.bounds, rect) || overlapsControl(bar, self.button, rect)) {
+        self.button.hidden = YES;
+        return;
+    }
+    if (self.button.superview != bar) [bar addSubview:self.button];
+    self.button.frame = rect;
+    self.button.hidden = NO;
+}
+
+- (void)openButton {
+    [self updateButton];
+    if (!self.button.hidden && self.button.window.isKeyWindow) openEditor(self.view);
+}
+
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     return LTEnabled(self.option);
 }
@@ -404,10 +535,14 @@ static void installShortcut(NSString *className, NSString *option) {
     BOOL supported = [cls isSubclassOfClass:UIView.class] && LTMethod(cls, @selector(didMoveToWindow), "v16@0:8");
     LTRecord(option, supported ? 0 : -1);
     if (!supported) return;
+    NSHashTable *shortcuts = NSHashTable.weakObjectsHashTable;
     LTAfter(className, @"didMoveToWindow", ^(UIView *bar) {
         if (!bar.window) return;
         for (UIGestureRecognizer *item in bar.gestureRecognizers)
-            if ([item isKindOfClass:LTVoiceShortcut.class]) return;
+            if ([item isKindOfClass:LTVoiceShortcut.class]) {
+                [(LTVoiceShortcut *)item updateButton];
+                return;
+            }
         // A single-finger hold belongs to the native recorder.
         LTVoiceShortcut *tap = [LTVoiceShortcut new];
         tap.option = option;
@@ -417,7 +552,25 @@ static void installShortcut(NSString *className, NSString *option) {
         tap.delaysTouchesEnded = NO;
         [tap addTarget:tap action:@selector(openFile)];
         [bar addGestureRecognizer:tap];
+        [shortcuts addObject:tap];
+        [tap updateButton];
     });
+    LTAfter(className, @"layoutSubviews", ^(UIView *bar) {
+        for (UIGestureRecognizer *item in bar.gestureRecognizers)
+            if ([item isKindOfClass:LTVoiceShortcut.class]) [(LTVoiceShortcut *)item updateButton];
+    });
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        if ([note.object isEqual:option])
+            for (LTVoiceShortcut *tap in shortcuts.allObjects) [tap updateButton];
+    }];
+    if ([option isEqual:@"chat.voiceFile"])
+        for (NSString *event in @[UITextViewTextDidBeginEditingNotification, UITextViewTextDidEndEditingNotification,
+                                  UITextViewTextDidChangeNotification])
+            [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                for (LTVoiceShortcut *tap in shortcuts.allObjects)
+                    if (tap.chatField == note.object) [tap updateButton];
+            }];
 }
 
 void LTInstallVoiceEditor(void) {

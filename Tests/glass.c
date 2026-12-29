@@ -7,6 +7,8 @@ int main(void) {
     assert(bar.left > 45 && bar.left < 47);
     assert(bar.top == 9 && bar.height == 50);
     assert(bar.slot > 58 && bar.slot < 59);
+    LTBarLayout one = LTBarGeometry(393, 83, 34, 1);
+    assert(one.slot == 62 && one.width == 70 && one.left * 2 + one.width == 393);
     LTBarLayout three = LTBarGeometry(393, 83, 34, 3);
     assert(three.slot == 62 && three.width == 194 && three.top == bar.top);
     assert(three.left * 2 + three.width == 393);
@@ -16,7 +18,7 @@ int main(void) {
     assert(compact.height == 45 && compact.width < bar.width);
     for (int w = 300; w <= 1024; w += 8) {
         for (int h = 44; h <= 104; ++h) {
-            for (int n = 2; n <= 6; ++n) {
+            for (int n = 1; n <= 6; ++n) {
                 bar = LTBarGeometry(w, h, h >= 80 ? 34 : 0, n);
                 assert(bar.slot >= 44 && bar.left >= 6);
                 assert(bar.width <= 390 && bar.top >= 0);

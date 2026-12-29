@@ -11,6 +11,27 @@ int main(void) {
     assert(LTBarViewport(393, 393, 852));
     assert(!LTBarViewport(852, 852, 393));
     assert(!LTBarViewport(320, 393, 852));
+    assert(LTBarFullViewport(393, 852, 393, 852));
+    assert(!LTBarFullViewport(393, 769, 393, 852));
+    assert(!LTBarFullViewport(852, 393, 852, 393));
+    assert(LTBarVideoExtension(0, 0, 393, 769, 393, 852, 83, 34) == 83);
+    assert(LTBarVideoExtension(0, 0, 393, 803, 393, 852, 83, 34) == 49);
+    assert(!LTBarVideoExtension(0, 0, 393, 852, 393, 852, 83, 34));
+    assert(!LTBarVideoExtension(0, 0, 393, 818, 393, 852, 83, 34));
+    assert(!LTBarVideoExtension(0, 0, 393, 698, 393, 852, 83, 34));
+    assert(!LTBarVideoExtension(0, 67, 393, 702, 393, 852, 83, 34));
+    assert(!LTBarVideoExtension(0, 0, 345, 769, 393, 852, 83, 34));
+    assert(!LTBarVideoExtension(0, 0, 852, 344, 852, 393, 49, 0));
+    assert(!LTBarVideoExtension(NAN, 0, 393, 769, 393, 852, 83, 34));
+    assert(LTBarPosition(0, 0, 0) == -1);
+    for (int n = 1; n <= 6; n++) {
+        assert(LTBarPosition(-1, n, 0) == -1);
+        assert(LTBarPosition(n, n, 1) == -1);
+        for (int i = 0; i < n; i++) {
+            assert(LTBarPosition(i, n, 0) == i);
+            assert(LTBarPosition(i, n, 1) == n - 1 - i);
+        }
+    }
     assert(LTCanSlide(0, 4, 5, 4));
     assert(LTCanSlide(2, 1, 3, 3));
     assert(!LTCanSlide(0, 2, 5, 2));

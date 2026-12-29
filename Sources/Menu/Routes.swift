@@ -30,7 +30,7 @@ struct LTMenuGroup: Identifiable {
                             keys: ["elements.chat", "elements.chatLocks", "elements.receipts", "elements.streakHub",
                                    "elements.voiceEditor", "elements.batches"]),
                 LTMenuRoute(title: t("Комментарии", "Comments"),
-                            keys: ["elements.comments", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
+                            keys: ["elements.comments", "elements.expandLoaded", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
                 LTMenuRoute(title: t("Подтверждения", "Confirmations"), keys: ["elements.confirm"]),
                 LTMenuRoute(title: t("Пост и профиль", "Post and profile"),
                             keys: ["feed.post", "feed.profile", "elements.profile", "elements.profilePreview", "elements.visitSettings"]),

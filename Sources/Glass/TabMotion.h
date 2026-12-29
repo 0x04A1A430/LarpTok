@@ -10,6 +10,26 @@ static inline int LTBarViewport(double width, double barWidth, double windowHeig
     return width >= 300 && width < windowHeight && fabs(width - barWidth) < 1;
 }
 
+// Use the measured window, not the physical screen. A sheet, video preview,
+// short player or a landscape presentation must keep its own bottom inset.
+static inline int LTBarFullViewport(double width, double height, double barWidth, double windowHeight) {
+    return LTBarViewport(width, barWidth, windowHeight) && fabs(height - windowHeight) < 1;
+}
+
+static inline double LTBarVideoExtension(double x, double y, double width, double height,
+                                         double windowWidth, double windowHeight,
+                                         double barHeight, double safe) {
+    if (!isfinite(x) || !isfinite(y) || fabs(x) >= 1 || fabs(y) >= 1 ||
+        !LTBarViewport(width, windowWidth, windowHeight) || height <= width) return 0;
+    double gap = windowHeight - y - height;
+    return LTBarReservation(gap, barHeight, safe) ? gap : 0;
+}
+
+static inline int LTBarPosition(int index, int count, int rtl) {
+    if (count < 1 || count > 6 || index < 0 || index >= count) return -1;
+    return rtl ? count - 1 - index : index;
+}
+
 static inline int LTCanSlide(int current, int next, int count, int kind) {
     return count >= 2 && count <= 6 && current >= 0 && current < count && next >= 0 &&
         next < count && current != next && (kind == 0 || kind == 3 || kind == 4 || kind == 6);

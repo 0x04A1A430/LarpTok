@@ -19,6 +19,22 @@ static BOOL visibleFooter(UIView *view) {
     return YES;
 }
 
+LTReplyResult LTStepReply(id footer) {
+    id model = LTObject(footer, @"subCommentInfo");
+    if (!model || objc_getAssociatedObject(model, &collapsedKey) || !visibleFooter(footer)) return LTReplyFinished;
+    if (LTRepliesLoading(footer, model)) return LTReplyWaiting;
+    if (!LTCanExpandReplies(footer, model, objc_getAssociatedObject(model, &lastCountKey))) return LTReplyFinished;
+    if (LTReplyWait(&budget, NSProcessInfo.processInfo.systemUptime) > 0) return LTReplyLimited;
+    NSArray *comments = LTObject(model, @"subComments");
+    objc_setAssociatedObject(model, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ([footer accessibilityActivate]) {
+        LTRecord(@"comments.expandAll", 1);
+        return LTReplySent;
+    }
+    LTRecord(@"comments.expandUnavailable", 1);
+    return LTReplyFailed;
+}
+
 static void queueReplies(UIView *footer, id info, NSTimeInterval delay, NSUInteger remaining) {
     if (!info || objc_getAssociatedObject(info, &collapsedKey) ||
         objc_getAssociatedObject(footer, &scheduledKey) == info) return;
@@ -30,27 +46,12 @@ static void queueReplies(UIView *footer, id info, NSTimeInterval delay, NSUInteg
         id model = weakInfo;
         if (!view || !model || objc_getAssociatedObject(view, &scheduledKey) != model) return;
         objc_setAssociatedObject(view, &scheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!LTEnabled(@"comments.expandAll") || !visibleFooter(view) ||
-            objc_getAssociatedObject(model, &collapsedKey) || LTObject(view, @"subCommentInfo") != model) return;
-        // Preloading can finish without a second willDisplay callback.
-        if (LTRepliesLoading(view, model)) {
-            if (remaining) queueReplies(view, model, 0.5, remaining - 1);
-            return;
-        }
-        if (!LTCanExpandReplies(view, model, objc_getAssociatedObject(model, &lastCountKey))) return;
-        NSTimeInterval wait = LTReplyWait(&budget, NSProcessInfo.processInfo.systemUptime);
-        if (wait > 0) {
-            queueReplies(view, model, wait + 0.05, remaining);
-            return;
-        }
-        NSArray *comments = LTObject(model, @"subComments");
-        objc_setAssociatedObject(model, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if ([view accessibilityActivate]) {
-            LTRecord(@"comments.expandAll", 1);
-            queueReplies(view, model, 0.5, 12);
-        } else {
-            LTRecord(@"comments.expandUnavailable", 1);
-        }
+        if (!LTEnabled(@"comments.expandAll") || LTBatchRunning(view) || LTObject(view, @"subCommentInfo") != model) return;
+        LTReplyResult result = LTStepReply(view);
+        if (result == LTReplyWaiting && remaining) queueReplies(view, model, 0.5, remaining - 1);
+        if (result == LTReplyLimited) queueReplies(view, model,
+            MAX(0.1, budget.next[budget.index] - NSProcessInfo.processInfo.systemUptime + 0.05), remaining);
+        if (result == LTReplySent) queueReplies(view, model, 0.5, 12);
     });
 }
 
@@ -97,6 +98,7 @@ void LTInstallExpand(void) {
                  LTMethod(footer, NSSelectorFromString(@"shouldExpandWhenTapped"), "B16@0:8") &&
                  LTMethod(footer, NSSelectorFromString(@"willDisplayWithCommentListManager:mainComment:"), "v32@0:8@16@24");
     LTRecord(@"comments.expandAll", ready ? 0 : -1);
+    LTInstallReplyBatch();
     if (!ready) return;
     for (NSString *name in @[@"hiddenButtonTapped:", @"expandButtonTapped:"]) {
         SEL tap = NSSelectorFromString(name);
@@ -106,7 +108,7 @@ void LTInstallExpand(void) {
         void (*original)(id, SEL, id) = (void *)method_getImplementation(handler);
         class_replaceMethod(footer, tap, imp_implementationWithBlock(^(UIView *view, id sender) {
             id info = LTObject(view, @"subCommentInfo");
-            if (info && (LTEnabled(@"comments.expandAll") || objc_getAssociatedObject(info, &collapsedKey))) {
+            if (info && (LTEnabled(@"comments.expandAll") || LTBatchRunning(view) || objc_getAssociatedObject(info, &collapsedKey))) {
                 objc_setAssociatedObject(info, &collapsedKey, hide ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 NSArray *comments = LTObject(info, @"subComments");
                 if (!hide && [comments isKindOfClass:NSArray.class])

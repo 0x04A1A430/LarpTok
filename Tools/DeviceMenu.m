@@ -97,7 +97,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
                                                        @[@"streakHub", @"Мои серии", @"streakHub"],
                                                        @[@"batches", @"Медиа по частям", @"batches"],
                                                        @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
-        [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
+        [LTCommentsOptions arrayByAddingObjectsFromArray:@[@[@"comments.transparency", @"Прозрачность", @"percent"],
+            @[@"expandLoaded", @"Развернуть ответы в загруженных ветках", @"expandLoaded"]]],
         [LTStoryOptions arrayByAddingObjectsFromArray:@[@[@"story.ringRGB", @"Цвет кольца историй", @"ring"],
                                                        @[@"resetStorySeen", @"Сбросить локальные отметки историй", @"resetStorySeen"]]],
         LTDisplayOptions, LTMediaOptions,
@@ -297,6 +298,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     }
     if ([kind isEqual:@"visitSettings"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTVisitSettings" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"expandLoaded"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTExpandLoadedReplies" object:nil];
         return;
     }
     if ([kind isEqual:@"resetStorySeen"]) {

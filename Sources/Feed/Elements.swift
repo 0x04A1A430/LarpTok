@@ -2,8 +2,8 @@ import SwiftUI
 
 enum LTElements {
     private static func voiceFileHint(_ t: LTLabels) -> String {
-        t("Коснитесь панели ввода двумя пальцами. Запишите голос или выберите «Фото» и «Файлы». Экспорт M4A через меню iOS.",
-          "Tap the input bar with two fingers. Record or import from Photos or Files. Share M4A through iOS.")
+        t("Нажмите «Аудио» или коснитесь поля двумя пальцами. M4A можно скопировать на 2 минуты или отправить через меню iOS.",
+          "Tap Audio or tap the field with two fingers. Copy M4A for 2 minutes or share through iOS.")
     }
 
     static func section(_ t: LTLabels) -> LTSection {
@@ -26,9 +26,9 @@ enum LTElements {
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
-                LTOption("media.draftSource", t("Исходники моих черновиков", "My draft media"),
-                         note: t("Сохранить клипы и компоненты Live Photo в Файлы без монтажа и добавленной музыки.",
-                                 "Save clips and Live Photo components to Files without edits or added music.")),
+                LTOption("media.draftSource", t("Экспорт моих черновиков", "Export my drafts"),
+                         note: t("Готовая копия, если она есть, либо сборка исходных клипов без эффектов и добавленной музыки.",
+                                 "Use a rendered copy when available or combine the source clips without effects or added music.")),
                 LTOption("media.original", t("Без водяного знака, если доступно", "Prefer watermark-free downloads"),
                          note: t("Для обычной загрузки видео и фото. При отсутствии оригинала сохраняется доступная версия.",
                                  "For standard video and photo downloads. Falls back to the available version.")),
@@ -100,6 +100,11 @@ enum LTElements {
                                  "When opening a chat or updating a streak. You send the message.")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
+            LTRow("expandLoaded", t("Развернуть ответы в загруженных ветках", "Expand loaded threads")) {
+                Button(t("Развернуть ответы в загруженных ветках", "Expand loaded threads")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTExpandLoadedReplies"), object: nil)
+                }
+            },
             .options("comments", t("Текст и ответы", "Text and replies"), [
                 LTOption("comments.expand", t("Разворачивать длинные комментарии", "Expand long comments")),
                 LTOption("comments.expandAll", t("Разворачивать ответы", "Expand replies"),

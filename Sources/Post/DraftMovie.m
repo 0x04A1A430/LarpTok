@@ -1,0 +1,183 @@
+#import "DraftMovie.h"
+#import "../Runtime.h"
+#import <AVFoundation/AVFoundation.h>
+
+// Preserve each camera's rotation and the relative offset of its audio track.
+static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, NSError **issue) {
+    AVMutableComposition *movie = [AVMutableComposition composition];
+    AVMutableCompositionTrack *video = [movie addMutableTrackWithMediaType:AVMediaTypeVideo
+        preferredTrackID:kCMPersistentTrackID_Invalid];
+    AVMutableCompositionTrack *sound = nil;
+    NSMutableArray *steps = [NSMutableArray array];
+    CMTime cursor = kCMTimeZero;
+    CGSize canvas = CGSizeZero;
+    float rate = 0;
+    for (NSURL *url in clips) {
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url
+            options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}];
+        AVAssetTrack *picture = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        if (!picture || !asset.composable || asset.hasProtectedContent) return nil;
+        CMTimeRange trim = picture.timeRange;
+        if (ranges.count) {
+            NSArray *range = ranges[steps.count];
+            CMTime start = CMTimeAdd(trim.start, CMTimeMakeWithSeconds([range[0] doubleValue], 60000));
+            CMTime duration = CMTimeMakeWithSeconds([range[1] doubleValue], 60000);
+            trim = CMTimeRangeGetIntersection(trim, CMTimeRangeMake(start, duration));
+            if (CMTimeGetSeconds(duration) - CMTimeGetSeconds(trim.duration) > 0.05) return nil;
+        }
+        if (!CMTIMERANGE_IS_VALID(trim) || !CMTIME_IS_NUMERIC(trim.duration) ||
+            CMTimeCompare(trim.duration, kCMTimeZero) <= 0 ||
+            ![video insertTimeRange:trim ofTrack:picture atTime:cursor error:issue]) return nil;
+        AVAssetTrack *audio = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+        if (audio) {
+            CMTimeRange overlap = CMTimeRangeGetIntersection(trim, audio.timeRange);
+            if (CMTIMERANGE_IS_VALID(overlap) && CMTimeCompare(overlap.duration, kCMTimeZero) > 0) {
+                if (!sound) sound = [movie addMutableTrackWithMediaType:AVMediaTypeAudio
+                    preferredTrackID:kCMPersistentTrackID_Invalid];
+                CMTime at = CMTimeAdd(cursor, CMTimeSubtract(overlap.start, trim.start));
+                if (![sound insertTimeRange:overlap ofTrack:audio atTime:at error:issue]) return nil;
+            }
+        }
+        CGAffineTransform matrix = picture.preferredTransform;
+        CGRect rect = CGRectStandardize(CGRectApplyAffineTransform((CGRect){CGPointZero, picture.naturalSize}, matrix));
+        if (CGRectIsEmpty(rect) || !isfinite(rect.size.width) || !isfinite(rect.size.height)) return nil;
+        if (!steps.count) {
+            canvas = CGSizeMake(2 * floor(rect.size.width / 2), 2 * floor(rect.size.height / 2));
+            if (canvas.width < 2 || canvas.height < 2) return nil;
+        }
+        CGFloat scale = MIN(canvas.width / rect.size.width, canvas.height / rect.size.height);
+        matrix = CGAffineTransformConcat(matrix, CGAffineTransformMakeScale(scale, scale));
+        matrix.tx += canvas.width / 2 - CGRectGetMidX(rect) * scale;
+        matrix.ty += canvas.height / 2 - CGRectGetMidY(rect) * scale;
+        AVMutableVideoCompositionLayerInstruction *layer =
+            [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
+        [layer setTransform:matrix atTime:cursor];
+        AVMutableVideoCompositionInstruction *step = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
+        step.timeRange = CMTimeRangeMake(cursor, trim.duration);
+        step.layerInstructions = @[layer];
+        [steps addObject:step];
+        cursor = CMTimeAdd(cursor, trim.duration);
+        rate = MAX(rate, picture.nominalFrameRate);
+    }
+    if (!steps.count) return nil;
+    AVMutableVideoComposition *layout = [AVMutableVideoComposition videoComposition];
+    layout.renderSize = canvas;
+    layout.instructions = steps;
+    layout.frameDuration = CMTimeMake(1, isfinite(rate) && rate >= 1 ? (int)round(MIN(rate, 60)) : 30);
+    AVAssetExportSession *job = [[AVAssetExportSession alloc] initWithAsset:movie presetName:AVAssetExportPresetHighestQuality];
+    if (![job.supportedFileTypes containsObject:AVFileTypeMPEG4]) return nil;
+    job.videoComposition = layout;
+    job.outputFileType = AVFileTypeMPEG4;
+    return job;
+}
+
+@interface LTDraftMovie : NSObject
+@property(nonatomic, weak) UIViewController *presenter;
+@property(nonatomic, strong) NSURL *directory;
+@property(nonatomic, strong) NSURL *output;
+@property(nonatomic, strong) UIAlertController *progress;
+@property(nonatomic, strong) AVAssetExportSession *job;
+@property(nonatomic, copy) BOOL (^valid)(void);
+@property(nonatomic) BOOL cancelled;
+@end
+
+@implementation LTDraftMovie
+- (void)dealloc {
+    NSError *issue = nil;
+    if (_directory && ![NSFileManager.defaultManager removeItemAtURL:_directory error:&issue] &&
+        issue.code != NSFileNoSuchFileError) LTRecord(@"media.cleanupError", 1);
+}
+
+- (void)finish:(NSString *)failure {
+    self.job = nil;
+    if (self.cancelled) return;
+    [self.progress dismissViewControllerAnimated:YES completion:^{
+        UIViewController *top = self.presenter;
+        if (self.cancelled || !top.viewIfLoaded.window.isKeyWindow || top.presentedViewController) return;
+        NSString *reason = self.valid() ? failure : LTTitle(@"Черновик изменился. Откройте его заново.", @"The draft changed. Reopen it.");
+        if (reason) {
+            LTRecord(@"media.failed", 1);
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:reason
+                preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+            [top presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+        UIViewController *panel;
+        if (LTEnabled(@"media.share")) {
+            UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[self.output]
+                applicationActivities:nil];
+            share.popoverPresentationController.sourceView = top.view;
+            share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds),
+                CGRectGetMidY(top.view.bounds), 1, 1);
+            panel = share;
+        } else {
+            panel = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[self.output] asCopy:YES];
+        }
+        // Keep the staging file alive for exactly the lifetime of the export panel.
+        static char owner;
+        objc_setAssociatedObject(panel, &owner, self, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [top presentViewController:panel animated:YES completion:nil];
+        LTRecord(@"media.draftPicker", 1);
+    }];
+}
+
+- (void)start:(NSDictionary *)snapshot join:(BOOL)join name:(NSString *)name {
+    NSURL *source = snapshot[@"render"];
+    self.directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    self.output = [self.directory URLByAppendingPathComponent:
+        [name stringByAppendingPathExtension:join ? @"mp4" : source.pathExtension]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *issue = nil;
+        NSFileManager *fm = NSFileManager.defaultManager;
+        BOOL ok = [fm createDirectoryAtURL:self.directory withIntermediateDirectories:NO attributes:nil error:&issue];
+        AVAssetExportSession *job = nil;
+        if (ok && join) {
+            job = assemble(snapshot[@"clips"], snapshot[@"ranges"], &issue);
+            ok = job != nil;
+        } else if (ok) {
+            ok = [fm copyItemAtURL:source toURL:self.output error:&issue];
+            AVURLAsset *copy = ok ? [AVURLAsset URLAssetWithURL:self.output options:nil] : nil;
+            ok = copy.playable && !copy.hasProtectedContent && [copy tracksWithMediaType:AVMediaTypeVideo].count > 0;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.cancelled) return;
+            if (!ok) {
+                [self finish:issue.localizedDescription ?: LTTitle(@"Видео недоступно. Сохраните исходники отдельно.",
+                    @"Video unavailable. Save the source files separately.")];
+                return;
+            }
+            if (!join) { [self finish:nil]; return; }
+            self.job = job;
+            job.outputURL = self.output;
+            [job exportAsynchronouslyWithCompletionHandler:^{
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSString *reason = job.status == AVAssetExportSessionStatusCompleted ? nil :
+                        (job.error.localizedDescription ?: LTTitle(@"Монтаж прерван.", @"Export interrupted."));
+                    [self finish:reason];
+                });
+            }];
+        });
+    });
+}
+@end
+
+void LTSaveDraftMovie(UIViewController *presenter, NSDictionary *snapshot, BOOL join,
+                      NSString *name, BOOL (^valid)(void)) {
+    LTDraftMovie *movie = [LTDraftMovie new];
+    movie.presenter = presenter;
+    movie.valid = valid;
+    movie.progress = [UIAlertController alertControllerWithTitle:@"LarpTok"
+        message:join ? LTTitle(@"Собираю клипы…", @"Joining clips…") : LTTitle(@"Готовлю копию…", @"Preparing copy…")
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak LTDraftMovie *weak = movie;
+    [movie.progress addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
+        style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            weak.cancelled = YES;
+            [weak.job cancelExport];
+        }]];
+    [presenter presentViewController:movie.progress animated:YES completion:^{
+        if (!movie.cancelled) [movie start:snapshot join:join name:name];
+    }];
+}

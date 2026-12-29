@@ -30,6 +30,7 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/pip.m -framework Foundation -o /tmp/ltpip && /tmp/ltpip
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/sound.m -framework Foundation -o /tmp/ltsound && /tmp/ltsound
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/expand.m -framework Foundation -o /tmp/ltexpand && /tmp/ltexpand
+      - run: clang -std=c11 -Wall -Wextra -Werror Tests/reply_state.c -o /tmp/ltreplystate && /tmp/ltreplystate
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/speed.m -framework Foundation -o /tmp/ltspeed && /tmp/ltspeed
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/tab_access.c -o /tmp/lttabs && /tmp/lttabs
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/areas.m -framework Foundation -o /tmp/ltareas && /tmp/ltareas

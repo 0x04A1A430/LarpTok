@@ -2,6 +2,14 @@
 #include <assert.h>
 
 int main(void) {
+    assert(!LTVoiceClipboardSize(0));
+    assert(LTVoiceClipboardSize(16ULL * 1024 * 1024));
+    assert(!LTVoiceClipboardSize(16ULL * 1024 * 1024 + 1));
+    assert(LTVoiceButtonFits(156, 32, 100, 44));
+    assert(!LTVoiceButtonFits(155, 32, 100, 44));
+    assert(!LTVoiceButtonFits(260, 28, 100, 44));
+    assert(!LTVoiceButtonFits(260, 32, NAN, 44));
+    assert(!LTVoiceButtonFits(260, 32, 100, 43));
     assert(!LTUsableVoiceDuration(NAN));
     assert(!LTUsableVoiceDuration(INFINITY));
     assert(!LTUsableVoiceDuration(0.19));
