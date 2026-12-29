@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #import <string.h>
 #import "Rules.h"
+#import "../Runtime.h"
 
 extern void LTFeedReport(NSInteger examined, NSInteger hidden);
 
@@ -9,11 +10,6 @@ extern void LTFeedReport(NSInteger examined, NSInteger hidden);
 - (BOOL)isPhotoClip;
 - (BOOL)isLive;
 @end
-
-static id field(id object, NSString *name) {
-    if (![object respondsToSelector:NSSelectorFromString(name)]) return nil;
-    return [object valueForKey:name];
-}
 
 static NSString *normalized(id value) {
     if (![value isKindOfClass:NSString.class]) return nil;
@@ -24,13 +20,43 @@ static int64_t countValue(id value) {
     return [value isKindOfClass:NSNumber.class] ? [value longLongValue] : -1;
 }
 
+static double durationSeconds(id video) {
+    SEL sel = NSSelectorFromString(@"durationS");
+    Method m = LTMethod(object_getClass(video), sel, "d16@0:8");
+    return m ? ((double (*)(id, SEL))method_getImplementation(m))(video, sel) : 0;
+}
+
+static int64_t publication(id item) {
+    int64_t value = countValue(LTObject(item, @"createTime"));
+    if (value >= 1000000000000LL) value /= 1000;
+    return value >= 1000000000 && value <= 4102444800LL ? value : 0;
+}
+
+static int64_t day(NSUserDefaults *prefs, NSString *key, BOOL end) {
+    double stamp = [prefs doubleForKey:key];
+    if (stamp <= 0) return 0;
+    NSCalendar *calendar = NSCalendar.currentCalendar;
+    NSDate *date = [calendar startOfDayForDate:[NSDate dateWithTimeIntervalSince1970:stamp]];
+    if (end) date = [calendar dateByAddingUnit:NSCalendarUnitDay value:1 toDate:date options:0];
+    return (int64_t)date.timeIntervalSince1970;
+}
+
 static NSArray *filtered(NSArray *items) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     if (![items isKindOfClass:NSArray.class] || ![prefs boolForKey:@"larptok.feed.enabled"]) return items;
     NSString *words = normalized([prefs stringForKey:@"larptok.feed.words"]);
     NSString *authors = normalized([prefs stringForKey:@"larptok.feed.authors"]);
     NSString *countries = normalized([prefs stringForKey:@"larptok.feed.countries"]);
+    NSString *sounds = normalized([prefs stringForKey:@"larptok.feed.sounds"]);
     LTFeedRules rules = {
+        .sounds = sounds.UTF8String,
+        .hideAI = [prefs boolForKey:@"larptok.feed.ai"],
+        .hideAds = [prefs boolForKey:@"larptok.feed.ads"],
+        .hideReposts = [prefs boolForKey:@"larptok.feed.reposts"],
+        .after = day(prefs, @"larptok.feed.from", NO),
+        .before = day(prefs, @"larptok.feed.until", YES),
+        .minSeconds = [prefs integerForKey:@"larptok.feed.minSeconds"],
+        .maxSeconds = [prefs integerForKey:@"larptok.feed.maxSeconds"],
         .keywords = words.UTF8String,
         .authors = authors.UTF8String,
         .minimumLikes = [prefs integerForKey:@"larptok.feed.likes"],
@@ -49,19 +75,25 @@ static NSArray *filtered(NSArray *items) {
         NSUInteger current = index++;
         if (![item isKindOfClass:model]) continue;
         ++examined;
-        id author = authors.length ? field(item, @"author") : nil;
-        id stats = rules.minimumLikes || rules.minimumViews ? field(item, @"statistics") : nil;
-        NSString *caption = words.length ? normalized(field(item, @"descriptionString")) : nil;
-        NSString *handle = normalized(field(author, @"mentionUniqueID"));
-        NSString *name = normalized(field(author, @"nickname"));
-        NSString *country = countries.length ? normalized(field(item, @"region")) : nil;
+        id author = authors.length ? LTObject(item, @"author") : nil;
+        id stats = rules.minimumLikes || rules.minimumViews ? LTObject(item, @"statistics") : nil;
+        NSString *caption = words.length ? normalized(LTObject(item, @"descriptionString")) : nil;
+        NSString *handle = normalized(LTObject(author, @"mentionUniqueID"));
+        NSString *name = normalized(LTObject(author, @"nickname"));
+        NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         LTFeedPost post = {
+            .soundID = sounds.length ? normalized(LTObject(LTObject(item, @"music"), @"musicID")).UTF8String : NULL,
+            .published = rules.after || rules.before ? publication(item) : 0,
+            .seconds = rules.minSeconds || rules.maxSeconds ? durationSeconds(LTObject(item, @"video")) : 0,
+            .generated = rules.hideAI && LTFlag(LTObject(item, @"aigcInfoModel"), @"createByAI"),
+            .advertisement = rules.hideAds && LTFlag(item, @"isAds"),
+            .repost = rules.hideReposts && LTFlag(item, @"isRepost"),
             .caption = caption.UTF8String,
             .username = handle.UTF8String,
             .displayName = name.UTF8String,
             .country = country.UTF8String,
-            .likes = countValue(field(stats, @"diggCount")),
-            .views = countValue(field(stats, @"playCount")),
+            .likes = countValue(LTObject(stats, @"diggCount")),
+            .views = countValue(LTObject(stats, @"playCount")),
             .photo = rules.hidePhotos && [item respondsToSelector:@selector(isPhotoClip)] && [(id<LTItem>)item isPhotoClip],
             .live = rules.hideLive && [item respondsToSelector:@selector(isLive)] && [(id<LTItem>)item isLive]
         };

@@ -2,6 +2,7 @@
 
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallFeed(void);
+extern void LTInstallGlass(void);
 
 @interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
 @end
@@ -37,6 +38,9 @@ __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         LTInstallFeed();
+        if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
+            LTInstallGlass();
+        }
         [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 LTAttach(note.object);

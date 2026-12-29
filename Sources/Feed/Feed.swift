@@ -4,8 +4,8 @@ enum LTFeed {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Фильтры ленты", "Feed filters")
         return LTSection("feed", text("Лента", "Feed"), "play.rectangle", rows: [
-            LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры",
-                                          " words authors countries likes views photos live")) {
+            LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ",
+                                          " words authors countries likes views photos live date duration sound ads reposts AI")) {
                 NavigationLink(destination: LTFeedSettings(text: text)) {
                     Label(title, systemImage: "line.horizontal.3.decrease.circle")
                 }
@@ -19,6 +19,14 @@ private struct LTFeedSettings: View {
     @AppStorage("larptok.feed.enabled") private var enabled = false
     @AppStorage("larptok.feed.photos") private var photos = false
     @AppStorage("larptok.feed.live") private var live = false
+    @AppStorage("larptok.feed.ai") private var ai = false
+    @AppStorage("larptok.feed.ads") private var ads = false
+    @AppStorage("larptok.feed.reposts") private var reposts = false
+    @AppStorage("larptok.feed.sounds") private var sounds = ""
+    @AppStorage("larptok.feed.minSeconds") private var minSeconds = 0
+    @AppStorage("larptok.feed.maxSeconds") private var maxSeconds = 0
+    @AppStorage("larptok.feed.from") private var from = 0.0
+    @AppStorage("larptok.feed.until") private var until = 0.0
     @AppStorage("larptok.feed.words") private var words = ""
     @AppStorage("larptok.feed.authors") private var authors = ""
     @AppStorage("larptok.feed.likes") private var likes = 0
@@ -35,6 +43,10 @@ private struct LTFeedSettings: View {
             Section(header: Text(text("Скрывать", "Hide"))) {
                 Toggle(text("Фотопосты", "Photo posts"), isOn: $photos)
                 Toggle(text("Прямые эфиры", "Live streams"), isOn: $live)
+                Toggle(text("Видео с пометкой ИИ", "AI-generated videos"), isOn: $ai)
+                Toggle(text("Рекламные посты", "Sponsored posts"), isOn: $ads)
+                Toggle(text("Репосты", "Reposts"), isOn: $reposts)
+                terms(text("ID звуков", "Sound IDs"), $sounds, soundIDs: true)
                 terms(text("Слова в подписи", "Caption keywords"), $words)
                 terms(text("Авторы", "Authors"), $authors, authorsOnly: true)
                 NavigationLink(destination: LTCountries(text: text, raw: $countries)) {
@@ -48,6 +60,23 @@ private struct LTFeedSettings: View {
                                       "Zero disables a threshold. Missing counts are ignored."))) {
                 threshold(text("Лайки", "Likes"), $likes)
                 threshold(text("Просмотры", "Views"), $views)
+            }
+            Section(header: Text(text("Длительность в секундах", "Duration in seconds"))) {
+                threshold(text("От", "Minimum"), $minSeconds)
+                threshold(text("До", "Maximum"), $maxSeconds)
+                if maxSeconds > 0 && maxSeconds < minSeconds {
+                    Text(text("Диапазон неверный. Фильтр выключен.", "Invalid range. Rule disabled."))
+                        .foregroundColor(.red)
+                }
+            }
+            Section(header: Text(text("Дата публикации", "Publication date"))) {
+                dateRow(text("С", "From"), $from)
+                dateRow(text("По", "Through"), $until)
+                if until > 0 && from > until && !Calendar.current.isDate(
+                    Date(timeIntervalSince1970: from), inSameDayAs: Date(timeIntervalSince1970: until)) {
+                    Text(text("Диапазон неверный. Фильтр выключен.", "Invalid range. Rule disabled."))
+                        .foregroundColor(.red)
+                }
             }
             Section(header: Text(text("За сеанс", "This session"))) {
                 if stats.connected {
@@ -64,8 +93,24 @@ private struct LTFeedSettings: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func terms(_ title: String, _ list: Binding<String>, authorsOnly: Bool = false) -> some View {
-        NavigationLink(destination: LTTerms(text: text, title: title, authors: authorsOnly, raw: list)) {
+    private func dateRow(_ title: String, _ value: Binding<Double>) -> some View {
+        HStack {
+            Toggle(title, isOn: Binding(get: { value.wrappedValue > 0 }, set: {
+                value.wrappedValue = $0 ? Date().timeIntervalSince1970 : 0
+            }))
+            if value.wrappedValue > 0 {
+                DatePicker(title, selection: Binding(
+                    get: { Date(timeIntervalSince1970: value.wrappedValue) },
+                    set: { value.wrappedValue = $0.timeIntervalSince1970 }
+                ), displayedComponents: .date).labelsHidden()
+            }
+        }
+    }
+
+    private func terms(_ title: String, _ list: Binding<String>, authorsOnly: Bool = false,
+                       soundIDs: Bool = false) -> some View {
+        NavigationLink(destination: LTTerms(text: text, title: title, authors: authorsOnly,
+                                           soundIDs: soundIDs, raw: list)) {
             Text(title)
             Spacer()
             Text(String(list.wrappedValue.split(separator: "\n").count)).foregroundColor(.secondary)
@@ -94,6 +139,7 @@ private struct LTTerms: View {
     let text: LTLabels
     let title: String
     let authors: Bool
+    let soundIDs: Bool
     @Binding var raw: String
     @State private var draft = ""
 
@@ -104,7 +150,8 @@ private struct LTTerms: View {
         return term.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private var valid: Bool {
-        !candidate.isEmpty && !candidate.contains(where: { $0.isNewline }) &&
+        !candidate.isEmpty && (!soundIDs || UInt64(candidate) != nil) &&
+        !candidate.contains(where: { $0.isNewline }) &&
         !entries.contains { $0.lowercased() == candidate.lowercased() }
     }
 
@@ -116,12 +163,12 @@ private struct LTTerms: View {
 
     var body: some View {
         Form {
-            Section(footer: Text(authors
+            Section(footer: Text(soundIDs ? text("Числовой ID звука.", "Numeric sound ID.") : authors
                     ? text("Полное имя или @ник.", "Exact display name or @handle.")
                     : text("Любая часть подписи, без учёта регистра.",
                            "Matches any part of the caption, ignoring case."))) {
                 HStack {
-                    TextField(authors ? "@username" : text("Слово или фраза", "Word or phrase"),
+                    TextField(soundIDs ? "ID" : authors ? "@username" : text("Слово или фраза", "Word or phrase"),
                               text: $draft, onCommit: add)
                         .autocapitalization(.none).disableAutocorrection(true)
                     Button(action: add) { Image(systemName: "plus.circle.fill") }

@@ -23,12 +23,22 @@ static bool matches(const char *list, const char *value, bool exact) {
 }
 
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post) {
+    if (post.published > 0 && (!rules.before || rules.before > rules.after)) {
+        if (post.published < rules.after || (rules.before && post.published >= rules.before)) return true;
+    }
+    if (post.seconds > 0 && (!rules.maxSeconds || rules.maxSeconds >= rules.minSeconds)) {
+        if (post.seconds < rules.minSeconds || (rules.maxSeconds && post.seconds > rules.maxSeconds)) return true;
+    }
+    if (matches(rules.sounds, post.soundID, true)) return true;
     if (rules.countries && *rules.countries && post.country &&
         strlen(post.country) == 2 && strspn(post.country, "abcdefghijklmnopqrstuvwxyz") == 2) {
         bool selected = matches(rules.countries, post.country, true);
         if (selected != rules.onlySelected) return true;
     }
     return (rules.hidePhotos && post.photo)
+        || (rules.hideAI && post.generated)
+        || (rules.hideAds && post.advertisement)
+        || (rules.hideReposts && post.repost)
         || (rules.hideLive && post.live)
         || (post.likes >= 0 && post.likes < rules.minimumLikes)
         || (post.views >= 0 && post.views < rules.minimumViews)

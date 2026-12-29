@@ -12,6 +12,10 @@ typedef struct {
     bool hideLive;
     const char *countries;
     bool onlySelected;
+    int64_t after, before; // Local day boundaries, exclusive upper bound.
+    double minSeconds, maxSeconds;
+    const char *sounds;
+    bool hideAI, hideAds, hideReposts;
 } LTFeedRules;
 
 typedef struct {
@@ -23,6 +27,10 @@ typedef struct {
     bool photo;
     bool live;
     const char *country;
+    int64_t published;
+    double seconds;
+    const char *soundID;
+    bool generated, advertisement, repost;
 } LTFeedPost;
 
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post);

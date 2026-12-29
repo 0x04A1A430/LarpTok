@@ -11,20 +11,29 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
+      - run: clang -std=c11 -Wall -Wextra -Werror Tests/glass.c -o /tmp/ltglass && /tmp/ltglass
       - run: clang -std=c11 -Wall -Wextra -Werror Sources/Feed/Rules.c Tests/feed.c -o /tmp/ltfeed && /tmp/ltfeed
       - name: Compile and link for iPhone
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           target=arm64-apple-ios14.5
           mkdir -p build
-          xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks \
-            -c Sources/Entry.m -o build/Entry.o
-          xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks \
-            -c Sources/Feed/Adapter.m -o build/Adapter.o
-          xcrun clang -target "$target" -isysroot "$sdk" \
-            -c Sources/Feed/Rules.c -o build/Rules.o
+          for file in Sources/Entry.m Sources/*/*.m Sources/*/*.c; do
+            xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks \
+              -c "$file" -o "build/${file//\//_}.o"
+          done
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 \
-            -emit-library -module-name LarpTok -o build/LarpTok.dylib \
-            Sources/Menu/*.swift Sources/Modules/*.swift Sources/Feed/*.swift \
-            build/Entry.o build/Adapter.o build/Rules.o
+            -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
+            -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib \
+            Sources/*/*.swift build/*.o
           xcrun lipo -verify_arch arm64 build/LarpTok.dylib
+          xcrun otool -L build/LarpTok.dylib
+          cd build
+          shasum -a 256 LarpTok.dylib > LarpTok.dylib.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LarpTok-ios-arm64
+          path: |
+            build/LarpTok.dylib
+            build/LarpTok.dylib.sha256
+          if-no-files-found: error
