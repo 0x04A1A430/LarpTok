@@ -15,8 +15,8 @@ enum LTPreferences {
                     Label(text("Защита вкладок профиля", "Profile tab locks"), systemImage: "lock")
                 }
             },
-            LTRow("font", text("Шрифт приложения", "App font")) {
-                Button(text("Шрифт приложения", "App font")) {
+            LTRow("font", text("Свои шрифты", "Custom fonts")) {
+                Button(text("Свои шрифты", "Custom fonts")) {
                     NotificationCenter.default.post(name: Notification.Name("LTFont"), object: nil)
                 }
             },

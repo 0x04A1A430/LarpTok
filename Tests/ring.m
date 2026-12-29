@@ -15,6 +15,16 @@ int main(void) {
         NSMutableSet *colors = [NSMutableSet set];
         for (NSInteger i = 1; i <= 5; i++) [colors addObject:@(LTRingRGB(i))];
         assert(colors.count == 5 && ![colors containsObject:@0]);
+        NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+        [prefs setInteger:3 forKey:@"larptok.story.ring"];
+        LTRegisterRing(prefs);
+        assert([prefs boolForKey:@"larptok.story.customRing"]);
+        assert([prefs integerForKey:@"larptok.story.ringRGB"] == 0x995BFF);
+        [prefs setInteger:0 forKey:@"larptok.story.ringRGB"];
+        [prefs setBool:NO forKey:@"larptok.story.customRing"];
+        LTRegisterRing(prefs);
+        assert(![prefs boolForKey:@"larptok.story.customRing"]);
+        assert(![prefs integerForKey:@"larptok.story.ringRGB"]);
         TestRingModel *owner = [TestRingModel new], *model = [TestRingModel new];
         TestRingModel *node = [TestRingModel new], *avatar = [TestRingModel new];
         assert(!LTUnseenStory(owner));

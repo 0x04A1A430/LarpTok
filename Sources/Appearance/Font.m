@@ -3,6 +3,18 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *const fontKey = @"larptok.font.file";
+static NSString *const choiceKey = @"larptok.font.choice";
+static NSString *const enabledKey = @"larptok.font.enabled";
+
+static NSArray<NSArray<NSString *> *> *fonts(void) {
+    return @[
+        @[@"system", LTTitle(@"Системный", @"System")],
+        @[@"AvenirNext-Regular", @"Avenir Next"], @[@"HelveticaNeue", @"Helvetica Neue"],
+        @[@"Futura-Medium", @"Futura"], @[@"GillSans", @"Gill Sans"],
+        @[@"Optima-Regular", @"Optima"], @[@"Georgia", @"Georgia"],
+        @[@"Baskerville", @"Baskerville"], @[@"Palatino-Roman", @"Palatino"]
+    ];
+}
 
 static NSURL *directory(void) {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
@@ -10,11 +22,21 @@ static NSURL *directory(void) {
     return [support URLByAppendingPathComponent:@"LarpTok" isDirectory:YES];
 }
 
-static NSString *fontName(NSURL *url) {
+static NSURL *importedFile(void) {
+    NSString *file = [NSUserDefaults.standardUserDefaults stringForKey:fontKey];
+    if (!file || ![@[@"selected.ttf", @"selected.otf", @"selected.ttc"] containsObject:file]) return nil;
+    return [directory() URLByAppendingPathComponent:file];
+}
+
+static id fontDescriptor(NSURL *url) {
+    if (!url) return nil;
     NSArray *descriptors = CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url));
-    if (!descriptors.count) return nil;
-    return CFBridgingRelease(CTFontDescriptorCopyAttribute((__bridge CTFontDescriptorRef)descriptors.firstObject,
-                                                           kCTFontNameAttribute));
+    return descriptors.firstObject;
+}
+
+static NSString *fontName(id descriptor) {
+    if (!descriptor) return nil;
+    return CFBridgingRelease(CTFontDescriptorCopyAttribute((__bridge CTFontDescriptorRef)descriptor, kCTFontNameAttribute));
 }
 
 static void notice(NSString *text) {
@@ -24,26 +46,100 @@ static void notice(NSString *text) {
     [LTTopController(nil) presentViewController:sheet animated:YES completion:nil];
 }
 
-@interface LTFontPicker : NSObject <UIDocumentPickerDelegate>
+@interface LTFontPicker : UITableViewController <UIDocumentPickerDelegate>
+@property(nonatomic, copy) NSArray<NSArray<NSString *> *> *choices;
+@property(nonatomic, strong) UIFont *preview;
 @end
 
 @implementation LTFontPicker
-- (void)open {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Шрифт", @"Font")
-        message:LTTitle(@"TTF, OTF или TTC. Для применения перезапустите приложение.",
-                        @"TTF, OTF or TTC. Restart the app to apply.")
-        preferredStyle:UIAlertControllerStyleAlert];
-    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Выбрать файл", @"Choose file")
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                initForOpeningContentTypes:@[UTTypeFont] asCopy:YES];
-            picker.delegate = self;
-            [LTTopController(nil) presentViewController:picker animated:YES completion:nil];
-        }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Системный", @"Default") style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction *action) { [NSUserDefaults.standardUserDefaults removeObjectForKey:fontKey]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [LTTopController(nil) presentViewController:sheet animated:YES completion:nil];
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = LTTitle(@"Свои шрифты", @"Custom fonts");
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
+    [self reloadFonts];
+}
+
+- (void)closePanel { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)reloadFonts {
+    self.choices = fonts();
+    self.preview = nil;
+    id descriptor = fontDescriptor(importedFile());
+    NSString *name = fontName(descriptor);
+    if (name.length) {
+        self.preview = CFBridgingRelease(CTFontCreateWithFontDescriptor((__bridge CTFontDescriptorRef)descriptor, 17, NULL));
+        self.choices = [self.choices arrayByAddingObject:@[@"imported", name]];
+    }
+    [self.tableView reloadData];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section == 1 ? self.choices.count : 1;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 0) return LTTitle(@"Изменения применятся после перезапуска TikTok.",
+                                     @"Restart TikTok to apply changes.");
+    if (section == 2) return LTTitle(@"TTF, OTF или TTC до 32 МБ. Новый файл заменит предыдущий.",
+                                     @"TTF, OTF or TTC up to 32 MB. A new file replaces the previous import.");
+    return nil;
+}
+
+- (void)toggle:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:enabledKey];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    if (path.section == 0) {
+        cell.textLabel.text = self.title;
+        UISwitch *toggle = [UISwitch new];
+        toggle.on = [NSUserDefaults.standardUserDefaults boolForKey:enabledKey];
+        [toggle addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else if (path.section == 1) {
+        NSArray *item = self.choices[path.row];
+        NSString *choice = item[0];
+        cell.textLabel.text = item[1];
+        UIFont *font;
+        if ([choice isEqual:@"system"]) font = [UIFont systemFontOfSize:17];
+        else if ([choice isEqual:@"imported"]) font = self.preview;
+        else font = [UIFont fontWithName:choice size:17];
+        if (font) {
+            cell.textLabel.font = [UIFontMetrics.defaultMetrics scaledFontForFont:font];
+            cell.textLabel.adjustsFontForContentSizeCategory = YES;
+        } else {
+            cell.textLabel.textColor = UIColor.secondaryLabelColor;
+            cell.userInteractionEnabled = NO;
+        }
+        if ([choice isEqual:[NSUserDefaults.standardUserDefaults stringForKey:choiceKey]]) {
+            cell.accessoryType = UITableViewCellAccessoryCheckmark;
+            cell.accessibilityTraits |= UIAccessibilityTraitSelected;
+        }
+    } else {
+        cell.textLabel.text = LTTitle(@"Импортировать шрифт", @"Import font");
+        cell.textLabel.textColor = self.view.tintColor;
+        cell.imageView.image = [UIImage systemImageNamed:@"folder"];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    if (path.section == 1) {
+        NSString *choice = self.choices[path.row][0];
+        [NSUserDefaults.standardUserDefaults setObject:choice forKey:choiceKey];
+        if (![choice isEqual:@"system"]) [NSUserDefaults.standardUserDefaults setBool:YES forKey:enabledKey];
+        [tableView reloadData];
+    } else if (path.section == 2) {
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+            initForOpeningContentTypes:@[UTTypeFont] asCopy:YES];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    }
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
@@ -52,7 +148,7 @@ static void notice(NSString *text) {
     NSNumber *size = nil;
     [file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
     if (!file.isFileURL || ![@[@"ttf", @"otf", @"ttc"] containsObject:ext] ||
-        !size || size.unsignedLongLongValue > 32*1024*1024 || !fontName(file).length) {
+        !size || size.unsignedLongLongValue > 32*1024*1024 || !fontName(fontDescriptor(file)).length) {
         notice(LTTitle(@"Не удалось прочитать шрифт. Максимум 32 МБ.", @"Invalid font. Limit 32 MB."));
         return;
     }
@@ -66,22 +162,38 @@ static void notice(NSString *text) {
         return;
     }
     [NSUserDefaults.standardUserDefaults setObject:name forKey:fontKey];
-    notice(LTTitle(@"Шрифт сохранён. Перезапустите приложение.", @"Font saved. Restart the app."));
+    [NSUserDefaults.standardUserDefaults setObject:@"imported" forKey:choiceKey];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:enabledKey];
+    [self reloadFonts];
 }
 @end
 
 void LTInstallFont(void) {
-    LTFontPicker *picker = [LTFontPicker new];
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSURL *url = importedFile();
+    // Older versions only saved the imported file.
+    [prefs registerDefaults:@{enabledKey: @(url != nil), choiceKey: url ? @"imported" : @"system"}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTFont" object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) { [picker open]; }];
-    NSString *file = [NSUserDefaults.standardUserDefaults stringForKey:fontKey];
-    if (!file.length || ![file isEqual:file.lastPathComponent]) return;
-    NSURL *url = [directory() URLByAppendingPathComponent:file];
-    NSString *name = fontName(url);
+        usingBlock:^(NSNotification *note) {
+            LTFontPicker *picker = [[LTFontPicker alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            [LTTopController(nil) presentViewController:[[UINavigationController alloc] initWithRootViewController:picker]
+                                              animated:YES completion:nil];
+        }];
+    NSString *name = [prefs stringForKey:choiceKey];
+    if (![prefs boolForKey:enabledKey] || [name isEqual:@"system"]) return;
+    if ([name isEqual:@"imported"]) {
+        name = fontName(fontDescriptor(url));
+        if (name.length && !CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, NULL))
+            name = nil;
+    } else {
+        BOOL known = NO;
+        for (NSArray *item in fonts()) if ([name isEqual:item[0]]) known = YES;
+        if (!known) name = nil;
+    }
     Class cls = NSClassFromString(@"TUXLabel");
     SEL sel = @selector(setFont:);
     Method method = LTMethod(cls, sel, "v24@0:8@16");
-    if (!name.length || !method || !CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, NULL)) {
+    if (!name.length || !method || ![UIFont fontWithName:name size:17]) {
         LTRecord(@"font", -1);
         return;
     }

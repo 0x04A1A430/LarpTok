@@ -6,6 +6,12 @@ static inline unsigned LTRingRGB(NSInteger choice) {
     return choice > 0 && choice < (NSInteger)(sizeof(palette) / sizeof(*palette)) ? palette[choice] : 0;
 }
 
+static inline void LTRegisterRing(NSUserDefaults *prefs) {
+    unsigned legacy = LTRingRGB([prefs integerForKey:@"larptok.story.ring"]);
+    [prefs registerDefaults:@{@"larptok.story.customRing": @(legacy != 0),
+                              @"larptok.story.ringRGB": @(legacy ?: 0xAD0001)}];
+}
+
 static inline BOOL LTRingNumber(id target, NSString *name, NSUInteger *result) {
     SEL sel = NSSelectorFromString(name);
     Method getter = LTMethod(object_getClass(target), sel, "Q16@0:8");

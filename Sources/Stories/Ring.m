@@ -17,10 +17,10 @@ static CGFloat ringWidth(id source) {
 
 static void updateRing(UIView *view) {
     UIView *overlay = objc_getAssociatedObject(view, &ringOverlayKey);
-    unsigned rgb = LTRingRGB([NSUserDefaults.standardUserDefaults integerForKey:@"larptok.story.ring"]);
+    unsigned rgb = [NSUserDefaults.standardUserDefaults integerForKey:@"larptok.story.ringRGB"] & 0xFFFFFF;
     UIView *border = nil;
     CGFloat width = 0;
-    if (rgb && view.window) {
+    if (LTEnabled(@"story.customRing") && view.window) {
         BOOL legacy = [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")];
         if (LTUnseenStory(storyOwner(view))) {
             id source = legacy ? LTObject(view, @"border") : LTObject(view, @"backgroundColorBorder");
@@ -53,6 +53,7 @@ static void updateRing(UIView *view) {
 }
 
 void LTInstallRing(void) {
+    LTRegisterRing(NSUserDefaults.standardUserDefaults);
     storyAdapters = [NSMapTable weakToWeakObjectsMapTable];
     avatars = [NSHashTable weakObjectsHashTable];
     Class ring = NSClassFromString(@"TTKAvatarRingView");
@@ -85,7 +86,7 @@ void LTInstallRing(void) {
         IMP prior = method_getImplementation(setter);
         class_replaceMethod(model, count, imp_implementationWithBlock(^(id owner, NSUInteger value) {
             ((void(*)(id,SEL,NSUInteger))prior)(owner, count, value);
-            if (!LTRingRGB([NSUserDefaults.standardUserDefaults integerForKey:@"larptok.story.ring"])) return;
+            if (!LTEnabled(@"story.customRing")) return;
             dispatch_async(dispatch_get_main_queue(), ^{
                 for (UIView *view in avatars.allObjects) {
                     if (LTObject(storyOwner(view), @"avatarViewModel") == owner) updateRing(view);
@@ -95,7 +96,7 @@ void LTInstallRing(void) {
     }
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            if (![note.object isEqual:@"story.ring"]) return;
+            if (![note.object isEqual:@"story.ringRGB"] && ![note.object isEqual:@"story.customRing"]) return;
             for (UIView *view in avatars.allObjects) updateRing(view);
         }];
 }
