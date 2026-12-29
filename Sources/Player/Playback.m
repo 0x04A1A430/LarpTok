@@ -1,7 +1,11 @@
 #import "../Runtime.h"
+extern void LTInstallPictureInPicture(void);
 
 static __weak UIViewController *feed;
 static __weak id currentPlayer;
+
+UIViewController *LTActiveFeed(void) { return feed; }
+id LTActivePlayer(void) { return currentPlayer; }
 
 static BOOL active(id player) {
     if (!player || !feed.viewIfLoaded.window || player != currentPlayer) return NO;
@@ -103,6 +107,7 @@ static void installGestures(void) {
 }
 
 void LTInstallPlayer(void) {
+    LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;
         if (controller.viewIfLoaded.window) feed = controller;

@@ -32,6 +32,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
           @[@"profile.background", @"Скачать фон в просмотре профиля"],
+          @[@"privacy.appLock", @"Блокировка TikTok", @"lock"],
           @[@"menuEditor", @"Настроить меню загрузок", @"menuEditor"],
           @[@"panelEditor", @"Настроить панель «Поделиться»", @"panelEditor"],
           @[@"font", @"Шрифт приложения", @"font"], @[@"glass.enabled", @"Плавающая панель"]],
@@ -46,6 +47,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"feed.minSeconds", @"Мин. секунд", @"number"], @[@"feed.maxSeconds", @"Макс. секунд", @"number"],
           @[@"feed.from", @"Дата с", @"date"], @[@"feed.until", @"Дата по", @"date"]],
         @[@[@"player.enabled", @"Своя скорость"], @[@"player.rate", @"Скорость", @"rate"],
+          @[@"player.alwaysPip", @"Сохранять включённый PiP"], @[@"player.autoPip", @"Авто-PiP при сворачивании"],
+          @[@"player.background", @"Фоновое аудио"],
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить свайп к профилю"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
@@ -108,6 +111,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if (row.count == 2) return;
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if ([kind isEqual:@"lock"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeLock" object:nil];
+        return;
+    }
     if ([kind isEqual:@"menuEditor"] || [kind isEqual:@"panelEditor"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTMenuEditor"
             object:[kind isEqual:@"panelEditor"] ? @"panel" : nil];

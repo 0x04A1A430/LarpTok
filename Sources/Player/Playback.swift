@@ -8,6 +8,9 @@ struct LTPlayback: View {
     @AppStorage("larptok.player.end") private var end = 0
     @AppStorage("larptok.player.doubleTap") private var doubleTap = false
     @AppStorage("larptok.player.swipe") private var swipe = false
+    @AppStorage("larptok.player.alwaysPip") private var alwaysPip = false
+    @AppStorage("larptok.player.autoPip") private var autoPip = false
+    @AppStorage("larptok.player.background") private var backgroundAudio = false
 
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Воспроизведение", "Playback")
@@ -35,6 +38,13 @@ struct LTPlayback: View {
                 Text(t("Как в TikTok", "Use app default")).tag(0)
                 Text(t("Пауза", "Pause")).tag(1)
                 Text(t("Следующий ролик", "Next video")).tag(2)
+            }
+            Section(header: Text(t("Фоновое воспроизведение", "Background playback")),
+                    footer: Text(t("Автозапуск доступен для поддерживаемых роликов ленты при выключенной блокировке TikTok.",
+                                   "Automatic playback requires a supported feed video and TikTok lock turned off."))) {
+                Toggle(t("Сохранять включённый PiP", "Keep picture in picture enabled"), isOn: $alwaysPip)
+                Toggle(t("Авто-PiP при сворачивании", "Start PiP automatically"), isOn: $autoPip)
+                Toggle(t("Фоновое аудио", "Background audio"), isOn: $backgroundAudio)
             }
             Section(header: Text(t("Жесты", "Gestures"))) {
                 Toggle(t("Отключить лайк двойным тапом", "Disable double-tap likes"), isOn: $doubleTap)
