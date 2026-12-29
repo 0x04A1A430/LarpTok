@@ -5,7 +5,7 @@
 @property(nonatomic) NSUInteger businessTag, unviewedStoryCount;
 @property(nonatomic, strong) id user, avatarViewModel;
 @property(nonatomic, strong) id aweme, author, userStory;
-@property(nonatomic, copy) NSArray *stories;
+@property(nonatomic, copy) NSArray *stories, *immutableStories, *items;
 @property(nonatomic, copy) NSString *userID, *itemID;
 @property(nonatomic) _Bool isStory;
 @property(nonatomic, copy) NSDictionary *adapters;
@@ -74,6 +74,22 @@ int main(void) {
         assert(!LTLocalRingRemaining(owner, prefs, @"account", 13));
         node.stories = @[first, first];
         assert(!LTLocalRingRemaining(owner, prefs, @"account", 13));
+        second.author = author;
+        node.stories = @[];
+        node.immutableStories = @[first, second];
+        assert(LTLocalRingRemaining(owner, prefs, @"account", 13) == 86397);
+        node.immutableStories = nil;
+        node.items = @[first, second];
+        model.aweme = nil;
+        assert(LTLocalRingRemaining(owner, prefs, @"account", 13) == 86397);
+        node.stories = @[first];
+        node.items = @[second];
+        assert(LTLocalRingRemaining(owner, prefs, @"account", 13) == 86397);
+        model.unviewedStoryCount = 1;
+        assert(!LTMarkedRingRemaining(owner, @{@"first":@10}, 13));
+        assert(LTResetStoryHistory(prefs, @"account", @"account"));
+        assert(!LTLocalRingRemaining(owner, prefs, @"account", 13));
+        node.items = nil;
         node.stories = nil;
     }
 }

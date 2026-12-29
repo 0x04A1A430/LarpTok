@@ -14,6 +14,21 @@ static inline bool LTReplySkipEmpty(double height, size_t retries, bool position
 
 enum { LTReplyScanLimit = 12 };
 
+typedef enum { LTPageScan, LTPageScroll, LTPageWait, LTPageDone } LTPageAction;
+
+// Only an explicit full-list run follows pagination. Never rescan old sections
+// if the table shrinks or a delayed response arrives after the run ends.
+static inline LTPageAction LTReplyPage(bool follow, size_t section, size_t available,
+                                     size_t *total, size_t *waits) {
+    if (follow && available > *total) {
+        *total = available;
+        *waits = 0;
+    }
+    if (section < *total && section < available) return LTPageScan;
+    if (!follow || available < *total || *waits >= 20) return LTPageDone;
+    return (*waits)++ == 0 ? LTPageScroll : LTPageWait;
+}
+
 // A successful tap can precede both the loading flag and the new rows.
 static inline bool LTReplyPending(size_t previous, size_t current, double sent, double now) {
     return current == previous && sent > 0 && now >= sent && now - sent < 3.0;

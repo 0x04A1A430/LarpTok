@@ -32,15 +32,19 @@ static void exportDraft(UIView *cell, UIButton *button) {
             LTEnabled(@"media.draftSource") && [account isEqual:LTObject(current, @"userID")] &&
             [identifier isEqual:LTObject(current, @"draftID")] && [snapshot isEqual:LTDraftSnapshot(current)];
     };
-    NSString *message = snapshot ? LTTitle(@"Готовая копия может быть устаревшей. Сборка клипов не включает эффекты и добавленную музыку. Части Live Photo сохраняются отдельно.",
-        @"A saved copy may be out of date. Joining clips excludes effects and added music. Live Photo parts are separate.")
+    NSUInteger count = [snapshot[@"mix"][@"sounds"] count];
+    NSString *message = snapshot ? LTTitle(@"Готовая копия может быть устаревшей. Сборка клипов без эффектов. Части Live Photo сохраняются отдельно.",
+        @"A saved copy may be out of date. Joining clips excludes effects. Live Photo parts are separate.")
         : LTTitle(@"Для этого черновика нет доступных исходников.", @"No accessible media in this draft.");
+    if (count) message = [message stringByAppendingString:LTTitle(
+        @" Вариант «Со звуком» добавит музыку и озвучку из папки черновика без повторов.",
+        @" Only the mix includes available local music and voiceovers, without looping.")];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Экспорт черновика", @"Export draft")
         message:message preferredStyle:UIAlertControllerStyleAlert];
-    typedef enum { Sources, Extras, Saved, Join, JoinFull, Original } DraftAction;
+    typedef enum { Sources, Extras, Saved, Join, JoinFull, Mix, Original } DraftAction;
     NSURL *single = LTDraftSingleClip(snapshot);
     void (^choose)(NSString *, DraftAction) = ^(NSString *title, DraftAction mode) {
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
             if (!valid()) {
                 LTRecord(@"media.draftChanged", 1);
                 if (top.viewIfLoaded.window.isKeyWindow) {
@@ -63,10 +67,14 @@ static void exportDraft(UIView *cell, UIButton *button) {
             NSString *name = LTEnabled(@"media.author") ? LTPostName(LTObject(user, @"mentionUniqueID"),
                 LTObject(ownDraft(weakCell), @"title")) : @"LarpTok";
             NSURL *source = mode == Original ? single : (mode == Saved ? snapshot[@"render"] : nil);
-            LTSaveDraftMovie(top, mode == JoinFull ? LTDraftFullTimeline(snapshot) : snapshot, source, name, valid);
+            NSMutableDictionary *timeline = [(mode == JoinFull ? LTDraftFullTimeline(snapshot) : snapshot) mutableCopy];
+            if (mode != Mix) [timeline removeObjectForKey:@"mix"];
+            LTSaveDraftMovie(top, timeline.copy, source, name, valid);
         }]];
     };
     if (snapshot[@"render"]) choose(LTTitle(@"Готовая копия", @"Saved video"), Saved);
+    if (count) choose([NSString stringWithFormat:LTTitle(@"Со звуком (+%lu)", @"Mix in audio (+%lu)"),
+                       (unsigned long)count], Mix);
     if (single) choose(clips.count ? LTTitle(@"Оригинал без обрезки", @"Full original clip")
                                    : LTTitle(@"Видеофайл черновика", @"Draft video file"), Original);
     if (ranges.count) {

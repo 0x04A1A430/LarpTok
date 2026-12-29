@@ -31,21 +31,27 @@ static inline BOOL LTUnseenStory(id owner) {
 }
 
 // A single local view must never dim a ring that also represents another unseen story.
-static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *prefs, NSString *account, NSTimeInterval now) {
-    if (!LTStoryIdentifier(account) || !LTUnseenStory(owner)) return 0;
+static inline NSTimeInterval LTMarkedRingRemaining(id owner, NSDictionary *saved, NSTimeInterval now) {
+    if (!saved.count || !LTUnseenStory(owner)) return 0;
     id model = LTObject(owner, @"avatarViewModel");
-    id post = LTObject(model, @"aweme");
+    id source = LTObject(owner, @"aweme");
+    id post = LTObject(model, @"aweme") ?: source;
     NSString *user = LTObject(LTObject(owner, @"user"), @"userID");
     NSUInteger count = 0;
     if (!post || !LTStoryIdentifier(user) || !LTRingNumber(model, @"unviewedStoryCount", &count)) return 0;
-    id source = LTObject(owner, @"aweme");
     if (source && source != post) return 0;
     id group = LTObject(post, @"userStory");
-    NSArray *stories = LTObject(group, @"stories") ?: LTObject(group, @"immutableStories") ?: LTObject(group, @"items");
-    if (!stories && (LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory"))) stories = @[post];
-    if (![stories isKindOfClass:NSArray.class] || stories.count < count || stories.count > 512) return 0;
-    NSDictionary *saved = [prefs dictionaryForKey:LTSeenKey(account)];
-    if (!saved.count) return 0;
+    NSArray *stories = nil;
+    if (group) {
+        // A newly bound avatar may have an empty mutable list and a populated snapshot.
+        for (NSString *key in @[@"stories", @"immutableStories", @"items"]) {
+            NSArray *candidate = LTObject(group, key);
+            if (![candidate isKindOfClass:NSArray.class] || !candidate.count || candidate == stories) continue;
+            if (candidate.count > 512) return 0;
+            stories = stories ? [stories arrayByAddingObjectsFromArray:candidate] : candidate;
+        }
+    } else if (LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory")) stories = @[post];
+    if (stories.count < count) return 0;
     NSTimeInterval remaining = 86400;
     NSMutableSet *identifiers = [NSMutableSet set];
     for (id story in stories) {
@@ -62,6 +68,11 @@ static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *pref
         [identifiers addObject:item];
     }
     return identifiers.count >= count ? remaining : 0;
+}
+
+static inline NSTimeInterval LTLocalRingRemaining(id owner, NSUserDefaults *prefs, NSString *account, NSTimeInterval now) {
+    if (!LTStoryIdentifier(account)) return 0;
+    return LTMarkedRingRemaining(owner, [prefs dictionaryForKey:LTSeenKey(account)], now);
 }
 
 // Other avatar badges (including live broadcasts) use the same ring view.

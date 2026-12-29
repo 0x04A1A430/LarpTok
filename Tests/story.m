@@ -67,6 +67,13 @@ static void checkReports(void) {
 int main(void) {
     @autoreleasepool {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+        assert(LTStoryVisitForItem(@"a", @"1", nil, nil, YES, NO) == LTStoryVisitNew);
+        assert(LTStoryVisitForItem(@"a", @"1", @"a", @"1", NO, NO) == LTStoryVisitCurrent);
+        assert(LTStoryVisitForItem(@"a", @"1", @"a", @"1", YES, NO) == LTStoryVisitNew);
+        assert(LTStoryVisitForItem(@"a", @"1", @"a", @"1", YES, YES) == LTStoryVisitCurrent);
+        assert(LTStoryVisitForItem(@"a", @"2", @"a", @"1", YES, YES) == LTStoryVisitNew);
+        assert(LTStoryVisitForItem(@"b", @"1", @"a", @"1", YES, NO) == LTStoryVisitHidden);
+        assert(LTStoryVisitForItem(nil, @"1", @"a", @"1", NO, NO) == LTStoryVisitHidden);
         assert(!LTRecordStoryPreview(prefs, @"preview", @"preview", @"story", 10));
         [prefs setBool:YES forKey:@"larptok.story.localSeen"];
         assert(!LTRecordStoryPreview(prefs, @"preview", @"other", @"story", 10));

@@ -2,6 +2,15 @@
 #include <assert.h>
 
 int main(void) {
+    size_t total = 2, waits = 0;
+    assert(LTReplyPage(false, 2, 4, &total, &waits) == LTPageDone && total == 2);
+    assert(LTReplyPage(true, 2, 2, &total, &waits) == LTPageScroll);
+    assert(LTReplyPage(true, 2, 2, &total, &waits) == LTPageWait);
+    assert(LTReplyPage(true, 2, 7, &total, &waits) == LTPageScan && total == 7 && !waits);
+    assert(LTReplyPage(true, 7, 6, &total, &waits) == LTPageDone);
+    assert(LTReplyPage(true, 7, 7, &total, &waits) == LTPageScroll);
+    for (int i = 1; i < 20; i++) assert(LTReplyPage(true, 7, 7, &total, &waits) == LTPageWait);
+    assert(LTReplyPage(true, 7, 7, &total, &waits) == LTPageDone);
     assert(LTReplyPending(0, 0, 12, 12.6));
     assert(LTReplyPending(3, 3, 12, 14.99));
     assert(!LTReplyPending(3, 4, 12, 12.1));

@@ -5,6 +5,9 @@
 @property(nonatomic, copy) NSData *duetSourceAwemeJSON;
 @property(nonatomic, copy) NSString *stitchSourceItemID, *publishTaskId;
 @property(nonatomic, copy) NSURL *uploadMediaURL, *watermarkVideoURL;
+@property(nonatomic) double startSeconds, durationSeconds, attachSeconds;
+@property(nonatomic) float musicVolume;
+@property(nonatomic) _Bool isDisable;
 @end
 @implementation DraftFixture @end
 
@@ -40,6 +43,32 @@ int main(void) {
         assert([timeline[@"ranges"] count] == 2 && ![full[@"ranges"] count]);
         assert(LTDraftFullTimeline(full) == full);
         DraftFixture *draft = [DraftFixture new];
+        draft.startSeconds = 1.25;
+        draft.durationSeconds = 4;
+        draft.attachSeconds = 2.5;
+        draft.musicVolume = 0.75f;
+        NSDictionary *track = LTDraftSound(voice, draft, LTDraftGain(draft, @"musicVolume"), 1.5);
+        assert([track[@"file"] isEqual:voice] && [track[@"start"] doubleValue] == 1.25);
+        assert([track[@"duration"] doubleValue] == 4 && [track[@"at"] doubleValue] == 2.5);
+        assert([track[@"gain"] floatValue] == 0.75f && [track[@"speed"] doubleValue] == 1.5);
+        assert(!LTDraftSound(voice, nil, 1, 1));
+        assert(!LTDraftSound(original, draft, 1, 1));
+        assert(!LTDraftSound(voice, draft, 0, 1));
+        assert(!LTDraftSound(voice, draft, 1, NAN));
+        assert(!LTDraftSound(voice, draft, 1, 0));
+        draft.musicVolume = 3;
+        assert(LTDraftGain(draft, @"musicVolume") == 1);
+        draft.musicVolume = NAN;
+        assert(LTDraftGain(draft, @"musicVolume") == 0);
+        draft.isDisable = YES;
+        assert(!LTDraftSound(voice, draft, 1, 1));
+        draft.isDisable = NO;
+        draft.attachSeconds = -1;
+        assert(!LTDraftSound(voice, draft, 1, 1));
+        draft.attachSeconds = 0;
+        draft.durationSeconds = NAN;
+        assert(!LTDraftSound(voice, draft, 1, 1));
+        assert([track[@"at"] doubleValue] == 2.5 && [track[@"duration"] doubleValue] == 4);
         assert(!LTDraftRemix(draft));
         draft.duetSourceAwemeJSON = [@"{}" dataUsingEncoding:NSUTF8StringEncoding];
         assert(LTDraftRemix(draft));

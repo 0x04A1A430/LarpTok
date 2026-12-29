@@ -24,6 +24,7 @@
 - (void)playInBackground { self.audioStarts++; }
 - (void)playInForeground {}
 - (_Bool)play { return 0; }
+- (_Bool)pause { self.isPlaying = 0; return 1; }
 @end
 
 int main(void) {

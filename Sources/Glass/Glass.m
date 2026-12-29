@@ -79,8 +79,13 @@ static NSInteger positionRank(UIButton *button) {
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL floating;
 @property(nonatomic, weak) UIWindow *layoutWindow;
+@property(nonatomic) CGSize videoViewport;
+@property(nonatomic) CGFloat reservedHeight;
+@property(nonatomic) CGFloat safeBottom;
 @property(nonatomic) NSUInteger transition;
 @property(nonatomic, weak) UIButton *pending;
+@property(nonatomic, weak) UIButton *active;
+@property(nonatomic) BOOL scaling;
 @property(nonatomic, copy) NSArray<UIButton *> *visible;
 @property(nonatomic, weak) UIPanGestureRecognizer *scrollPan;
 - (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar;
@@ -113,7 +118,11 @@ static NSInteger positionRank(UIButton *button) {
     if (UIAccessibilityIsReduceMotionEnabled()) { layoutGlass(bar); return; }
     [UIView animateWithDuration:pan ? 0.15 : 0.22 delay:0
         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-        animations:^{ layoutGlass(bar); } completion:nil];
+        animations:^{
+            self.scaling = YES;
+            layoutGlass(bar);
+            self.scaling = NO;
+        } completion:nil];
 }
 
 - (instancetype)init {
@@ -178,7 +187,11 @@ static NSInteger positionRank(UIButton *button) {
     if (!last || !CGRectEqualToRect(view.frame, last.CGRectValue)) {
         [self.frames setObject:[NSValue valueWithCGRect:view.frame] forKey:view];
     }
-    view.frame = frame;
+    if (self.floating && !self.scaling && [UIView inheritedAnimationDuration] > 0) {
+        [UIView performWithoutAnimation:^{ view.frame = frame; }];
+    } else {
+        view.frame = frame;
+    }
     [self.placed setObject:[NSValue valueWithCGRect:view.frame] forKey:view];
 }
 
@@ -214,11 +227,15 @@ static NSInteger positionRank(UIButton *button) {
     }
 }
 
-- (void)restore:(UITabBar *)bar {
-    self.busy = YES;
+- (void)cancelPending {
     self.transition++;
     self.pending = nil;
     [self.highlight.layer removeAllAnimations];
+}
+
+- (void)restore:(UITabBar *)bar {
+    self.busy = YES;
+    [self cancelPending];
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) view.hidden = NO;
     for (UIView *view in self.frames) {
@@ -233,6 +250,31 @@ static NSInteger positionRank(UIButton *button) {
 @end
 
 static void alignTabIcons(LTGlassState *state, UIButton *button, UIView *content);
+
+static BOOL docked(UITabBar *bar) {
+    UIWindow *window = bar.window;
+    if (!window.isKeyWindow || bar.hidden || bar.alpha <= 0.01 ||
+        bar.traitCollection.userInterfaceIdiom != UIUserInterfaceIdiomPhone) return NO;
+    CGRect frame = [bar convertRect:bar.bounds toView:window];
+    CGRect bounds = window.bounds;
+    return LTBarDocked(CGRectGetMinX(frame) - CGRectGetMinX(bounds), CGRectGetMaxY(frame) - CGRectGetMinY(bounds),
+                       frame.size.width, frame.size.height, bounds.size.width, bounds.size.height);
+}
+
+static void refreshViewport(UITabBar *bar, LTGlassState *state) {
+    if (!state.floating) return;
+    UIWindow *window = bar.window;
+    CGSize viewport = docked(bar) ? window.bounds.size : CGSizeZero;
+    CGFloat height = bar.bounds.size.height, safe = window.safeAreaInsets.bottom;
+    if (state.layoutWindow == window && CGSizeEqualToSize(state.videoViewport, viewport) &&
+        state.reservedHeight == height && state.safeBottom == safe) return;
+    state.layoutWindow = window;
+    state.videoViewport = viewport;
+    state.reservedHeight = height;
+    state.safeBottom = safe;
+    UIView *video = LTActiveFeed().viewIfLoaded;
+    if (window && video.window == window) [video setNeedsLayout];
+}
 
 static void layoutGlass(UITabBar *bar) {
     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
@@ -282,16 +324,13 @@ static void layoutGlass(UITabBar *bar) {
         state.floating = floating;
         objc_setAssociatedObject(bar, &glassKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (floating && state.layoutWindow != bar.window) {
-        // The first pass may run before the tab bar has a window. Recompute
-        // the cached video container after a real viewport becomes available.
-        state.layoutWindow = bar.window;
-        if (bar.window) [LTActiveFeed().viewIfLoaded setNeedsLayout];
-    }
+    refreshViewport(bar, state);
     state.busy = YES;
     for (UIButton *button in restored) [state reveal:button];
     for (UIButton *button in excluded) [state conceal:button];
     if (!buttons.count) {
+        if (state.pending) [state cancelPending];
+        state.active = nil;
         state.visible = @[];
         state.selected = -1;
         [state.surface removeFromSuperview];
@@ -331,8 +370,9 @@ static void layoutGlass(UITabBar *bar) {
     }
     [state clearChrome:bar];
     if (!state.surface.superview) [bar insertSubview:state.surface atIndex:0];
-    state.surface.frame = CGRectMake(g.left, g.top, g.width, g.height);
-    state.surface.layer.cornerRadius = g.height / 2;
+    CGRect capsule = CGRectMake(g.left, g.top, g.width, g.height);
+    if (!CGRectEqualToRect(state.surface.frame, capsule)) state.surface.frame = capsule;
+    if (state.surface.layer.cornerRadius != g.height / 2) state.surface.layer.cornerRadius = g.height / 2;
     BOOL rtl = bar.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     NSInteger selected = -1;
     for (NSUInteger i = 0; i < buttons.count; i++) {
@@ -362,10 +402,14 @@ static void layoutGlass(UITabBar *bar) {
         if (index < buttons.count) selected = LTBarPosition((int)index, (int)buttons.count, rtl);
     }
     NSInteger active = selected;
+    UIButton *activeButton = active < 0 ? nil : buttons[LTBarPosition((int)active, (int)buttons.count, rtl)];
     if (state.pending) {
         NSUInteger pending = [buttons indexOfObjectIdenticalTo:state.pending];
-        if (pending < buttons.count) selected = LTBarPosition((int)pending, (int)buttons.count, rtl);
+        // Navigation by swipe or deep link supersedes an unfinished tap.
+        if (pending >= buttons.count || !activeButton || activeButton != state.active) [state cancelPending];
+        else selected = LTBarPosition((int)pending, (int)buttons.count, rtl);
     }
+    state.active = activeButton;
     state.highlight.hidden = selected < 0;
     if (selected >= 0) {
         CGFloat highlightWidth = MIN(g.slot, 60);
@@ -375,7 +419,7 @@ static void layoutGlass(UITabBar *bar) {
         if (!style.light && !state.pending && state.selected >= 0 && state.selected != selected && !UIAccessibilityIsReduceMotionEnabled()) {
             [UIView animateWithDuration:0.23 delay:0 options:UIViewAnimationOptionBeginFromCurrentState |
                 UIViewAnimationOptionAllowUserInteraction animations:^{ state.highlight.frame = next; } completion:nil];
-        } else {
+        } else if (!CGRectEqualToRect(state.highlight.frame, next)) {
             state.highlight.frame = next;
         }
     }
@@ -511,12 +555,7 @@ static UITabBar *visibleBar(void) {
     if (!NSThread.isMainThread || !style.enabled) return nil;
     for (UITabBar *bar in bars) {
         LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
-        UIWindow *window = bar.window;
-        if (!state.floating || !window.isKeyWindow || bar.hidden || bar.alpha <= 0.01 ||
-            bar.traitCollection.userInterfaceIdiom != UIUserInterfaceIdiomPhone) continue;
-        CGRect frame = [bar convertRect:bar.bounds toView:window];
-        if (LTBarViewport(frame.size.width, window.bounds.size.width, window.bounds.size.height) &&
-            fabs(CGRectGetMaxY(frame) - CGRectGetMaxY(window.bounds)) < 1) return bar;
+        if (state.floating && docked(bar)) return bar;
     }
     return nil;
 }
@@ -669,6 +708,7 @@ static void installBadges(void) {
 static void installScrollScale(void) {
     // Observe the feed's own recognizer without changing gesture arbitration.
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
+        if (!style.enabled || !style.scale) return;
         UIView *root = [(UIViewController *)owner viewIfLoaded];
         UIScrollView *feed = LTObject(owner, @"tableView");
         if (![feed isKindOfClass:UIScrollView.class]) {
@@ -692,6 +732,10 @@ static void installScrollScale(void) {
                 (void)note;
                 for (UITabBar *bar in bars.allObjects) {
                     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+                    if (state.pending) {
+                        [state cancelPending];
+                        [bar setNeedsLayout];
+                    }
                     [state setScrollPan:nil forBar:bar];
                 }
             }];
@@ -715,7 +759,31 @@ void LTInstallGlass(void) {
     readStyle();
     extendVideo();
     installDeferredSwitch();
-    LTAfter(@"TTKTabBar", @"layoutSubviews", ^(id bar) { layoutGlass(bar); });
+    Method layout = LTMethod(cls, @selector(layoutSubviews), "v16@0:8");
+    if (layout) {
+        void (*original)(UITabBar *, SEL) = (void *)method_getImplementation(layout);
+        class_replaceMethod(cls, @selector(layoutSubviews), imp_implementationWithBlock(^(UITabBar *bar) {
+            // Native layout restores full-width slots during tab transitions.
+            // Keep those intermediate frames out of the parent animation.
+            if (style.enabled && [UIView inheritedAnimationDuration] > 0) {
+                [UIView performWithoutAnimation:^{ original(bar, @selector(layoutSubviews)); }];
+            } else {
+                original(bar, @selector(layoutSubviews));
+            }
+            layoutGlass(bar);
+        }), method_getTypeEncoding(layout));
+    }
+    [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if (!style.enabled) return;
+            for (UITabBar *bar in bars.allObjects) {
+                if (bar.window != note.object) continue;
+                LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
+                // A video may have been sized while another window was key.
+                state.layoutWindow = nil;
+                refreshViewport(bar, state);
+            }
+        }];
     LTAfter(@"TTKTabBar", @"didMoveToWindow", ^(UITabBar *bar) {
         if (bar.window) [bar setNeedsLayout];
         else {
@@ -725,7 +793,7 @@ void LTInstallGlass(void) {
         }
     });
     LTAfter(@"TTKTabBarButtonDefaultContentView", @"layoutSubviews", ^(id view) { centerIcons(view); });
-    if (!LTMethod(cls, @selector(layoutSubviews), "v16@0:8")) {
+    if (!layout) {
         LTAfter(@"TTKTabBarController", @"viewDidLayoutSubviews", ^(id controller) {
             UITabBar *bar = LTObject(controller, @"visualTabBar");
             if ([bar isKindOfClass:cls]) layoutGlass(bar);
@@ -743,7 +811,8 @@ void LTInstallGlass(void) {
                 readStyle();
                 if (light == style.light && ([name isEqual:NSProcessInfoThermalStateDidChangeNotification] ||
                     [name isEqual:NSProcessInfoPowerStateDidChangeNotification])) return;
-                if ([name isEqual:@"LarpTokGlassChanged"]) [LTActiveFeed().viewIfLoaded setNeedsLayout];
+                if ([name isEqual:@"LarpTokGlassChanged"] || ([note.object isEqual:@"tabs.scale"] && style.scale))
+                    [LTActiveFeed().viewIfLoaded setNeedsLayout];
                 for (UITabBar *bar in bars.allObjects) {
                     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
                     if ([name isEqual:@"LarpTokGlassStyleChanged"] && light == style.light && style.enabled) {

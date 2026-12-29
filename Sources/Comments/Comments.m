@@ -12,6 +12,14 @@ extern NSURL *LTStickerURL(id comment);
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
 static char stickerKey;
+static BOOL showStickers, showPhotos, showFlags, styleEnabled;
+
+static void readCellOptions(void) {
+    showStickers = LTEnabled(@"comments.sticker");
+    showPhotos = LTEnabled(@"comments.photo");
+    showFlags = LTEnabled(@"comments.flags");
+    styleEnabled = LTEnabled(@"comments.typography");
+}
 static CGRect mediaRect(UIView *cell, NSString *getter) {
     UIView *view = LTObject(cell, getter);
     if (![view isKindOfClass:UIView.class] || ![view isDescendantOfView:cell]) return CGRectZero;
@@ -22,7 +30,7 @@ static CGRect mediaRect(UIView *cell, NSString *getter) {
 
 static void stickerButton(UIView *cell) {
     UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
-    if (!LTEnabled(@"comments.sticker") || !LTStickerURL(LTObject(cell, @"commentModel"))) {
+    if (!showStickers || !LTStickerURL(LTObject(cell, @"commentModel"))) {
         button.hidden = YES;
         return;
     }
@@ -96,7 +104,7 @@ static void styleCell(UIView *cell, BOOL enabled) {
 
 static void photoButton(UIView *cell) {
     UIButton *button = objc_getAssociatedObject(cell, &photoKey);
-    if (!LTEnabled(@"comments.photo")) { button.hidden = YES; return; }
+    if (!showPhotos) { button.hidden = YES; return; }
     id model = LTObject(cell, @"commentModel");
     NSArray *photos = LTCommentPhotos(model);
     if (!photos.count) { button.hidden = YES; return; }
@@ -144,9 +152,9 @@ static NSString *countryFlag(id author) {
 
 static void flagForCell(id cell) {
     UILabel *label = objc_getAssociatedObject(cell, &flagKey);
+    if (!showFlags) { label.hidden = YES; return; }
     UIView *name = LTObject(cell, @"nameLabel");
-    NSString *flag = LTEnabled(@"comments.flags") ?
-        countryFlag(LTObject(LTObject(cell, @"commentModel"), @"author")) : nil;
+    NSString *flag = countryFlag(LTObject(LTObject(cell, @"commentModel"), @"author"));
     if (!flag || ![name isKindOfClass:UIView.class] || !name.superview || name.hidden) {
         label.hidden = YES;
         return;
@@ -159,7 +167,7 @@ static void flagForCell(id cell) {
         LTRecord(@"comments.flags", 1);
     }
     if (label.superview != name.superview) [name.superview addSubview:label];
-    label.text = flag;
+    if (![label.text isEqual:flag]) label.text = flag;
     CGFloat x = CGRectGetMaxX(name.frame) + 4;
     label.frame = CGRectMake(x, CGRectGetMidY(name.frame) - 9, 20, 18);
     label.hidden = x + 20 > CGRectGetWidth(name.superview.bounds);
@@ -203,7 +211,7 @@ static void background(UIView *view) {
 static void installCommentCell(NSString *name) {
     LTAfter(name, @"layoutSubviews", ^(UIView *cell) {
         [commentCells addObject:cell];
-        styleCell(cell, LTEnabled(@"comments.typography"));
+        styleCell(cell, styleEnabled);
         flagForCell(cell);
         stickerButton(cell);
         photoButton(cell);
@@ -265,6 +273,7 @@ void LTInstallComments(void) {
     LTOverrideFlag(NSClassFromString(@"ABTestCodeGen"), @"enableCommentTakoPrompt", @"comments.hideAI", NO, prefs);
     panels = NSHashTable.weakObjectsHashTable;
     commentCells = NSHashTable.weakObjectsHashTable;
+    readCellOptions();
     NSHashTable<UIView *> *inputBars = NSHashTable.weakObjectsHashTable;
     LTAfter(@"TTKCommentPanelFakeInputBarView", @"didMoveToWindow", ^(UIView *bar) {
         if (bar.window) [inputBars addObject:bar];
@@ -286,17 +295,14 @@ void LTInstallComments(void) {
                 }
                 return;
             }
-            if ([note.object isEqual:@"comments.typography"]) {
-                BOOL enabled = LTEnabled(@"comments.typography");
+            if ([note.object isEqual:@"comments.typography"] ||
+                [note.object isEqual:@"comments.photo"] || [note.object isEqual:@"comments.sticker"] ||
+                [note.object isEqual:@"comments.flags"]) {
+                readCellOptions();
                 for (UIView *cell in commentCells.allObjects) {
-                    if (!enabled) styleCell(cell, NO);
+                    if (!styleEnabled) styleCell(cell, NO);
                     [cell setNeedsLayout];
                 }
-                return;
-            }
-            if ([note.object isEqual:@"comments.photo"] || [note.object isEqual:@"comments.sticker"] ||
-                [note.object isEqual:@"comments.flags"]) {
-                for (UIView *cell in commentCells.allObjects) [cell setNeedsLayout];
                 return;
             }
             if (![note.object isEqual:@"comments.transparent"] && ![note.object isEqual:@"comments.transparency"]) return;

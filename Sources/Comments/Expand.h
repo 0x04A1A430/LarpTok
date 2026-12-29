@@ -33,6 +33,6 @@ void LTInstallExpand(void);
 
 #include "ReplyState.h"
 
-LTReplyResult LTStepReply(id footer);
+LTReplyResult LTStepReply(id footer, NSObject *runToken);
 void LTInstallReplyBatch(void);
 BOOL LTBatchRunning(id view);

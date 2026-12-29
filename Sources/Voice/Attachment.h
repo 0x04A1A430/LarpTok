@@ -2,9 +2,17 @@
 #import <Foundation/Foundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "Clip.h"
+#import "../Privacy/ChatAccess.h"
+
+static inline NSString *LTVoiceTarget(id page, BOOL comments) {
+    if (!comments) return LTChatID(page);
+    id post = LTObject(LTObject(page, @"model"), @"itemID");
+    return [post isKindOfClass:NSString.class] && [post length] && ![post isEqual:@"0"] ? [post copy] : nil;
+}
 
 static inline BOOL LTVoiceAcceptsAudio(NSArray<NSString *> *identifiers) {
     for (NSString *identifier in identifiers) {
+        if (![identifier isKindOfClass:NSString.class] || !identifier.length) continue;
         UTType *type = [UTType typeWithIdentifier:identifier];
         if ([type conformsToType:UTTypeAudio] && [UTTypeMPEG4Audio conformsToType:type]) return YES;
     }

@@ -2,8 +2,51 @@
 #import "../Runtime.h"
 #import <AVFoundation/AVFoundation.h>
 
+static AVAudioMixInputParameters *volume(AVAssetTrack *track, float gain) {
+    AVMutableAudioMixInputParameters *params = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
+    [params setVolume:gain atTime:kCMTimeZero];
+    return params;
+}
+
+static AVAudioMix *mixAudio(AVMutableComposition *movie, AVAssetTrack *original, NSDictionary *mix,
+                            CMTime end, BOOL (^cancelled)(void), NSError **issue) {
+    NSMutableArray *params = [NSMutableArray array];
+    if (original) [params addObject:volume(original, [mix[@"original"] floatValue])];
+    for (NSDictionary *sound in mix[@"sounds"]) @autoreleasepool {
+        if (cancelled()) return nil;
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:sound[@"file"]
+            options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}];
+        AVAssetTrack *input = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+        if (!input || !asset.composable || asset.hasProtectedContent) return nil;
+        CMTime at = CMTimeMakeWithSeconds([sound[@"at"] doubleValue], 60000);
+        CMTime left = CMTimeSubtract(end, at);
+        if (CMTimeCompare(left, kCMTimeZero) <= 0) return nil;
+        double speed = [sound[@"speed"] doubleValue];
+        CMTime start = CMTimeAdd(input.timeRange.start, CMTimeMakeWithSeconds([sound[@"start"] doubleValue], 60000));
+        CMTime length = CMTimeMakeWithSeconds([sound[@"duration"] doubleValue], 60000);
+        length = CMTimeMinimum(length, CMTimeMultiplyByFloat64(left, speed));
+        CMTimeRange trim = CMTimeRangeGetIntersection(input.timeRange, CMTimeRangeMake(start, length));
+        if (!CMTIMERANGE_IS_VALID(trim) || !CMTIME_IS_NUMERIC(trim.duration) ||
+            CMTimeCompare(trim.duration, kCMTimeZero) <= 0) return nil;
+        // Separate tracks allow overlapping voiceovers and independently scaled music.
+        AVMutableCompositionTrack *track = [movie addMutableTrackWithMediaType:AVMediaTypeAudio
+            preferredTrackID:kCMPersistentTrackID_Invalid];
+        if (![track insertTimeRange:trim ofTrack:input atTime:at error:issue]) return nil;
+        CMTime target = CMTimeMinimum(left, CMTimeMultiplyByFloat64(trim.duration, 1 / speed));
+        if (CMTimeCompare(target, kCMTimeZero) <= 0) return nil;
+        if (CMTimeCompare(target, trim.duration))
+            [track scaleTimeRange:CMTimeRangeMake(at, trim.duration) toDuration:target];
+        [params addObject:volume(track, [sound[@"gain"] floatValue])];
+    }
+    AVMutableAudioMix *audio = [AVMutableAudioMix audioMix];
+    audio.inputParameters = params;
+    return audio;
+}
+
 // Preserve each camera's rotation and the relative offset of its audio track.
-static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, BOOL (^cancelled)(void), NSError **issue) {
+static AVAssetExportSession *assemble(NSDictionary *snapshot, BOOL (^cancelled)(void), NSError **issue) {
+    NSArray<NSURL *> *clips = snapshot[@"clips"];
+    NSArray *ranges = snapshot[@"ranges"];
     AVMutableComposition *movie = [AVMutableComposition composition];
     AVMutableCompositionTrack *video = [movie addMutableTrackWithMediaType:AVMediaTypeVideo
         preferredTrackID:kCMPersistentTrackID_Invalid];
@@ -61,6 +104,16 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
         rate = MAX(rate, picture.nominalFrameRate);
     }
     if (!steps.count || cancelled()) return nil;
+    AVAudioMix *mix = nil;
+    if (snapshot[@"mix"]) {
+        mix = mixAudio(movie, sound, snapshot[@"mix"], cursor, cancelled, issue);
+        if (!mix) {
+            if (issue && !*issue) *issue = [NSError errorWithDomain:@"LarpTok.Draft" code:1 userInfo:@{
+                NSLocalizedDescriptionKey:LTTitle(@"Не удалось добавить звук. Выберите сборку без дополнительных дорожек.",
+                                                  @"Could not mix audio. Try joining clips without extra tracks.")}];
+            return nil;
+        }
+    }
     AVMutableVideoComposition *layout = [AVMutableVideoComposition videoComposition];
     layout.renderSize = canvas;
     layout.instructions = steps;
@@ -68,6 +121,7 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
     AVAssetExportSession *job = [[AVAssetExportSession alloc] initWithAsset:movie presetName:AVAssetExportPresetHighestQuality];
     if (![job.supportedFileTypes containsObject:AVFileTypeMPEG4]) return nil;
     job.videoComposition = layout;
+    job.audioMix = mix;
     job.outputFileType = AVFileTypeMPEG4;
     return job;
 }
@@ -153,7 +207,7 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
         BOOL ok = [fm createDirectoryAtURL:self.directory withIntermediateDirectories:NO attributes:nil error:&issue];
         AVAssetExportSession *job = nil;
         if (ok && join) {
-            job = assemble(snapshot[@"clips"], snapshot[@"ranges"], ^BOOL{ return self.cancelled; }, &issue);
+            job = assemble(snapshot, ^BOOL{ return self.cancelled; }, &issue);
             ok = job != nil;
         } else if (ok && !self.cancelled) {
             ok = [fm copyItemAtURL:source toURL:self.output error:&issue];
@@ -198,7 +252,7 @@ void LTSaveDraftMovie(UIViewController *presenter, NSDictionary *snapshot, NSURL
         preferredStyle:UIAlertControllerStyleAlert];
     __weak LTDraftMovie *weak = movie;
     [movie.progress addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
-        style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) {
             weak.cancelled = YES;
             [weak.job cancelExport];
         }]];

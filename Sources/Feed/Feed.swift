@@ -300,7 +300,7 @@ private struct LTTerms: View {
         if authors && term.hasPrefix("@") { term.removeFirst() }
         return term.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    private var error: String? {
+    private func validationError(_ candidate: String, entries: [String]) -> String? {
         guard !draft.isEmpty else { return nil }
         if candidate.isEmpty || candidate.contains(where: { $0.isNewline }) {
             return text("Введите одно значение.", "Enter one value.")
@@ -309,7 +309,8 @@ private struct LTTerms: View {
                         !candidate.utf8.allSatisfy({ (48...57).contains($0) })) {
             return text("Нужен положительный числовой ID.", "Enter a positive numeric ID.")
         }
-        if entries.contains(where: { $0 != editing && $0.lowercased() == candidate.lowercased() }) {
+        let folded = candidate.lowercased()
+        if entries.contains(where: { $0 != editing && $0.lowercased() == folded }) {
             return text("Уже есть в списке.", "Already in this list.")
         }
         return nil
@@ -322,8 +323,9 @@ private struct LTTerms: View {
     }
 
     private func add() {
-        guard !candidate.isEmpty, error == nil else { return }
+        let candidate = self.candidate
         var values = entries
+        guard !candidate.isEmpty, validationError(candidate, entries: values) == nil else { return }
         if let original = editing {
             guard let index = values.firstIndex(of: original) else { cancelEditing(); return }
             values[index] = candidate
@@ -337,6 +339,9 @@ private struct LTTerms: View {
     }
 
     var body: some View {
+        let entries = self.entries
+        let candidate = self.candidate
+        let error = validationError(candidate, entries: entries)
         Form {
             Section(header: LTSectionHeading(title: editing == nil ? text("Новая запись", "New entry") : text("Изменение записи", "Edit entry")),
                     footer: Text(soundIDs ? text("Числовой ID звука.", "Numeric sound ID.") : authors
@@ -363,7 +368,7 @@ private struct LTTerms: View {
                 } else {
                     TextField(text("Найти в списке", "Search this list"), text: $query)
                         .disableAutocorrection(true).textInputAutocapitalization(.never)
-                    results
+                    results(entries)
                 }
             }
         }
@@ -371,9 +376,9 @@ private struct LTTerms: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder private var results: some View {
+    @ViewBuilder private func results(_ entries: [String]) -> some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = entries.filter { term.isEmpty || $0.localizedCaseInsensitiveContains(term) }
+        let visible = term.isEmpty ? entries : entries.filter { $0.localizedCaseInsensitiveContains(term) }
         if visible.isEmpty {
             Text(text("Ничего не найдено", "No matches")).foregroundColor(.secondary)
         }
@@ -395,7 +400,7 @@ private struct LTTerms: View {
         .onDelete { offsets in
             let deleted = Set(offsets.map { visible[$0] })
             if let original = editing, deleted.contains(original) { cancelEditing() }
-            raw = entries.filter { !deleted.contains($0) }.joined(separator: "\n")
+            raw = self.entries.filter { !deleted.contains($0) }.joined(separator: "\n")
             ltFeedRulesChanged()
         }
     }

@@ -95,7 +95,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
                                                        @[@"streakHub", @"Мои серии", @"streakHub"],
                                                        @[@"voiceEditor", @"Редактор голоса", @"voiceEditor"]]],
         [LTCommentsOptions arrayByAddingObjectsFromArray:@[@[@"comments.transparency", @"Прозрачность", @"percent"],
-            @[@"expandLoaded", @"Развернуть ответы в загруженных ветках", @"expandLoaded"]]],
+            @[@"expandLoaded", @"Развернуть все ответы", @"expandLoaded"]]],
         [LTStoryOptions arrayByAddingObjectsFromArray:@[@[@"story.ringRGB", @"Цвет кольца историй", @"ring"],
                                                        @[@"resetStorySeen", @"Сбросить локальные отметки историй", @"resetStorySeen"]]],
         LTDisplayOptions, LTMediaOptions,

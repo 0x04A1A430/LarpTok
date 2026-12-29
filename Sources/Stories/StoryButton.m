@@ -79,15 +79,18 @@ void LTInstallStoryButton(void) {
     Method layout = LTMethod(NSClassFromString(name), @selector(viewDidLayoutSubviews), "v16@0:8");
     LTRecord(@"story.actions", layout ? 0 : -1);
     if (!layout) return;
-    __block __weak UIViewController *page;
+    NSHashTable<UIViewController *> *pages = [NSHashTable weakObjectsHashTable];
     LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) {
-        page = owner;
+        [pages addObject:owner];
         LTUpdateStorySeen(owner);
         updateStoryButton(owner);
     });
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            if ([note.object isEqual:@"story.localSeen"]) LTUpdateStorySeen(page);
-            if ([note.object isEqual:@"display.post"]) updateStoryButton(page);
+            if ([note.object isEqual:@"story.localSeen"]) {
+                for (UIViewController *page in pages.allObjects) LTUpdateStorySeen(page);
+            } else if ([note.object isEqual:@"display.post"]) {
+                for (UIViewController *page in pages.allObjects) updateStoryButton(page);
+            }
         }];
 }

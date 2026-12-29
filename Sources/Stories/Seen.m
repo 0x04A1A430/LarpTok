@@ -7,40 +7,51 @@
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, copy) NSString *account, *item;
 @property(nonatomic) NSTimeInterval expiration;
-@property(nonatomic) BOOL enabled;
+@property(nonatomic) BOOL enabled, cleared, reattached;
 @end
+
+static BOOL storyVisible(UIViewController *page, UIWindow *window) {
+    if (!page || !window.isKeyWindow || window.windowScene.activationState != UISceneActivationStateForegroundActive ||
+        page.presentedViewController || page.isBeingDismissed || page.isMovingFromParentViewController) return NO;
+    UIView *view = page.viewIfLoaded;
+    UIView *visible = page.navigationController.visibleViewController.viewIfLoaded;
+    if (page.navigationController && (!visible || ![view isDescendantOfView:visible])) return NO;
+    for (UIView *parent = view; parent; parent = parent.superview) {
+        if (parent.hidden || parent.alpha < 0.01) return NO;
+    }
+    return CGRectIntersectsRect(window.bounds, [view convertRect:view.bounds toView:window]);
+}
 
 @implementation LTStorySeen
 - (void)dealloc { [_timer invalidate]; }
 
 - (void)historyReset:(NSNotification *)note {
+    if (![self.account isEqual:note.object]) return;
     self.hidden = YES;
     self.text = nil;
     self.expiration = 0;
-    // Keep the current item until the user actually opens another story.
+    // Dismissing a full-screen menu can reattach the same story to its window.
+    self.cleared = YES;
 }
 
 - (void)tick {
-    UIView *view = self.superview;
-    UIWindow *window = view.window;
     UIViewController *page = self.page;
-    if (!window.isKeyWindow || window.windowScene.activationState != UISceneActivationStateForegroundActive ||
-        !page || page.presentedViewController || view.hidden || view.alpha < 0.01 ||
-        (page.navigationController && page.navigationController.visibleViewController != page) ||
-        !CGRectIntersectsRect(window.bounds, [view convertRect:view.bounds toView:window]) || !self.enabled) {
+    if (!self.enabled || !storyVisible(page, self.window)) {
         if (!self.hidden) self.hidden = YES;
         return;
     }
     NSString *account = LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
     NSString *item = LTStoryIdentifier(account) ? LTDisplayedStoryIdentifier(page) : nil;
-    if (!LTStoryIdentifier(item) ||
-        (self.account && ![self.account isEqual:account] && [self.item isEqual:item])) {
+    LTStoryVisit visit = LTStoryVisitForItem(account, item, self.account, self.item, self.reattached, self.cleared);
+    if (visit == LTStoryVisitHidden) {
         if (!self.hidden) self.hidden = YES;
         return;
     }
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    BOOL accountChanged = ![account isEqual:self.account];
-    if (accountChanged || ![item isEqual:self.item]) {
+    if (visit == LTStoryVisitNew) {
+        BOOL accountChanged = ![account isEqual:self.account];
+        self.reattached = NO;
+        self.cleared = NO;
         self.account = account;
         self.item = item;
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -72,7 +83,7 @@
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
-    self.item = nil;
+    self.reattached = self.window != nil;
     [self updateTimer:nil];
 }
 @end

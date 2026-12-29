@@ -7,6 +7,10 @@ int main(void) {
                        .displayName = "алексей", .likes = 5, .views = 80};
     LTFeedRules r = {0};
     assert(!LTShouldHide(r, post));
+    assert(LTShouldHide((LTFeedRules){.keywords = "aab"}, (LTFeedPost){.caption = "aaaab"}));
+    assert(!LTShouldHide((LTFeedRules){.keywords = "aab"}, (LTFeedPost){.caption = "aaaac"}));
+    assert(LTShouldHide((LTFeedRules){.keywords = "z"}, (LTFeedPost){.caption = "123z"}));
+    assert(LTShouldHide((LTFeedRules){.keywords = "🐈"}, (LTFeedPost){.caption = "🐈‍⬛"}));
     r.keywords = "\n\r\n";
     assert(!LTShouldHide(r, post));
     r.keywords = "снег\nгорах";

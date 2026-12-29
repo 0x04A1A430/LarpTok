@@ -98,8 +98,8 @@ enum LTElements {
             LTRow("region", t("Регион TikTok страна Россия РФ", "TikTok region country Russia")) {
                 LTRegionEditor(text: t)
             },
-            LTRow("expandLoaded", t("Развернуть ответы в загруженных ветках", "Expand loaded threads")) {
-                Button(t("Развернуть ответы в загруженных ветках", "Expand loaded threads")) {
+            LTRow("expandLoaded", t("Развернуть все ответы", "Expand all replies")) {
+                Button(t("Развернуть все ответы", "Expand all replies")) {
                     NotificationCenter.default.post(name: Notification.Name("LTExpandLoadedReplies"), object: nil)
                 }
             },

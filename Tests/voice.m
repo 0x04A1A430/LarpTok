@@ -1,9 +1,32 @@
 #import "../Sources/Voice/Attachment.h"
 #include <assert.h>
 
+@interface LTVoicePageFixture : NSObject
+@property(nonatomic, strong) id model, conversation;
+@property(nonatomic, copy) NSString *itemID, *conversationID;
+@end
+@implementation LTVoicePageFixture
+@end
+
 int main(void) {
     @autoreleasepool {
+        LTVoicePageFixture *page = [LTVoicePageFixture new], *content = [LTVoicePageFixture new];
+        assert(!LTVoiceTarget(page, YES) && !LTVoiceTarget(page, NO));
+        page.model = page.conversation = content;
+        content.itemID = @"0";
+        assert(!LTVoiceTarget(page, YES));
+        content.itemID = @"post";
+        content.conversationID = @"chat";
+        NSString *chat = LTVoiceTarget(page, NO), *post = LTVoiceTarget(page, YES);
+        assert([chat isEqual:@"chat"] && [post isEqual:@"post"]);
+        assert(LTChatSessionMatches(@"a", chat, @"a", LTVoiceTarget(page, NO)));
+        assert(!LTChatSessionMatches(@"a", post, @"b", LTVoiceTarget(page, YES)));
+        content.itemID = @"another post";
+        content.conversationID = @"another chat";
+        assert(!LTChatSessionMatches(@"a", chat, @"a", LTVoiceTarget(page, NO)));
+        assert(!LTChatSessionMatches(@"a", post, @"a", LTVoiceTarget(page, YES)));
         assert(!LTVoiceAcceptsAudio(nil));
+        assert(!LTVoiceAcceptsAudio(@[@""]));
         assert(!LTVoiceAcceptsAudio(@[UTTypeData.identifier]));
         assert(!LTVoiceAcceptsAudio(@[UTTypeMP3.identifier]));
         assert(!LTVoiceAcceptsAudio(@[UTTypeFileURL.identifier]));

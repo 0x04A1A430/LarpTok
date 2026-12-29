@@ -2,7 +2,7 @@
 #include <string.h>
 
 static bool matches(const char *list, const char *value, bool exact) {
-    if (!list || !value || !*value) return false;
+    if (!list || !*list || !value || !*value) return false;
     if (exact && *value == '@') ++value;
     const size_t length = strlen(value);
     while (*list) {
@@ -15,8 +15,17 @@ static bool matches(const char *list, const char *value, bool exact) {
             --count;
         }
         if (!count || count > length || (exact && count != length)) continue;
-        for (size_t i = 0; i <= length - count; ++i) {
-            if (memcmp(value + i, term, count) == 0) return true;
+        if (exact) {
+            if (!memcmp(value, term, count)) return true;
+            continue;
+        }
+        const char *limit = value + (length - count) + 1;
+        const char *cursor = value;
+        while (cursor < limit) {
+            const char *candidate = memchr(cursor, (unsigned char)*term, (size_t)(limit - cursor));
+            if (!candidate) break;
+            if (count == 1 || !memcmp(candidate + 1, term + 1, count - 1)) return true;
+            cursor = candidate + 1;
         }
     }
     return false;

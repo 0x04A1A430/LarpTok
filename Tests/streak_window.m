@@ -57,5 +57,16 @@ int main(void) {
         NSDictionary *selected = @{@"enabled": @YES, @"selected": @YES, @"entries": @[@"two"]};
         assert(LTActiveStreaks(active, selected, now, 86400).firstObject == active[@"one"]);
         assert(!LTActiveStreaks(active, @{@"enabled": @YES}, now, 86400).count);
+        NSDictionary *a = @{@"chat": @"a", @"end": @(now + 10)};
+        NSDictionary *b = @{@"chat": @"b", @"end": @(now + 12)};
+        NSDictionary *later = @{@"chat": @"b", @"end": @(now + 100)};
+        NSDictionary *pool = @{@"a": a, @"b": b};
+        NSArray *snapshot = LTActiveStreaks(pool, nil, now, 60);
+        assert(LTRefreshStreaks(pool, nil, now + 1, 60, snapshot) == snapshot);
+        assert(LTRefreshStreaks(pool, nil, now + 10, 60, snapshot).count == 1);
+        NSArray *updated = LTRefreshStreaks(@{@"a": a, @"b": later}, nil, now, 120, snapshot);
+        assert(updated != snapshot && updated.lastObject == later);
+        assert([LTCurrentStreakRows(snapshot, updated) isEqual:@[a]]);
+        assert(!LTCurrentStreakRows(snapshot, @[]).count);
     }
 }

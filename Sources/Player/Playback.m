@@ -2,11 +2,14 @@
 #import "../Runtime/Visibility.h"
 #import "SpeedPanel.h"
 #import "End.h"
+#import "PictureInPicture.h"
+#import <stdatomic.h>
 extern void LTInstallPictureInPicture(void);
 
 static __weak UIViewController *feed;
 static __weak id currentPlayer;
 static BOOL pauseAtEnd;
+static atomic_ulong displayVersion;
 
 UIViewController *LTActiveFeed(void) { return feed; }
 id LTActivePlayer(void) { return currentPlayer; }
@@ -15,7 +18,7 @@ static BOOL active(id player) {
     if (!player || !feed.viewIfLoaded.window || player != currentPlayer) return NO;
     id model = LTObject(player, @"model");
     id current = LTObject(feed, @"currentAweme");
-    return model && (model == current || [LTObject(model, @"itemID") isEqual:LTObject(current, @"itemID")]);
+    return LTPlaybackMatches(model, current);
 }
 
 static NSInteger endMode(void) {
@@ -43,6 +46,7 @@ static void installPlayer(Class cls) {
         IMP original = method_getImplementation(endDisplay);
         class_replaceMethod(cls, leave, imp_implementationWithBlock(^(id player) {
             if (player == currentPlayer) {
+                atomic_fetch_add(&displayVersion, 1);
                 currentPlayer = nil;
                 LTSetSinglePlay(nil);
             }
@@ -56,10 +60,13 @@ static void installPlayer(Class cls) {
         IMP show = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^(id player, NSInteger reason) {
             ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
+            unsigned long version = atomic_fetch_add(&displayVersion, 1) + 1;
             currentPlayer = player;
+            LTPlaybackDisplayChanged(player);
+            if (version != atomic_load(&displayVersion)) return;
             refreshEndMode();
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!active(player)) return;
+                if (version != atomic_load(&displayVersion) || !active(player)) return;
                 if (pauseAtEnd) LTSetSinglePlay(player);
                 LTRecord(@"player.display", 1);
                 applyActiveRate(player, NO);
@@ -104,16 +111,23 @@ static void installPlayer(Class cls) {
     if (m) {
         IMP prior = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^(id player, id event) {
-            BOOL advance = endMode() == 2;
+            // TikTok can synchronously recycle this controller in its loop callback.
+            unsigned long version = atomic_load(&displayVersion);
+            id post = endMode() == 2 ? LTObject(player, @"model") : nil;
             ((void(*)(id, SEL, id))prior)(player, loop, event);
-            if (!advance) return;
+            if (!post) return;
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!active(player) || feed.presentedViewController) return;
-                if (endMode() != 2) return;
-                LTRecord(@"player.end", 1);
+                UIViewController *owner = feed;
+                if (version != atomic_load(&displayVersion) || !active(player) ||
+                    !LTPlaybackMatches(LTObject(player, @"model"), post) || owner.presentedViewController ||
+                    UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
+                    !LTFlag(owner, @"isCurrentFeedVCEqualsSelf") || endMode() != 2) return;
                 SEL action = NSSelectorFromString(@"scrollToNextVideo");
-                Method handler = LTMethod(feed.class, action, "v16@0:8");
-                if (handler) ((void(*)(id, SEL))method_getImplementation(handler))(feed, action);
+                Method handler = LTMethod(owner.class, action, "v16@0:8");
+                if (!handler) return;
+                atomic_fetch_add(&displayVersion, 1);
+                ((void(*)(id, SEL))method_getImplementation(handler))(owner, action);
+                LTRecord(@"player.end", 1);
             });
         });
         class_replaceMethod(cls, loop, replacement, method_getTypeEncoding(m));
@@ -198,7 +212,8 @@ void LTInstallPlayer(void) {
     LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;
-        if (!controller.viewIfLoaded.window) return;
+        if (!controller.viewIfLoaded.window || (feed != controller && feed.viewIfLoaded.window &&
+            !LTFlag(controller, @"isCurrentFeedVCEqualsSelf"))) return;
         feed = controller;
         // The feed may attach after the player. Only pause mode needs this retry.
         if (pauseAtEnd) LTSetSinglePlay(active(currentPlayer) ? currentPlayer : nil);

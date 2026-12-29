@@ -106,7 +106,13 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     if (!LTEnabled(@"chat.streakReminder")) [entries removeAllObjects];
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     self.muted = account ? LTStreakLedger(NSUserDefaults.standardUserDefaults, LTStreakMuteKey(account), now) : nil;
-    self.rows = LTActiveStreaks(entries, locks, now, limit);
+    NSArray *rows = LTRefreshStreaks(entries, locks, now, limit, self.rows);
+    if (rows == self.rows && rows.count) {
+        NSArray *visible = self.tableView.indexPathsForVisibleRows;
+        if (visible.count) [self.tableView reconfigureRowsAtIndexPaths:visible];
+        return;
+    }
+    self.rows = rows;
     self.navigationItem.leftBarButtonItem.enabled = self.rows.count > 0;
     self.title = [NSString stringWithFormat:LTTitle(@"Серии · %lu", @"Streaks · %lu"), (unsigned long)self.rows.count];
     [self.tableView reloadData];
@@ -125,10 +131,7 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [self refresh];
             if (![account isEqual:self.account]) return;
-            NSMutableArray *live = rows.mutableCopy;
-            [live filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id row, NSDictionary *bindings) {
-                return [self.rows containsObject:row];
-            }]];
+            NSArray *live = LTCurrentStreakRows(rows, self.rows);
             LTStreakMute(NSUserDefaults.standardUserDefaults, account, live, mute.boolValue, NSDate.date.timeIntervalSince1970);
             [self refresh];
         }]];
@@ -161,11 +164,13 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     [self refresh];
     __weak LTStreakHubController *weak = self;
     self.timer = [NSTimer scheduledTimerWithTimeInterval:15 repeats:YES block:^(NSTimer *timer) { [weak refresh]; }];
+    self.timer.tolerance = 1;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(onBackground:)
         name:UIApplicationDidEnterBackgroundNotification object:nil];
 }
 
 - (void)onBackground:(NSNotification *)note {
+    [self.timer invalidate];
     self.rows = @[];
     [self.tableView reloadData];
     [self.navigationController dismissViewControllerAnimated:NO completion:nil];

@@ -6,6 +6,20 @@
 
 typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy, LTVoiceAttach } LTVoiceAction;
 
+extern UIViewController *LTCurrentUnlockedChat(void);
+
+static UIViewController *composerPage(UIView *source, BOOL comments) {
+    if (!source.window) return nil;
+    if (!comments) {
+        UIViewController *chat = LTCurrentUnlockedChat();
+        return chat.viewIfLoaded && [source isDescendantOfView:chat.viewIfLoaded] ? chat : nil;
+    }
+    Class panel = NSClassFromString(@"TTKCommentPanelViewController");
+    for (UIResponder *parent = source.nextResponder; parent; parent = parent.nextResponder)
+        if ([parent isKindOfClass:panel]) return (UIViewController *)parent;
+    return nil;
+}
+
 // Keep the destination inside the composer that opened the editor. A generic
 // text or URL paste handler cannot accept a voice attachment.
 static UIView *audioReceiver(UIView *view) {
@@ -92,6 +106,9 @@ static UIView *audioReceiver(UIView *view) {
 @property(nonatomic, strong) NSProgress *importProgress;
 @property(nonatomic, strong) UIStackView *controls;
 @property(nonatomic, weak) UIView *sourceBar, *receiver;
+@property(nonatomic, weak) UIViewController *sourcePage;
+@property(nonatomic, copy) NSString *account, *target;
+@property(nonatomic) BOOL comments, closed, busy;
 @property(nonatomic) NSUInteger actionVersion;
 @property(nonatomic) double duration;
 @property(nonatomic) NSInteger copyVersion;
@@ -143,16 +160,26 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)pauseForBackground:(NSNotification *)note {
+    if (self.closed) return;
     self.actionVersion++;
     self.copyVersion = -1;
     [self stop];
     if (self.capture) [self finishRecording];
 }
 
+- (void)audioInterrupted:(NSNotification *)note {
+    NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+    if (self.closed || !type || type.unsignedIntegerValue != AVAudioSessionInterruptionTypeBegan) return;
+    if (self.capture) [self finishRecording];
+    if (self.player) [self stop];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(pauseForBackground:)
         name:UIApplicationWillResignActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(audioInterrupted:)
+        name:AVAudioSessionInterruptionNotification object:AVAudioSession.sharedInstance];
     self.title = LTTitle(@"Редактор голоса", @"Voice editor");
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
         target:self action:@selector(closePanel)];
@@ -214,14 +241,30 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
     ]];
 }
 
-- (void)closePanel {
+- (void)cancelPending {
+    if (self.closed) return;
+    self.closed = YES;
     self.actionVersion++;
+    [self stop];
     [self.loadingAsset cancelLoading];
     self.loadingAsset = nil;
     [self.clock invalidate];
+    self.clock = nil;
     self.capture = nil;
     [self.importProgress cancel];
+    self.importProgress = nil;
     [self.job cancelExport];
+    self.job = nil;
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.isBeingDismissed || self.navigationController.isBeingDismissed || !self.navigationController.presentingViewController)
+        [self cancelPending];
+}
+
+- (void)closePanel {
+    [self cancelPending];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
@@ -235,15 +278,23 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
     if (player == self.player) [self stop];
 }
 
+- (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer *)player error:(NSError *)error {
+    if (player != self.player) return;
+    [self stop];
+    LTRecord(@"voice.playbackError", 1);
+    self.status.text = error.localizedDescription ?: LTTitle(@"Не удалось воспроизвести.", @"Playback failed.");
+}
+
 - (void)setBusy:(BOOL)busy {
-    self.start.enabled = self.end.enabled = !busy;
+    _busy = busy;
+    self.start.enabled = self.end.enabled = self.rate.enabled = self.effect.enabled = !busy;
     self.record.enabled = !busy || self.capture != nil;
     self.selectFile.enabled = self.photos.enabled = self.controls.userInteractionEnabled = !busy;
 }
 
 - (void)recordTapped {
     if (self.capture) { [self finishRecording]; return; }
-    if (!self.view.window.isKeyWindow || self.presentedViewController || self.job || self.importProgress) return;
+    if (!self.view.window.isKeyWindow || self.presentedViewController || self.busy || self.closed) return;
     [self stop];
     AVAudioSession *session = AVAudioSession.sharedInstance;
     if (![NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"] ||
@@ -256,6 +307,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
         __weak LTVoiceEditor *weak = self;
         [session requestRecordPermission:^(BOOL granted) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (!weak || weak.closed || weak.busy) return;
                 weak.status.text = granted ? LTTitle(@"Нажмите «Записать голос», чтобы начать.", @"Tap Record voice to start.")
                                            : LTTitle(@"Нет доступа к микрофону.", @"Microphone access denied.");
             });
@@ -293,6 +345,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)pickVideo {
+    if (self.closed || self.busy || self.presentedViewController) return;
     [self stop];
     PHPickerConfiguration *config = [PHPickerConfiguration new];
     config.filter = PHPickerFilter.videosFilter;
@@ -305,7 +358,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
     [picker dismissViewControllerAnimated:YES completion:nil];
     NSItemProvider *provider = results.firstObject.itemProvider;
-    if (!provider) return;
+    if (!provider || self.closed || self.busy) return;
     [self setBusy:YES];
     self.status.text = LTTitle(@"Загружаю видео…", @"Loading video…");
     __weak LTVoiceEditor *weak = self;
@@ -319,10 +372,11 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
                     URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:suffix]];
                 // Photos releases the source as soon as this callback returns.
                 if ([NSFileManager.defaultManager copyItemAtURL:source toURL:copy error:&issue]) url = copy;
+                else removeClip(copy);
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 LTVoiceEditor *editor = weak;
-                if (!editor || editor.importProgress.cancelled || editor.navigationController.isBeingDismissed) {
+                if (!editor || editor.closed || editor.importProgress.cancelled || editor.navigationController.isBeingDismissed) {
                     removeClip(url);
                     [editor setBusy:NO];
                     editor.importProgress = nil;
@@ -340,6 +394,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)pick {
+    if (self.closed || self.busy || self.presentedViewController) return;
     [self stop];
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[UTTypeAudio, UTTypeMovie] asCopy:NO];
@@ -352,7 +407,10 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)loadInput:(NSURL *)url temporary:(BOOL)temporary {
-    if (!url.isFileURL) return;
+    if (!url.isFileURL || self.closed || self.busy) {
+        if (temporary) removeClip(url);
+        return;
+    }
     [self setBusy:YES];
     // Keep the current edit intact until the new source has a usable audio track.
     [self.loadingAsset cancelLoading];
@@ -362,7 +420,12 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
     self.loadingAsset = asset;
     __weak LTVoiceEditor *weak = self;
     [asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *error) {
-        AVAssetTrack *track = tracks.firstObject;
+        AVAssetTrack *track = nil;
+        for (AVAssetTrack *candidate in tracks) {
+            if (!LTUsableVoiceDuration(CMTimeGetSeconds(candidate.timeRange.duration))) continue;
+            if (!track || candidate.enabled) track = candidate;
+            if (candidate.enabled) break;
+        }
         double duration = track ? CMTimeGetSeconds(track.timeRange.duration) : 0;
         dispatch_async(dispatch_get_main_queue(), ^{
             LTVoiceEditor *editor = weak;
@@ -401,6 +464,7 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)resetEdits {
+    if (self.busy || self.closed) return;
     self.start.value = 0;
     self.end.value = self.end.maximumValue;
     self.rate.selectedSegmentIndex = 2;
@@ -448,7 +512,12 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
     NSItemProvider *provider = LTVoiceAttachment(data);
     if (!provider) return;
     NSArray *items = @[provider];
-    if (!destination || bar.window != self.view.window || audioReceiver(bar) != destination ||
+    // TikTok can recycle the same input bar for another conversation or post.
+    UIViewController *page = composerPage(bar, self.comments);
+    if (!destination || !page || page != self.sourcePage || bar.window != self.view.window ||
+        !LTEnabled(self.comments ? @"comments.voiceFile" : @"chat.voiceFile") ||
+        !LTChatSessionMatches(self.account, self.target, LTChatAccount(), LTVoiceTarget(page, self.comments)) ||
+        audioReceiver(bar) != destination ||
         ![destination canPasteItemProviders:items]) {
         self.status.text = LTTitle(@"Поле ввода недоступно или не принимает M4A. Используйте экспорт.",
                                     @"The composer is unavailable or cannot accept M4A. Use Export.");
@@ -461,7 +530,8 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
 }
 
 - (void)render:(LTVoiceAction)action {
-    if (!self.track || self.job) return;
+    if (!self.track || self.busy || self.closed) return;
+    if (self.output && ![NSFileManager.defaultManager isReadableFileAtPath:self.output.path]) self.output = nil;
     if (self.output) { [self useClip:action]; return; }
     NSURL *url = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
         URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"m4a"]];
@@ -548,7 +618,11 @@ static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
         self.player = [[AVAudioPlayer alloc] initWithContentsOfURL:self.output error:&issue];
         self.player.delegate = self;
         if ([self.player play]) [self.preview setTitle:LTTitle(@"Остановить", @"Stop") forState:UIControlStateNormal];
-        else self.status.text = issue.localizedDescription ?: LTTitle(@"Не удалось воспроизвести.", @"Playback failed.");
+        else {
+            [self stop];
+            LTRecord(@"voice.playbackError", 1);
+            self.status.text = issue.localizedDescription ?: LTTitle(@"Не удалось воспроизвести.", @"Playback failed.");
+        }
         return;
     }
     UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[self.output] applicationActivities:nil];
@@ -567,8 +641,16 @@ static void openEditor(UIView *source) {
         ([top isKindOfClass:UINavigationController.class] &&
          [((UINavigationController *)top).topViewController isKindOfClass:LTVoiceEditor.class])) return;
     LTVoiceEditor *editor = [LTVoiceEditor new];
-    editor.sourceBar = source;
-    editor.receiver = audioReceiver(source);
+    if (source) {
+        editor.comments = [source isKindOfClass:NSClassFromString(@"TTKCommentPanelFakeInputBarView")];
+        editor.sourcePage = composerPage(source, editor.comments);
+        editor.account = LTChatAccount();
+        editor.target = LTVoiceTarget(editor.sourcePage, editor.comments);
+        if (editor.account && editor.target) {
+            editor.sourceBar = source;
+            editor.receiver = audioReceiver(source);
+        }
+    }
     UINavigationController *nav = LTMenuNavigation(editor, NO);
     [top presentViewController:nav animated:YES completion:nil];
 }

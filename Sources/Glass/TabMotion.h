@@ -21,6 +21,12 @@ static inline int LTBarViewport(double width, double barWidth, double windowHeig
     return width >= 300 && width < windowHeight && fabs(width - barWidth) < 1;
 }
 
+static inline int LTBarDocked(double left, double bottom, double width, double height,
+                              double windowWidth, double windowHeight) {
+    return fabs(left) < 1 && fabs(bottom - windowHeight) < 1 && height >= 44 && height <= 130 &&
+        LTBarViewport(width, windowWidth, windowHeight);
+}
+
 // Use the measured window, not the physical screen. A sheet, video preview,
 // short player or a landscape presentation must keep its own bottom inset.
 static inline int LTBarFullViewport(double width, double height, double barWidth, double windowHeight) {

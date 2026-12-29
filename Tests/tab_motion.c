@@ -21,6 +21,13 @@ int main(void) {
     assert(LTBarViewport(393, 393, 852));
     assert(!LTBarViewport(852, 852, 393));
     assert(!LTBarViewport(320, 393, 852));
+    assert(LTBarDocked(0, 852, 393, 83, 393, 852));
+    assert(LTBarDocked(0.33, 851.67, 393, 83, 393, 852));
+    assert(!LTBarDocked(393, 852, 393, 83, 393, 852));
+    assert(!LTBarDocked(0, 860, 393, 83, 393, 852));
+    assert(!LTBarDocked(0, 852, 393, 0, 393, 852));
+    assert(!LTBarDocked(0, 852, 393, 300, 393, 852));
+    assert(!LTBarDocked(0, 393, 852, 49, 852, 393));
     assert(LTBarFullViewport(393, 852, 393, 852));
     assert(!LTBarFullViewport(393, 769, 393, 852));
     assert(!LTBarFullViewport(852, 393, 852, 393));

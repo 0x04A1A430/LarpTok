@@ -4,8 +4,11 @@
 static char originalAlpha;
 static NSHashTable<UIView *> *notices;
 static BOOL hideAll, hideSensitive, hideStunt;
+static NSString *lastText, *lastIdentifier;
+static BOOL lastDecision;
 
 static void readNoticeOptions(void) {
+    lastText = lastIdentifier = nil;
     hideAll = LTEnabled(@"hide.feedWarnings");
     hideSensitive = LTEnabled(@"hide.sensitiveNotice");
     hideStunt = LTEnabled(@"hide.stuntNotice");
@@ -26,6 +29,20 @@ static BOOL interactiveNotice(UIView *view) {
     return NO;
 }
 
+// Layout and fade callbacks repeatedly classify the same label. Keep only the
+// last passive string. Interaction and hierarchy must still be checked every time.
+static BOOL hideLabel(UILabel *label, UIView *view) {
+    NSString *text = label.text.length ? label.text : label.attributedText.string;
+    if (!text.length || text.length > 1024) return NO;
+    NSString *identifier = label.accessibilityIdentifier.length ? label.accessibilityIdentifier : view.accessibilityIdentifier;
+    if ([lastText isEqual:text] && (identifier == lastIdentifier || [lastIdentifier isEqual:identifier]))
+        return lastDecision;
+    lastText = text.copy;
+    lastIdentifier = identifier.copy;
+    lastDecision = LTHidePassiveNotice(text, identifier, hideAll, hideSensitive, hideStunt);
+    return lastDecision;
+}
+
 // Only the passive text and icon container. Don't touch interstitials, consent or playback.
 static void refreshNotice(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
@@ -35,10 +52,7 @@ static void refreshNotice(UIView *view) {
     }
     UILabel *label = LTObject(view, @"warningLabel");
     if (![label isKindOfClass:UILabel.class] ||
-        ![label isDescendantOfView:view] || interactiveNotice(view) ||
-        !LTHidePassiveNotice(label.text.length ? label.text : label.attributedText.string,
-            label.accessibilityIdentifier.length ? label.accessibilityIdentifier : view.accessibilityIdentifier,
-            hideAll, hideSensitive, hideStunt)) {
+        ![label isDescendantOfView:view] || !hideLabel(label, view) || interactiveNotice(view)) {
         restoreNotice(view);
         return;
     }

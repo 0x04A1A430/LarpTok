@@ -113,6 +113,34 @@ static inline NSArray *LTDraftRanges(id data, NSUInteger count) {
     return result.copy;
 }
 
+static inline double LTDraftSeconds(id model, NSString *name, double fallback) {
+    SEL sel = NSSelectorFromString(name);
+    Method getter = LTMethod(object_getClass(model), sel, "d16@0:8");
+    return getter ? ((double (*)(id, SEL))method_getImplementation(getter))(model, sel) : fallback;
+}
+
+static inline float LTDraftGain(id draft, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    Method getter = LTMethod(object_getClass(draft), sel, "f16@0:8");
+    if (!getter) return 1;
+    float gain = ((float (*)(id, SEL))method_getImplementation(getter))(draft, sel);
+    return isfinite(gain) ? fminf(1, fmaxf(0, gain)) : 0;
+}
+
+// Copy scalar values before leaving the main thread. A dub's source trim and
+// its position on the edited timeline are independent.
+static inline NSDictionary *LTDraftSound(NSURL *url, id range, float gain, double speed) {
+    if (!LTDraftAudio(url) || gain <= 0 || !isfinite(speed) || speed < 0.1 || speed > 10 ||
+        LTFlag(range, @"isDisable")) return nil;
+    double start = LTDraftSeconds(range, @"startSeconds", NAN);
+    double duration = LTDraftSeconds(range, @"durationSeconds", NAN);
+    double at = LTDraftSeconds(range, @"attachSeconds", NAN);
+    if (!isfinite(start) || !isfinite(duration) || !isfinite(at) || start < 0 || at < 0 ||
+        duration <= 0 || start + duration > 86400 || at >= 86400) return nil;
+    return @{@"file":url, @"start":@(start), @"duration":@(duration),
+             @"at":@(at), @"gain":@(gain), @"speed":@(speed)};
+}
+
 static inline NSDictionary *LTDraftSnapshot(id draft) {
     NSString *task = LTObject(draft, @"taskID");
     if (!LTDraftText(task) || [task containsString:@"/"] || [task isEqual:@"."] || [task isEqual:@".."] ||
@@ -135,11 +163,30 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
         NSURL *url = LTDraftLocalFile(LTObject(draft, key), task, directory);
         if (LTDraftImage(url)) [extras addObject:url];
     }
+    NSMutableArray *sounds = [NSMutableArray array];
+    NSURL *musicFile = nil;
+    if (!LTFlag(draft, @"ignoreBgmAssetWhenRecoverFromDraft")) {
+        NSURL *music = LTDraftLocalFile(LTObject(draft, @"bgmAssetURL"), task, directory);
+        double speed = LTDraftSeconds(draft, @"bgmSpeed", 1);
+        NSDictionary *track = LTDraftSound(music, LTObject(draft, @"bgmClipRange"),
+            LTDraftGain(draft, @"musicVolume"), speed == 0 ? 1 : speed);
+        if (track) {
+            [sounds addObject:track];
+            musicFile = music;
+        }
+    }
     id voices = LTObject(draft, @"dubAssetURLs");
+    id timing = LTObject(draft, @"dubClipRanges");
     if ([voices isKindOfClass:NSArray.class]) {
+        BOOL aligned = [timing isKindOfClass:NSArray.class] && [timing count] == [voices count];
+        NSUInteger index = 0;
+        float gain = LTDraftGain(draft, @"dubVolume");
         for (id part in voices) {
             NSURL *url = LTDraftLocalFile(part, task, directory);
             if (LTDraftAudio(url)) [extras addObject:url];
+            NSDictionary *track = aligned ? LTDraftSound(url, timing[index], gain, 1) : nil;
+            if (track) [sounds addObject:track];
+            index++;
         }
     }
     NSMutableArray *clips = [NSMutableArray array];
@@ -168,14 +215,20 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
     if (!render && !sources.count && !extras.count) return nil;
     NSMutableDictionary *versions = [NSMutableDictionary dictionary];
     NSArray *files = [sources.array arrayByAddingObjectsFromArray:extras.array];
+    if (musicFile) files = [files arrayByAddingObject:musicFile];
     for (NSURL *url in render ? [files arrayByAddingObject:render] : files) {
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
         if (!attrs.fileModificationDate || !attrs.fileSize) return nil;
         versions[url.path] = @[attrs.fileModificationDate, @(attrs.fileSize), @(attrs.fileSystemFileNumber)];
     }
-    NSArray *ranges = LTDraftRanges(LTObject(draft, @"recordVideoClipRangeJson"), clips.count);
+    id edit = LTObject(draft, @"recordVideoClipRangeJson");
+    NSArray *ranges = LTDraftRanges(edit, clips.count);
     NSMutableDictionary *state = [@{@"sources":sources.array, @"extras":extras.array, @"clips":clips.copy, @"task":task.copy,
                                     @"versions":versions, @"ranges":ranges ?: @[]} mutableCopy];
+    if (sounds.count && clips.count && (ranges.count || !edit || ([edit isKindOfClass:NSData.class] && ![edit length]))) {
+        BOOL muted = LTFlag(draft, @"hasAbandonOriginalSound") || LTFlag(draft, @"hasMutedOriginalSoundForMusicExclusive");
+        state[@"mix"] = @{@"sounds":sounds.copy, @"original":@(muted ? 0 : LTDraftGain(draft, @"voiceVolume"))};
+    }
     if (LTDraftVideo(videoFile)) state[@"videoFile"] = videoFile;
     if (render) state[@"render"] = render;
     return state.copy;

@@ -8,11 +8,11 @@ static __weak UIViewController *panel;
 @property(nonatomic, weak) UIViewController *page;
 @property(nonatomic, copy) NSString *post, *account;
 @property(nonatomic, strong) UIButton *stop;
+@property(nonatomic, strong) NSObject *runToken;
 @property(nonatomic, strong) NSIndexPath *anchor;
 @property(nonatomic) CGFloat offset;
-@property(nonatomic) NSInteger section, total, retries;
-@property(nonatomic) NSUInteger missing;
-@property(nonatomic) BOOL positioned;
+@property(nonatomic) NSUInteger section, total, retries, missing, pageWaits;
+@property(nonatomic) BOOL positioned, followPages;
 @end
 
 static LTReplyBatch *batch;
@@ -73,21 +73,35 @@ static UIView *replyView(UIView *root, CGRect area) {
     [self finish];
 }
 
+- (void)nextTick:(NSTimeInterval)delay {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self tick];
+    });
+}
+
 - (void)tick {
     UITableView *table = self.table;
     if (!self.active) { [self finish]; return; }
-    NSInteger end = MIN(self.total, table.numberOfSections);
-    if (self.section >= end) { [self finish]; return; }
+    NSUInteger available = table.numberOfSections;
+    LTPageAction action = LTReplyPage(self.followPages, self.section, available, &_total, &_pageWaits);
+    if (action == LTPageDone) { [self finish]; return; }
+    if (action != LTPageScan) {
+        if (action == LTPageScroll) {
+            CGFloat end = table.contentSize.height - table.bounds.size.height + table.adjustedContentInset.bottom;
+            table.contentOffset = CGPointMake(table.contentOffset.x, MAX(-table.adjustedContentInset.top, end));
+            [self.stop setTitle:LTTitle(@"Загрузка · Стоп", @"Loading · Stop") forState:UIControlStateNormal];
+        }
+        [self nextTick:0.25];
+        return;
+    }
+    NSUInteger end = MIN(self.total, available);
     LTReplyResult result = LTReplyWaiting;
     CGRect rect = CGRectNull;
     for (int scanned = 0; scanned < LTReplyScanLimit && !table.hasUncommittedUpdates; ++scanned) {
         rect = [table rectForFooterInSection:self.section];
         if (CGRectIsNull(rect) || !LTReplySkipEmpty(rect.size.height, self.retries, self.positioned)) break;
-        if (++self.section >= end) { [self finish]; return; }
-        if (scanned + 1 == LTReplyScanLimit) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 16 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                [self tick];
-            });
+        if (++self.section >= end || scanned + 1 == LTReplyScanLimit) {
+            [self nextTick:0.016];
             return;
         }
         rect = CGRectNull;
@@ -100,7 +114,7 @@ static UIView *replyView(UIView *root, CGRect area) {
             UIView *footer = rect.size.height > 1 ? replyView(table, rect) : nil;
             if (footer) {
                 self.missing = 0;
-                result = LTStepReply(footer);
+                result = LTStepReply(footer, self.runToken);
             } else {
                 result = LTReplyMissingFooter(&_missing);
             }
@@ -118,15 +132,14 @@ static UIView *replyView(UIView *root, CGRect area) {
         self.missing = 0;
     }
     NSTimeInterval delay = result == LTReplyLimited ? 1 : result == LTReplySent ? 0.6 : 0.2;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [self tick];
-    });
+    [self nextTick:delay];
 }
 
 - (void)begin {
     if (!self.active) { [self finish]; return; }
     UITableView *table = self.table;
     self.total = table.numberOfSections;
+    self.runToken = [NSObject new];
     [table.panGestureRecognizer addTarget:self action:@selector(userScrolled:)];
     self.anchor = table.indexPathsForVisibleRows.firstObject;
     if (self.anchor) self.offset = CGRectGetMinY([table rectForRowAtIndexPath:self.anchor]) - table.contentOffset.y;
@@ -156,8 +169,11 @@ void LTInstallReplyBatch(void) {
             if (!menu.presentingViewController || [menu isKindOfClass:UIAlertController.class]) return;
             UITableView *table = LTObject(panel, @"listTableView");
             NSString *post = postID(panel), *account = accountID();
-            BOOL ready = [table isKindOfClass:UITableView.class] && table.window == menu.viewIfLoaded.window &&
-                table.window.isKeyWindow && table.numberOfSections && post && account;
+            UIWindow *window = menu.viewIfLoaded.window;
+            BOOL attached = [table isKindOfClass:UITableView.class] && (table.window == window || (!table.window &&
+                [table isDescendantOfView:menu.presentingViewController.viewIfLoaded]));
+            BOOL ready = attached &&
+                window.isKeyWindow && table.numberOfSections && post && account;
             NSString *message = ready ? LTTitle(@"Список прокрутится автоматически. Проведите по нему, чтобы остановить.",
                 @"The list will scroll automatically. Swipe to stop.") :
                 LTTitle(@"Откройте меню двумя пальцами поверх загруженных комментариев после входа в аккаунт.",
@@ -171,14 +187,19 @@ void LTInstallReplyBatch(void) {
                 run.page = panel;
                 run.account = account;
                 run.post = post;
-                [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Начать", @"Start")
-                    style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                        [menu.presentingViewController dismissViewControllerAnimated:YES completion:^{
-                            [batch finish];
-                            batch = run;
-                            [run begin];
-                        }];
-                    }]];
+                for (NSNumber *all in @[@NO, @YES]) {
+                    NSString *title = all.boolValue ? LTTitle(@"Все с подгрузкой", @"All including next pages") :
+                        LTTitle(@"Только загруженные", @"Loaded only");
+                    [alert addAction:[UIAlertAction actionWithTitle:title
+                        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                            run.followPages = all.boolValue;
+                            [menu.presentingViewController dismissViewControllerAnimated:YES completion:^{
+                                [batch finish];
+                                batch = run;
+                                [run begin];
+                            }];
+                        }]];
+                }
             }
             [menu presentViewController:alert animated:YES completion:nil];
         }];

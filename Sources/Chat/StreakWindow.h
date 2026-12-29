@@ -11,14 +11,46 @@ static inline NSString *LTStreakText(NSString *text) {
     return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
-static inline NSArray *LTActiveStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now, NSTimeInterval limit) {
+static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now,
+                                        NSTimeInterval limit, NSArray *previous) {
+    NSSet *hidden = nil;
+    if ([locks[@"enabled"] boolValue]) {
+        if (![locks[@"selected"] boolValue]) return @[];
+        hidden = [NSSet setWithArray:LTSelectedChats(locks)];
+    }
     NSMutableArray *result = [NSMutableArray array];
     for (NSString *chat in entries) {
         NSDictionary *entry = entries[chat];
         NSTimeInterval left = [entry[@"end"] doubleValue] - now;
-        if (left > 0 && left <= limit && !LTNeedsChatLock(locks, chat)) [result addObject:entry];
+        if (left > 0 && left <= limit && chat.length && ![hidden containsObject:chat]) [result addObject:entry];
     }
-    return [result sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"end" ascending:YES]]];
+    if (previous && result.count == previous.count) {
+        BOOL same = YES;
+        for (NSDictionary *row in previous) {
+            NSString *chat = row[@"chat"];
+            NSTimeInterval left = [row[@"end"] doubleValue] - now;
+            if (!chat.length || entries[chat] != row || !(left > 0 && left <= limit) || [hidden containsObject:chat]) {
+                same = NO;
+                break;
+            }
+        }
+        if (same) return previous;
+    }
+    return [result sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"end" ascending:YES],
+        [NSSortDescriptor sortDescriptorWithKey:@"chat" ascending:YES]]];
+}
+
+static inline NSArray *LTActiveStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now, NSTimeInterval limit) {
+    return LTRefreshStreaks(entries, locks, now, limit, nil);
+}
+
+static inline NSArray *LTCurrentStreakRows(NSArray *requested, NSArray *current) {
+    NSMutableDictionary *byChat = [NSMutableDictionary dictionaryWithCapacity:current.count];
+    for (NSDictionary *row in current) if (row[@"chat"]) byChat[row[@"chat"]] = row;
+    NSMutableArray *live = [NSMutableArray array];
+    for (NSDictionary *row in requested)
+        if (row[@"chat"] && [byChat[row[@"chat"]] isEqual:row]) [live addObject:row];
+    return live;
 }
 
 static inline NSTimeInterval LTStreakTime(id model, NSString *field) {

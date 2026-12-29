@@ -4,6 +4,12 @@
 
 static char likesKey, metadataKey, dateKey, dateValueKey;
 static NSHashTable *authors, *thumbnails;
+static BOOL showLikes, showDate;
+
+static void readThumbnailOptions(void) {
+    showLikes = LTEnabled(@"display.likes");
+    showDate = LTEnabled(@"display.timestamp");
+}
 
 static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     UILabel *label = objc_getAssociatedObject(view, key);
@@ -25,7 +31,6 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     }
     label.hidden = NO;
     if (![label.text isEqual:value]) label.text = value;
-    [label sizeToFit];
     return label;
 }
 
@@ -71,19 +76,18 @@ static void metadata(id owner) {
     }
     UILabel *label = overlay(view, &metadataKey, [parts componentsJoinedByString:@" · "]);
     if (label) {
-        label.frame = CGRectMake(0, -21, CGRectGetWidth(label.bounds) + 10, 19);
+        label.frame = CGRectMake(0, -21, label.intrinsicContentSize.width + 10, 19);
         LTRecord(@"display.metadata", 1);
     }
 }
 
 static void thumbnail(UIView *cell) {
     [thumbnails addObject:cell];
-    BOOL showLikes = LTEnabled(@"display.likes"), showDate = LTEnabled(@"display.timestamp");
     id model = (showLikes || showDate) ? LTObject(cell, @"model") : nil;
     id likes = showLikes ? LTObject(LTObject(model, @"statistics"), @"diggCount") : nil;
     NSString *text = [likes isKindOfClass:NSNumber.class] ? [@"♥ " stringByAppendingString:[likes stringValue]] : nil;
     UILabel *label = overlay(cell, &likesKey, text);
-    if (label) label.frame = CGRectMake(5, 5, CGRectGetWidth(label.bounds) + 10, 20);
+    if (label) label.frame = CGRectMake(5, 5, label.intrinsicContentSize.width + 10, 20);
 
     NSDate *date = showDate ? LTUploadDate(LTObject(model, @"createTime")) : nil;
     UILabel *stamp = objc_getAssociatedObject(cell, &dateKey);
@@ -135,12 +139,14 @@ void LTInstallDisplay(void) {
     installFollowing();
     authors = [NSHashTable weakObjectsHashTable];
     thumbnails = [NSHashTable weakObjectsHashTable];
+    readThumbnailOptions();
     LTAfter(@"TTKAwemeListCollectionViewCell", @"layoutSubviews", ^(id owner) { thumbnail(owner); });
     for (NSString *name in @[@"LTOptionChanged", NSCurrentLocaleDidChangeNotification, UIApplicationSignificantTimeChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
             usingBlock:^(NSNotification *note) {
                 if ([name isEqual:@"LTOptionChanged"] &&
                     ![@[@"display.likes", @"display.timestamp", @"display.duration", @"display.region", @"display.handle"] containsObject:note.object]) return;
+                readThumbnailOptions();
                 for (UIView *cell in thumbnails.allObjects) {
                     objc_setAssociatedObject(cell, &dateValueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     [cell setNeedsLayout];

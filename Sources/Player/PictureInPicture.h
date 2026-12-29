@@ -1,6 +1,8 @@
 #pragma once
 #import "../ModelAccess.h"
 
+void LTPlaybackDisplayChanged(id player);
+
 // Different feed services can hold separate models for the same post.
 static inline BOOL LTPlaybackMatches(id candidate, id post) {
     if (!candidate || !post) return NO;
@@ -77,11 +79,19 @@ static inline BOOL LTCanContinueAudio(id player, id post) {
         LTPlayerFlagOff(player, @"pauseBySingleClick") && LTPlayerFlagOff(player, @"pauseByEarPhone") &&
         LTMethod(object_getClass(player), NSSelectorFromString(@"playInForeground"), "v16@0:8") &&
         LTMethod(object_getClass(player), NSSelectorFromString(@"isPlaying"), "B16@0:8") &&
+        LTMethod(object_getClass(player), NSSelectorFromString(@"pause"), "B16@0:8") &&
         LTMethod(object_getClass(player), NSSelectorFromString(@"play"), "B16@0:8");
 }
 
 static inline BOOL LTRestoreVideo(id player, id post) {
     return LTPlaybackMatches(LTObject(player, @"model"), post) && LTPlayerAction(player, @"playInForeground");
+}
+
+static inline BOOL LTEndBackgroundAudio(id player, id post, BOOL stop) {
+    if (!LTPlaybackMatches(LTObject(player, @"model"), post)) return NO;
+    BOOL paused = !stop || !LTFlag(player, @"isPlaying") || LTFlag(player, @"pause");
+    // Pausing may synchronously advance the feed and recycle the player.
+    return LTRestoreVideo(player, post) && paused;
 }
 
 static inline BOOL LTBackgroundPlay(id player, id post) {

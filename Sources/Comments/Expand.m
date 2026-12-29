@@ -1,7 +1,7 @@
 #import "../Runtime.h"
 #import "Expand.h"
 
-static char lastCountKey, scheduledKey, collapsedKey, sentKey;
+static char lastCountKey, scheduledKey, collapsedKey, sentKey, runKey;
 static LTReplyBudget budget;
 
 static BOOL visibleFooter(UIView *view) {
@@ -19,9 +19,10 @@ static BOOL visibleFooter(UIView *view) {
     return YES;
 }
 
-LTReplyResult LTStepReply(id footer) {
+LTReplyResult LTStepReply(id footer, NSObject *runToken) {
     id model = LTObject(footer, @"subCommentInfo");
-    if (!model || objc_getAssociatedObject(model, &collapsedKey) || !visibleFooter(footer)) return LTReplyFinished;
+    if (!model || !visibleFooter(footer)) return runToken ? LTReplyWaiting : LTReplyFinished;
+    if (objc_getAssociatedObject(model, &collapsedKey)) return LTReplyFinished;
     if (LTRepliesLoading(footer, model)) return LTReplyWaiting;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     NSNumber *last = objc_getAssociatedObject(model, &lastCountKey);
@@ -29,8 +30,12 @@ LTReplyResult LTStepReply(id footer) {
     if (comments && ![comments isKindOfClass:NSArray.class]) return LTReplyFinished;
     if (last && LTReplyPending(last.unsignedIntegerValue, comments.count,
         [objc_getAssociatedObject(model, &sentKey) doubleValue], now)) return LTReplyWaiting;
+    // A user-started second pass may retry a stalled request once. Never
+    // retry it on layout, automatic scrolling or within the same pass.
+    if (runToken && objc_getAssociatedObject(model, &runKey) != runToken) last = nil;
     if (!LTCanExpandReplies(footer, model, last)) return LTReplyFinished;
     if (LTReplyWait(&budget, now) > 0) return LTReplyLimited;
+    if (runToken) objc_setAssociatedObject(model, &runKey, runToken, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(model, &lastCountKey, @(comments.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if ([footer accessibilityActivate]) {
         objc_setAssociatedObject(model, &sentKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -53,7 +58,7 @@ static void queueReplies(UIView *footer, id info, NSTimeInterval delay, NSUInteg
         if (!view || !model || objc_getAssociatedObject(view, &scheduledKey) != model) return;
         objc_setAssociatedObject(view, &scheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!LTEnabled(@"comments.expandAll") || LTBatchRunning(view) || LTObject(view, @"subCommentInfo") != model) return;
-        LTReplyResult result = LTStepReply(view);
+        LTReplyResult result = LTStepReply(view, nil);
         if (result == LTReplyWaiting && remaining) queueReplies(view, model, 0.5, remaining - 1);
         if (result == LTReplyLimited) queueReplies(view, model,
             MAX(0.1, budget.next[budget.index] - NSProcessInfo.processInfo.systemUptime + 0.05), remaining);

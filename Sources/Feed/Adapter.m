@@ -111,11 +111,12 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         if (selection && (NSInteger)current == *selection) continue;
         if (![item isKindOfClass:model]) continue;
         ++examined;
+        if (rules.keepChatPosts && sharedInChat(item)) continue;
         id author = authors.length || rules.hideReposts ? LTObject(item, @"author") : nil;
         id stats = rules.minimumLikes || rules.minimumViews ? LTObject(item, @"statistics") : nil;
         NSString *caption = words.length ? normalized(LTObject(item, @"descriptionString")) : nil;
-        NSString *handle = normalized(LTObject(author, @"mentionUniqueID"));
-        NSString *name = normalized(LTObject(author, @"nickname"));
+        NSString *handle = authors.length ? normalized(LTObject(author, @"mentionUniqueID")) : nil;
+        NSString *name = authors.length ? normalized(LTObject(author, @"nickname")) : nil;
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? LTSoundID(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
         BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || rules.hideTCM || checkShop) && LTFeedAdvertisement(item);
@@ -126,7 +127,6 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
         id ad = checkReward || (advertised && (rules.hideMovieAds || rules.hideTCM)) ? LTObject(item, @"originAdInfo") : nil;
         id reward = checkReward ? LTObject(ad, @"rewardADData") : nil;
         LTFeedPost post = {
-            .sharedInChat = rules.keepChatPosts && sharedInChat(item),
             .soundID = sound.UTF8String,
             .published = rules.after || rules.before ? publication(item) : 0,
             .seconds = rules.minSeconds || rules.maxSeconds ? durationSeconds(LTObject(item, @"video")) : 0,
@@ -145,8 +145,8 @@ static NSArray *filtered(NSArray *items, NSString *location, NSInteger *selectio
             .username = handle.UTF8String,
             .displayName = name.UTF8String,
             .country = country.UTF8String,
-            .likes = countValue(LTObject(stats, @"diggCount")),
-            .views = countValue(LTObject(stats, @"playCount")),
+            .likes = rules.minimumLikes ? countValue(LTObject(stats, @"diggCount")) : -1,
+            .views = rules.minimumViews ? countValue(LTObject(stats, @"playCount")) : -1,
             .photo = (rules.hidePhotos || checkShop) && LTFlag(item, @"isPhotoClip"),
             .live = (rules.hideLive || checkShop) && LTFlag(item, @"isLive")
         };

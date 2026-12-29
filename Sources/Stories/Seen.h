@@ -6,6 +6,19 @@ static inline BOOL LTStoryIdentifier(id value) {
     return [value isKindOfClass:NSString.class] && [value length] && [value length] <= 64 && ![value isEqual:@"0"];
 }
 
+typedef NS_ENUM(NSInteger, LTStoryVisit) {
+    LTStoryVisitHidden, LTStoryVisitCurrent, LTStoryVisitNew
+};
+
+static inline LTStoryVisit LTStoryVisitForItem(NSString *account, NSString *item, NSString *lastAccount,
+                                               NSString *lastItem, BOOL reattached, BOOL cleared) {
+    if (!LTStoryIdentifier(account) || !LTStoryIdentifier(item)) return LTStoryVisitHidden;
+    if (![item isEqual:lastItem]) return LTStoryVisitNew;
+    // The old viewer may still be on screen during an account switch.
+    if (![account isEqual:lastAccount]) return LTStoryVisitHidden;
+    return reattached && !cleared ? LTStoryVisitNew : LTStoryVisitCurrent;
+}
+
 static inline NSTimeInterval LTStoryRemaining(id stamp, NSTimeInterval now) {
     if (![stamp isKindOfClass:NSNumber.class]) return 0;
     NSTimeInterval age = now - [stamp doubleValue];

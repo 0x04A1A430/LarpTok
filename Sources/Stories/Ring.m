@@ -7,6 +7,8 @@ static char ringOverlayKey;
 static NSTimer *nextExpiration;
 static BOOL customRing, localSeen;
 static UIColor *ringColor;
+static NSString *snapshotAccount;
+static NSDictionary *snapshot;
 
 static void readRingStyle(void) {
     customRing = LTEnabled(@"story.customRing");
@@ -18,6 +20,19 @@ static void readRingStyle(void) {
 
 static NSString *viewerAccount(void) {
     return LTObject(LTObject(NSClassFromString(@"AWEUser"), @"currentUser"), @"userID");
+}
+
+// Layout runs once per avatar. Read the history once per account or history change.
+static NSDictionary *localMarks(void) {
+    NSString *account = viewerAccount();
+    if (!LTStoryIdentifier(account)) {
+        snapshotAccount = nil;
+        snapshot = nil;
+    } else if (![account isEqual:snapshotAccount]) {
+        snapshotAccount = [account copy];
+        snapshot = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTSeenKey(account)];
+    }
+    return snapshot;
 }
 
 static void resetHistory(void) {
@@ -34,7 +49,7 @@ static void resetHistory(void) {
     if (valid) [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Сбросить", @"Reset")
         style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             if (!LTResetStoryHistory(NSUserDefaults.standardUserDefaults, account, viewerAccount())) return;
-            [NSNotificationCenter.defaultCenter postNotificationName:@"LTStoryHistoryReset" object:nil];
+            [NSNotificationCenter.defaultCenter postNotificationName:@"LTStoryHistoryReset" object:account];
             [NSNotificationCenter.defaultCenter postNotificationName:@"LTStorySeenChanged" object:nil];
         }]];
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
@@ -64,7 +79,7 @@ static void updateRing(UIView *view) {
     if (owner) {
         BOOL legacy = [view isKindOfClass:NSClassFromString(@"TTKStoryAvatarView")];
         if (localSeen) {
-            remaining = LTLocalRingRemaining(owner, NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
+            remaining = LTMarkedRingRemaining(owner, localMarks(), NSDate.date.timeIntervalSince1970);
         }
         if (remaining > 0 || (customRing && LTUnseenStory(owner))) {
             id source = legacy ? LTObject(view, @"border") : LTObject(view, @"backgroundColorBorder");
@@ -98,6 +113,7 @@ static void updateRing(UIView *view) {
         nextExpiration = [NSTimer scheduledTimerWithTimeInterval:remaining repeats:NO block:^(NSTimer *timer) {
             nextExpiration = nil;
             LTPruneStoryHistory(NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
+            snapshotAccount = nil;
             for (UIView *avatar in avatars.allObjects) updateRing(avatar);
         }];
     }
@@ -135,6 +151,11 @@ void LTInstallRing(void) {
             [avatars addObject:view];
             updateRing(view);
         });
+        LTAfter(name, @"didMoveToWindow", ^(UIView *view) {
+            if (view.window) [avatars addObject:view];
+            else [avatars removeObject:view];
+            updateRing(view);
+        });
         LTAfter(name, @"p_refreshUIForStateChange", ^(id view) { updateRing(view); });
     }
     Class model = NSClassFromString(@"TTKUserStateAvatarStoryViewModel");
@@ -158,6 +179,8 @@ void LTInstallRing(void) {
                 ![note.object isEqual:@"story.localSeen"]) return;
             readRingStyle();
             if (!localSeen) {
+                snapshotAccount = nil;
+                snapshot = nil;
                 [nextExpiration invalidate];
                 nextExpiration = nil;
             }
@@ -170,6 +193,7 @@ void LTInstallRing(void) {
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 [nextExpiration invalidate];
                 nextExpiration = nil;
+                snapshotAccount = nil;
                 if (![note.name isEqual:@"LTStorySeenChanged"])
                     LTPruneStoryHistory(NSUserDefaults.standardUserDefaults, viewerAccount(), NSDate.date.timeIntervalSince1970);
                 for (UIView *view in avatars.allObjects) updateRing(view);

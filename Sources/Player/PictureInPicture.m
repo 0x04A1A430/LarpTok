@@ -61,12 +61,20 @@ static void finishAudio(BOOL stop) {
     if (!intent) return;
     playing = nil;
     id player = intent.player;
-    if (player && player == LTActivePlayer() && LTPlaybackMatches(LTObject(player, @"model"), intent.post) &&
+    // The global player can already be cleared while the old one still owns audio.
+    if (player && LTPlaybackMatches(LTObject(player, @"model"), intent.post) &&
         LTPlayerFlagOff(NSClassFromString(@"TTKFeedPictureInPictureManager"), @"isInPictureInPicture")) {
-        if (stop && LTFlag(player, @"isPlaying")) LTFlag(player, @"pause");
-        if (!LTRestoreVideo(player, intent.post)) LTRecord(@"player.audioRestoreError", 1);
+        if (!LTEndBackgroundAudio(player, intent.post, stop)) LTRecord(@"player.audioRestoreError", 1);
     }
     restoreSession(intent);
+}
+
+void LTPlaybackDisplayChanged(id player) {
+    if (!pending && !playing) return;
+    id model = LTObject(player, @"model");
+    if (pending && (!LTPlaybackMatches(model, pending.post) || (pending.player && pending.player != player)))
+        clearPending();
+    if (playing && (playing.player != player || !LTPlaybackMatches(model, playing.post))) finishAudio(YES);
 }
 
 static void prepareForExit(void) {
@@ -114,30 +122,36 @@ static void startAudio(LTPlaybackExit *intent) {
     Class cls = NSClassFromString(@"TTKFeedPictureInPictureManager");
     if (!player || player != LTActivePlayer() || !LTCanContinueAudio(player, intent.post)) return;
     BOOL background = LTEnabled(@"player.background");
-    BOOL locked = !UIApplication.sharedApplication.protectedDataAvailable || LTFlag(cls, @"isScreenLocked");
+    BOOL locked = !UIApplication.sharedApplication.protectedDataAvailable || !LTPlayerFlagOff(cls, @"isScreenLocked");
     if (!LTWantsBackgroundAudio(background, locked,
         !LTPipInactive(cls, LTObject(cls, @"sharedInstance")), LTEnabled(@"privacy.appLock"))) return;
     LTRecord(@"player.backgroundRequested", 1);
-    if (!activateSession(intent) || !LTBackgroundPlay(player, intent.post)) {
+    if (!activateSession(intent) || !currentExit(intent) || player != LTActivePlayer() ||
+        !LTBackgroundPlay(player, intent.post)) {
         restoreSession(intent);
         if (intent == pending) clearPending();
         LTRecord(@"player.audioFailed", 1);
         return;
     }
-    if (intent != pending) {
-        LTRestoreVideo(player, intent.post);
+    if (!currentExit(intent) || player != LTActivePlayer()) {
+        if (LTPipInactive(cls, LTObject(cls, @"sharedInstance"))) LTEndBackgroundAudio(player, intent.post, YES);
+        if (intent == pending) clearPending();
         restoreSession(intent);
         return;
     }
     playing = intent;
     clearPending();
+    __weak LTPlaybackExit *weak = intent;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (playing != intent) return;
-        if (player == LTActivePlayer() && LTPlaybackMatches(LTObject(player, @"model"), intent.post) &&
-            LTFlag(player, @"isPlaying")) LTRecord(@"player.audioStarted", 1);
+        LTPlaybackExit *active = weak;
+        if (!active || playing != active) return;
+        id owner = active.player;
+        if (owner == LTActivePlayer() && LTPlaybackMatches(LTObject(owner, @"model"), active.post) &&
+            LTFlag(owner, @"isPlaying") && UIApplication.sharedApplication.protectedDataAvailable &&
+            LTPlayerFlagOff(cls, @"isScreenLocked")) LTRecord(@"player.audioStarted", 1);
         else {
             LTRecord(@"player.audioFailed", 1);
-            finishAudio(NO);
+            finishAudio(YES);
         }
     });
 }
@@ -148,15 +162,15 @@ static void enterBackground(void) {
     intent.inBackground = YES;
     NSTimeInterval timeout = 2;
     intent.deadline = NSProcessInfo.processInfo.systemUptime + timeout;
+    __weak LTPlaybackExit *weak = intent;
     if (intent.component && intent.player && UIApplication.sharedApplication.protectedDataAvailable) {
-        __weak LTPlaybackExit *weak = intent;
         audioHandoff = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LarpTok.AudioHandoff"
             expirationHandler:^{
                 if (weak && weak == pending) clearPending();
             }];
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (intent == pending) clearPending();
+        if (pending && pending == weak) clearPending();
     });
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!currentExit(intent)) return;
@@ -169,10 +183,11 @@ static void enterBackground(void) {
                 LTRecord(@"player.pipRequested", 1);
                 // Some transitions never deliver either delegate callback.
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                    if (!intent.requestedPip || !currentExit(intent) || !intent.player ||
-                        !LTPipIdleForAudio(cls, LTObject(cls, @"sharedInstance"), intent.component, intent.post)) return;
-                    intent.requestedPip = NO;
-                    startAudio(intent);
+                    LTPlaybackExit *waiting = weak;
+                    if (!waiting.requestedPip || !currentExit(waiting) || !waiting.player ||
+                        !LTPipIdleForAudio(cls, LTObject(cls, @"sharedInstance"), waiting.component, waiting.post)) return;
+                    waiting.requestedPip = NO;
+                    startAudio(waiting);
                 });
                 return;
             }
@@ -216,11 +231,10 @@ static void observePipResult(Class component) {
             });
         }), method_getTypeEncoding(method));
     }
-    LTAfter(NSStringFromClass(component), @"handleScreenLock", ^(id owner) {
-        if (!NSThread.isMainThread) return;
-        LTPlaybackExit *intent = playing ?: pending;
-        if (intent && LTPlaybackMatches(LTObject(owner, @"currentPlayingAweme"), intent.post))
-            screenLocked();
+    LTAfter(NSStringFromClass(component), @"handleScreenLock", ^(__unused id owner) {
+        // Screen lock is device-wide. TikTok can clear currentPlayingAweme first.
+        if (NSThread.isMainThread) screenLocked();
+        else dispatch_async(dispatch_get_main_queue(), ^{ screenLocked(); });
     });
 }
 
