@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "../Runtime/Visibility.h"
 
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *observed;
 static char savedAlpha;
@@ -26,6 +27,33 @@ static void apply(UIView *view, NSString *key) {
     }
 }
 
+static void track(UIView *view, NSString *key) {
+    if (![view isKindOfClass:UIView.class]) return;
+    if (![observed[key] containsObject:view]) {
+        [observed[key] addObject:view];
+        LTRecord(key, 1);
+    }
+    apply(view, key);
+}
+
+static void bindReportButton(void) {
+    Class cls = NSClassFromString(@"AWEIMChatRoomSingleChatTitleComponent");
+    SEL factory = NSSelectorFromString(@"p_createButtonFromImage:action:accessibilityLabel:");
+    SEL report = NSSelectorFromString(@"p_reportBtnClicked:");
+    Method method = LTMethod(cls, factory, "@40@0:8@16:24@32");
+    if (!method || !LTMethod(cls, report, "v24@0:8@16")) {
+        LTRecord(@"chat.report", -1);
+        return;
+    }
+    observed[@"chat.report"] = [NSHashTable weakObjectsHashTable];
+    id (*original)(id,SEL,id,SEL,id) = (void *)method_getImplementation(method);
+    class_replaceMethod(cls, factory, imp_implementationWithBlock(^id(id owner, id image, SEL action, id label) {
+        id button = original(owner, factory, image, action, label);
+        if (sel_isEqual(action, report)) track(button, @"chat.report");
+        return button;
+    }), method_getTypeEncoding(method));
+}
+
 static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key) {
     if (!observed[key]) observed[key] = [NSHashTable weakObjectsHashTable];
     BOOL found = LTMethod(NSClassFromString(cls), NSSelectorFromString(event), "v16@0:8") != NULL;
@@ -33,12 +61,7 @@ static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key
     if (!found) return;
     LTAfter(cls, event, ^(id owner) {
         UIView *view = getter ? LTObject(owner, getter) : owner;
-        if (![view isKindOfClass:UIView.class]) return;
-        if (![observed[key] containsObject:view]) {
-            [observed[key] addObject:view];
-            LTRecord(key, 1);
-        }
-        apply(view, key);
+        track(view, key);
     });
 }
 
@@ -105,6 +128,18 @@ static void configureStrip(UIViewController *controller) {
 
 void LTInstallElements(void) {
     observed = [NSMutableDictionary dictionary];
+    bindReportButton();
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    BOOL survey = LTOverrideFlag(NSClassFromString(@"TIKTOKFeedSurveyManager"), @"surveyForbidShow", @"hide.survey", YES, prefs);
+    BOOL button = LTOverrideFlag(NSClassFromString(@"TTKFeedSurveyButtonElement"), @"canShow", @"hide.survey", NO, prefs);
+    LTRecord(@"hide.survey", survey || button ? 0 : -1);
+    Class targets[] = {object_getClass(NSClassFromString(@"TTKABTest")), NSClassFromString(@"ABTestCodeGen")};
+    BOOL camera = NO;
+    for (NSUInteger i = 0; i < sizeof(targets) / sizeof(*targets); i++) {
+        camera |= LTOverrideFlag(targets[i], @"enableSkylightCameraPullGesture", @"display.pullCamera", YES, prefs);
+        LTOverrideFlag(targets[i], @"takoEntranceHideFeed", @"hide.tako", YES, prefs);
+    }
+    LTRecord(@"display.pullCamera", camera ? 0 : -1);
     NSDictionary *elements = @{
         @"hide.like": @"TTKPlayInteractionLikeElement",
         @"hide.favorite": @"TTKPlayInteractionFavoriteElement",

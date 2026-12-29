@@ -15,7 +15,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     LTRecord(@"feed.hidden", hidden);
 }
 
-@interface LTDevicePanel : UITableViewController
+@interface LTDevicePanel : UITableViewController <UIColorPickerViewControllerDelegate>
 @property(nonatomic, copy) NSArray *groups;
 @property(nonatomic, copy) NSArray *headings;
 @end
@@ -35,12 +35,15 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"privacy.appLock", @"Блокировка TikTok", @"lock"],
           @[@"menuEditor", @"Настроить меню загрузок", @"menuEditor"],
           @[@"panelEditor", @"Настроить панель «Поделиться»", @"panelEditor"],
-          @[@"font", @"Шрифт приложения", @"font"], @[@"glass.enabled", @"Плавающая панель"]],
+          @[@"font", @"Свои шрифты", @"font"], @[@"glass.enabled", @"Плавающая панель"]],
         @[@[@"budget", @"Дневной лимит", @"budget"],
           @[@"feed.enabled", @"Включить фильтры"],
+          @[@"feed.forYou", @"Фильтровать рекомендации"], @[@"feed.following", @"Фильтровать подписки"],
+          @[@"feed.friends", @"Фильтровать ленту друзей"],
+          @[@"feed.profiles", @"Фильтровать публикации профилей"], @[@"feed.chat", @"Фильтровать видео в чатах"],
           @[@"feed.photos", @"Скрыть фото"], @[@"feed.live", @"Скрыть эфиры"],
           @[@"feed.ai", @"Скрыть ИИ"], @[@"feed.ads", @"Скрыть рекламу"],
-          @[@"feed.reposts", @"Скрыть репосты"], @[@"feed.words", @"Слова", @"list"],
+          @[@"feed.reposts", @"Чужие репосты в подписках и у друзей"], @[@"feed.words", @"Слова", @"list"],
           @[@"feed.authors", @"Авторы", @"list"], @[@"feed.sounds", @"ID звуков", @"list"],
           @[@"feed.countries", @"Коды стран", @"list"], @[@"feed.onlySelected", @"Только эти страны"],
           @[@"feed.views", @"Мин. просмотров", @"number"], @[@"feed.likes", @"Мин. лайков", @"number"],
@@ -48,13 +51,14 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
           @[@"feed.from", @"Дата с", @"date"], @[@"feed.until", @"Дата по", @"date"]],
         @[@[@"player.enabled", @"Своя скорость"], @[@"player.rate", @"Скорость", @"rate"],
           @[@"player.alwaysPip", @"Сохранять включённый PiP"], @[@"player.autoPip", @"Авто-PiP при сворачивании"],
-          @[@"player.background", @"Фоновое аудио"],
+          @[@"player.background", @"Звук в фоне и при блокировке"],
+          @[@"player.audioOnly", @"Звук при блокировке экрана"],
           @[@"player.remember", @"Запоминать скорость"], @[@"player.end", @"После ролика", @"end"],
           @[@"player.speed3x", @"3,0× в меню долгого нажатия"],
           @[@"player.doubleTap", @"Отключить двойной тап"], @[@"player.swipe", @"Отключить горизонтальные свайпы в ленте"]],
         LTHideOptions, LTConfirmOptions, LTTabsOptions,
-        LTChatOptions, LTCommentsOptions,
-        [LTStoryOptions arrayByAddingObject:@[@"story.ring", @"Цвет непросмотренных историй", @"ring"]],
+        LTChatOptions, [LTCommentsOptions arrayByAddingObject:@[@"comments.transparency", @"Прозрачность", @"percent"]],
+        [LTStoryOptions arrayByAddingObject:@[@"story.ringRGB", @"Цвет кольца историй", @"ring"]],
         LTDisplayOptions, LTMediaOptions,
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"]]
@@ -76,6 +80,23 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     [center postNotificationName:@"LTOptionChanged" object:key];
     if ([key hasPrefix:@"glass."]) [center postNotificationName:@"LarpTokGlassChanged" object:nil];
     if ([key isEqual:@"player.enabled"]) [center postNotificationName:@"LTPlayerChanged" object:nil];
+    if ([key isEqual:@"comments.transparent"]) [self.tableView reloadData];
+}
+- (void)transparencyChanged:(UISlider *)slider {
+    NSInteger percent = lroundf(slider.value);
+    [NSUserDefaults.standardUserDefaults setInteger:percent forKey:@"larptok.comments.transparency"];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LTOptionChanged" object:@"comments.transparency"];
+    for (UITableViewCell *cell in self.tableView.visibleCells)
+        if (cell.accessoryView == slider) cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld%%", (long)percent];
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+    CGFloat r, g, b;
+    if (![picker.selectedColor getRed:&r green:&g blue:&b alpha:NULL]) return;
+    unsigned rgb = (lround(MIN(1, MAX(0, r)) * 255) << 16) | (lround(MIN(1, MAX(0, g)) * 255) << 8) |
+        lround(MIN(1, MAX(0, b)) * 255);
+    [NSUserDefaults.standardUserDefaults setInteger:rgb forKey:@"larptok.story.ringRGB"];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LTOptionChanged" object:@"story.ringRGB"];
+    [self.tableView reloadData];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
@@ -87,6 +108,16 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         toggle.on = LTEnabled(row[0]);
         [toggle addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = toggle;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else if ([row[2] isEqual:@"percent"]) {
+        UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 120, 32)];
+        slider.maximumValue = 100;
+        slider.value = [NSUserDefaults.standardUserDefaults floatForKey:@"larptok.comments.transparency"];
+        slider.enabled = LTEnabled(@"comments.transparent");
+        slider.accessibilityLabel = row[1];
+        [slider addTarget:self action:@selector(transparencyChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = slider;
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%.0f%%", slider.value];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else {
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -103,7 +134,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 - (NSString *)display:(NSArray *)row {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:[@"larptok." stringByAppendingString:row[0]]];
     if ([row[2] isEqual:@"end"]) return @[@"Обычно", @"Пауза", @"Следующий"][MIN(2, [value unsignedIntegerValue])];
-    if ([row[2] isEqual:@"ring"]) return @[@"Оригинал", @"Розовый", @"Бирюзовый", @"Фиолетовый", @"Оранжевый", @"Зелёный"][MIN(5, [value unsignedIntegerValue])];
+    if ([row[2] isEqual:@"ring"]) return [NSString stringWithFormat:@"#%06X", [value unsignedIntValue] & 0xFFFFFF];
     if ([row[2] isEqual:@"date"] && [value doubleValue] > 0) {
         return [self.formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[value doubleValue]]];
     }
@@ -146,11 +177,16 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         return;
     }
     if ([kind isEqual:@"ring"]) {
-        [prefs setInteger:([prefs integerForKey:key] + 1) % 6 forKey:key];
-        [NSNotificationCenter.defaultCenter postNotificationName:@"LTOptionChanged" object:@"story.ring"];
-        [tableView reloadData];
+        unsigned rgb = [prefs integerForKey:key] & 0xFFFFFF;
+        UIColorPickerViewController *picker = [UIColorPickerViewController new];
+        picker.supportsAlpha = NO;
+        picker.selectedColor = [UIColor colorWithRed:(rgb >> 16) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                                                blue:(rgb & 255) / 255.0 alpha:1];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
         return;
     }
+    if ([kind isEqual:@"percent"]) return;
     if ([kind isEqual:@"end"]) {
         [prefs setInteger:([prefs integerForKey:key] + 1) % 3 forKey:key];
         [tableView reloadData];

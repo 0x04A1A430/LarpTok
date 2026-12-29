@@ -1,5 +1,7 @@
 #import "../Runtime.h"
+#import "../Runtime/Visibility.h"
 #import "VideoPosition.h"
+#import "Translate.h"
 #import "../Post/Formats.h"
 
 extern NSURL *LTStickerURL(id comment);
@@ -72,8 +74,10 @@ static void flagForCell(id cell) {
     label.hidden = x + 20 > CGRectGetWidth(name.superview.bounds);
 }
 
+static NSHashTable<UIView *> *panels;
 static void background(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
+    [panels addObject:view];
     UIColor *prior = objc_getAssociatedObject(view, &colorKey);
     if (!LTEnabled(@"comments.transparent")) {
         if (prior) {
@@ -87,11 +91,21 @@ static void background(UIView *view) {
         if (!prior || CGColorGetAlpha(prior.CGColor) < 0.6) return;
         objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    UIColor *color = [prior colorWithAlphaComponent:0.62];
+    double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
+    UIColor *color = [prior colorWithAlphaComponent:1 - MIN(100, MAX(0, percent)) / 100.0];
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
 }
 
 void LTInstallComments(void) {
+    panels = NSHashTable.weakObjectsHashTable;
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.comments.transparency": @38}];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if (![note.object isEqual:@"comments.transparent"] && ![note.object isEqual:@"comments.transparency"]) return;
+            for (UIView *view in panels.allObjects) background(view);
+        }];
+    BOOL translation = LTInstallCommentTranslation(NSClassFromString(@"AWECommentPanelBaseCell"), NSUserDefaults.standardUserDefaults);
+    LTRecord(@"comments.translate", translation ? 0 : -1);
     Class manager = NSClassFromString(@"TTKPlayInteractionVideoTransformManager");
     BOOL installed = LTInstallVideoPosition(manager, ^BOOL{
         if (!LTEnabled(@"comments.transparent") || !LTEnabled(@"comments.keepVideo")) return NO;
@@ -99,17 +113,18 @@ void LTInstallComments(void) {
         return YES;
     });
     LTRecord(@"comments.keepVideo", installed ? 0 : -1);
-    Class guide = NSClassFromString(@"TTKCommentGuideComponent");
-    SEL shouldShow = NSSelectorFromString(@"shouldShowDoubleTapGestureGuide");
-    Method tip = LTMethod(guide, shouldShow, "B16@0:8");
-    LTRecord(@"comments.tooltip", tip ? 0 : -1);
-    if (tip) {
-        IMP old = method_getImplementation(tip);
-        class_replaceMethod(guide, shouldShow, imp_implementationWithBlock(^BOOL(id owner) {
-            LTRecord(@"comments.tooltip", 1);
-            return !LTEnabled(@"comments.tooltip") && ((BOOL(*)(id,SEL))old)(owner, shouldShow);
-        }), method_getTypeEncoding(tip));
+    NSDictionary *guides = @{
+        @"TTKCommentGuideComponent": @[@"shouldShowDoubleTapGestureGuide", @"p_shouldShowGestureGuide"],
+        @"TTKCommentGestureGuideComponent": @[@"shouldShowGestureGuide"],
+        @"TTKCommentGuideViewManager": @[@"shouldShowPollTooltip"],
+        @"TTKCommentTipsCellComponent": @[@"p_shouldShowTips"]
+    };
+    BOOL tips = NO;
+    for (NSString *name in guides) {
+        for (NSString *getter in guides[name])
+            tips |= LTOverrideFlag(NSClassFromString(name), getter, @"comments.tooltip", NO, NSUserDefaults.standardUserDefaults);
     }
+    LTRecord(@"comments.tooltip", tips ? 0 : -1);
     LTAfter(@"AWECommentPanelBaseCell", @"layoutSubviews", ^(id cell) {
         flagForCell(cell);
         stickerButton(cell);

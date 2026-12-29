@@ -16,11 +16,14 @@ enum LTElements {
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
                 LTOption("media.externalBrowser", t("Открывать соцпрофили вне TikTok", "Open social profiles outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
+                LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
                 LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
             ]),
             .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
                 LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),
+                LTOption("display.pullCamera", t("Открывать камеру свайпом", "Pull to open camera")),
+                LTOption("display.photoPosition", t("Запоминать фото в карусели", "Remember photo position")),
                 LTOption("display.post", t("Кнопка загрузки в ленте и историях", "Feed and story download button")),
                 LTOption("display.following", t("Открывать «Подписки» при запуске", "Start in Following")),
                 LTOption("display.likes", t("Лайки на миниатюрах", "Likes on thumbnails")),
@@ -32,6 +35,7 @@ enum LTElements {
                 LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
                 LTOption("chat.smallEmoji", t("Маленькие эмодзи на этом устройстве", "Small emoji on this device")),
                 LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
+                LTOption("chat.report", t("Скрыть флажок в шапке личного чата", "Hide flag in direct chat header")),
                 LTOption("chat.star", t("Скрыть звезду", "Hide star button")),
                 LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions")),
                 LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active")),
@@ -46,14 +50,19 @@ enum LTElements {
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
                 LTOption("comments.keepVideo", t("Не уменьшать видео при прозрачных комментариях", "Keep video size with translucent comments")),
                 LTOption("comments.flags", t("Флаги стран", "Country flags")),
+                LTOption("comments.translate", t("Кнопка перевода для доступных комментариев", "Show translation on eligible comments")),
                 LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
-                LTOption("comments.tooltip", t("Скрыть подсказку двойного тапа", "Hide double-tap tip"))
+                LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
             ]),
+            LTRow("transparency", t("Прозрачность комментариев", "Comment transparency")) {
+                LTCommentTransparency(t: t)
+            },
             LTRow("storyRing", t("Цвет непросмотренных историй", "Unseen story color")) {
                 LTStoryRingPicker(t: t)
             },
             .options("story", t("Истории", "Stories"), "circle.dashed", [
+                LTOption("story.customRing", t("Своё кольцо историй", "Custom story ring")),
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),
                 LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
@@ -79,6 +88,7 @@ enum LTElements {
                 LTOption("hide.tabs", t("Верхние вкладки", "Top tabs")),
                 LTOption("hide.pause", t("Значок паузы", "Pause icon")),
                 LTOption("hide.tako", t("Кнопка Tako", "Tako button")),
+                LTOption("hide.survey", t("Опросы в ленте", "Feed surveys")),
                 LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
                 LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused"))
             ]),
@@ -100,20 +110,53 @@ enum LTElements {
     }
 }
 
-private struct LTStoryRingPicker: View {
+private struct LTCommentTransparency: View {
     let t: LTLabels
-    @AppStorage("larptok.story.ring") private var value = 0
+    @AppStorage("larptok.comments.transparent") private var enabled = false
+    @AppStorage("larptok.comments.transparency") private var percent = 38.0
 
     var body: some View {
-        Picker(t("Цвет непросмотренных историй", "Unseen story color"), selection: $value) {
-            Text(t("Оригинал", "Original")).tag(0)
-            Text(t("Розовый", "Pink")).tag(1)
-            Text(t("Бирюзовый", "Turquoise")).tag(2)
-            Text(t("Фиолетовый", "Violet")).tag(3)
-            Text(t("Оранжевый", "Orange")).tag(4)
-            Text(t("Зелёный", "Green")).tag(5)
+        VStack {
+            HStack {
+                Text(t("Прозрачность", "Transparency"))
+                Spacer()
+                Text("\(Int(percent))%").monospacedDigit().foregroundColor(.secondary)
+            }
+            Slider(value: $percent, in: 0...100, step: 1)
+                .accessibilityLabel(t("Прозрачность", "Transparency"))
+                .onChange(of: percent) { _ in
+                    NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: "comments.transparency")
+                }
+        }.disabled(!enabled)
+    }
+}
+
+private struct LTStoryRingPicker: View {
+    let t: LTLabels
+    @AppStorage("larptok.story.ringRGB") private var value = 0xAD0001
+    @AppStorage("larptok.story.customRing") private var enabled = false
+
+    private var color: Binding<Color> {
+        Binding(get: {
+            Color(.sRGB, red: Double(value >> 16 & 255) / 255,
+                  green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
+        }, set: { newColor in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            guard UIColor(newColor).getRed(&r, green: &g, blue: &b, alpha: nil) else { return }
+            func byte(_ part: CGFloat) -> Int { Int((min(1, max(0, part)) * 255).rounded()) }
+            value = (byte(r) << 16) | (byte(g) << 8) | byte(b)
+        })
+    }
+
+    var body: some View {
+        ColorPicker(selection: color, supportsOpacity: false) {
+            VStack(alignment: .leading) {
+                Text(t("Цвет кольца историй", "Story ring color"))
+                Text(String(format: "#%06X", value) + (enabled ? "" : t(" · Выключено", " · Off")))
+                    .font(.caption).foregroundColor(.secondary)
+            }
         }.onChange(of: value) { _ in
-            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: "story.ring")
+            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: "story.ringRGB")
         }
     }
 }

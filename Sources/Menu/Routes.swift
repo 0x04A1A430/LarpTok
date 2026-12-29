@@ -21,7 +21,7 @@ struct LTMenuGroup: Identifiable {
             ]),
             Self(title: t("Контент", "Content"), routes: [
                 LTMenuRoute(title: t("Фильтры ленты", "Feed filters"), icon: "rectangle.stack", keys: ["feed.filters"]),
-                LTMenuRoute(title: t("Комментарии", "Comments"), icon: "text.bubble", keys: ["elements.comments"]),
+                LTMenuRoute(title: t("Комментарии", "Comments"), icon: "text.bubble", keys: ["elements.comments", "elements.transparency"]),
                 LTMenuRoute(title: t("Воспроизведение", "Playback"), icon: "play.rectangle", keys: ["player.speed"]),
                 LTMenuRoute(title: t("Загрузки", "Downloads"), icon: "arrow.down.circle",
                             keys: ["elements.media", "elements.menuEditor", "elements.panelEditor"])
