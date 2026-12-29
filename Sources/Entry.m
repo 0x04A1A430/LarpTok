@@ -1,0 +1,53 @@
+#import <UIKit/UIKit.h>
+
+extern void LTPresentMenu(UIWindow *window);
+
+@interface LarpTokMenuTrigger : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
+@end
+
+@implementation LarpTokMenuTrigger
+- (void)openMenu {
+    if (self.state == UIGestureRecognizerStateBegan && self.view.window) {
+        LTPresentMenu(self.view.window);
+    }
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return YES;
+}
+@end
+
+static void LTAttach(UIWindow *window) {
+    if (window.windowLevel != UIWindowLevelNormal || !window.rootViewController) return;
+    for (UIGestureRecognizer *gesture in window.gestureRecognizers) {
+        if ([gesture isKindOfClass:LarpTokMenuTrigger.class]) return;
+    }
+    LarpTokMenuTrigger *trigger = [[LarpTokMenuTrigger alloc] initWithTarget:nil action:nil];
+    [trigger addTarget:trigger action:@selector(openMenu)];
+    trigger.minimumPressDuration = 0.65;
+    trigger.numberOfTouchesRequired = 2;
+    trigger.cancelsTouchesInView = NO;
+    trigger.delegate = trigger;
+    [window addGestureRecognizer:trigger];
+}
+
+__attribute__((constructor))
+static void LTStart(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                LTAttach(note.object);
+            }];
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.isKeyWindow) LTAttach(window);
+            }
+        }
+        id<UIApplicationDelegate> delegate = UIApplication.sharedApplication.delegate;
+        if ([delegate respondsToSelector:@selector(window)] && delegate.window.isKeyWindow) {
+            LTAttach(delegate.window);
+        }
+    });
+}

@@ -1,0 +1,14 @@
+build/
+.theos/
+packages/
+__pycache__/
+.DS_Store
+*.ipa
+*.dylib
+*.p12
+*.mobileprovision
+.env
+.env.*
+*.pem
+*.key
+*.xcuserstate
