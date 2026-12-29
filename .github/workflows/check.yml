@@ -27,7 +27,7 @@ jobs:
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib \
             Sources/*/*.swift build/*.o
-          xcrun lipo -verify_arch arm64 build/LarpTok.dylib
+          xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib
           cd build
           shasum -a 256 LarpTok.dylib > LarpTok.dylib.sha256
