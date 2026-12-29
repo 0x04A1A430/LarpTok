@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "Formats.h"
+#import "Menu.h"
 #import "Filenames.h"
 
 #import <AVKit/AVKit.h>
@@ -44,48 +45,55 @@ static NSString *fileName(id post) {
     return LTPostName(author, caption);
 }
 
-void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id post) {
+void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post) {
     id video = LTObject(post, @"video");
     NSURL *stream = mediaURL(LTObject(video, @"playURL"));
-    if (stream && !LTEnabled(@"media.hidePlayer")) {
-        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Открыть в плеере iOS", @"Open in iOS player")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                AVPlayerViewController *player = [AVPlayerViewController new];
-                player.player = [AVPlayer playerWithURL:stream];
-                [presenter presentViewController:player animated:YES completion:^{ [player.player play]; }];
-                LTRecord(@"media.player", 1);
-            }]];
-    }
+    if (stream) commands[@"hidePlayer"] = ^{
+        AVPlayerViewController *player = [AVPlayerViewController new];
+        player.player = [AVPlayer playerWithURL:stream];
+        [presenter presentViewController:player animated:YES completion:^{ [player.player play]; }];
+        LTRecord(@"media.player", 1);
+    };
     NSString *base = fileName(post);
-    // Some posts expose a direct video file only through the player.
     NSURL *download = mediaURL(LTObject(video, @"downloadURL")) ?: stream;
-    if (download && !LTEnabled(@"media.hideSave")) {
-        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Сохранить видео", @"Save video")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                LTExportFiles(presenter, @[download], base, LTVideo);
-            }]];
-    }
+    if (download) commands[@"hideSave"] = ^{ LTExportFiles(presenter, @[download], base, LTVideo); };
     id music = LTObject(post, @"music");
     NSURL *sound = publicURL(LTObject(music, @"remoteURL"));
-    if (sound && !LTFlag(music, @"isAudioURLWithCookie") && !LTEnabled(@"media.hideSound")) {
-        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Сохранить звук", @"Save sound")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                LTExportFiles(presenter, @[sound], [base stringByAppendingString:@"-audio"], LTAudio);
-            }]];
-    }
+    if (sound && !LTFlag(music, @"isAudioURLWithCookie")) commands[@"hideSound"] = ^{
+        LTExportFiles(presenter, @[sound], [base stringByAppendingString:@"-audio"], LTAudio);
+    };
     NSArray *photos = LTObject(LTObject(post, @"photoAlbum"), @"photos");
+    if (![photos isKindOfClass:NSArray.class]) return;
     NSMutableArray<NSURL *> *images = [NSMutableArray array];
-    if ([photos isKindOfClass:NSArray.class] && !LTEnabled(@"media.hidePhotos")) {
-        for (id photo in photos) {
-            NSURL *image = mediaURL(LTObject(photo, @"userWatermarkedPhotoURL")) ?:
-                           mediaURL(LTObject(photo, @"originPhotoURL"));
-            if (image) [images addObject:image];
+    NSMutableArray<NSNumber *> *positions = [NSMutableArray array];
+    for (NSUInteger i = 0; i < photos.count; i++) {
+        NSURL *image = mediaURL(LTObject(photos[i], @"userWatermarkedPhotoURL")) ?:
+                       mediaURL(LTObject(photos[i], @"originPhotoURL"));
+        if (!image) continue;
+        [images addObject:image];
+        [positions addObject:@(i + 1)];
+    }
+    if (!images.count) return;
+    titles[@"hidePhotos"] = [NSString stringWithFormat:LTTitle(@"Сохранить фото (%lu из %lu)", @"Save photos (%lu of %lu)"),
+                             (unsigned long)images.count, (unsigned long)photos.count];
+    commands[@"hidePhotos"] = ^{ LTExportFiles(presenter, images, base, LTImage); };
+    commands[@"hidePick"] = ^{
+        UIAlertController *picker = [UIAlertController alertControllerWithTitle:LTMenuTitle(@"hidePick")
+            message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+        for (NSUInteger i = 0; i < images.count; i++) {
+            NSString *title = [NSString stringWithFormat:LTTitle(@"Фото %@ из %lu", @"Photo %@ of %lu"),
+                               positions[i], (unsigned long)photos.count];
+            [picker addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
+                handler:^(UIAlertAction *action) {
+                    NSString *name = [NSString stringWithFormat:@"%@-%03lu", base, [positions[i] unsignedIntegerValue]];
+                    LTExportFiles(presenter, @[images[i]], name, LTImage);
+                }]];
         }
-    }
-    if (images.count) {
-        NSString *title = [NSString stringWithFormat:LTTitle(@"Сохранить фото (%lu из %lu)", @"Save photos (%lu of %lu)"),
-                           (unsigned long)images.count, (unsigned long)photos.count];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *action) { LTExportFiles(presenter, images, base, LTImage); }]];
-    }
+        [picker addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
+            style:UIAlertActionStyleCancel handler:nil]];
+        picker.popoverPresentationController.sourceView = presenter.view;
+        picker.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds),
+            CGRectGetMidY(presenter.view.bounds), 1, 1);
+        [presenter presentViewController:picker animated:YES completion:nil];
+    };
 }

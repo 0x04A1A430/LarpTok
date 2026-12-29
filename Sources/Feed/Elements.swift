@@ -3,15 +3,14 @@ import SwiftUI
 enum LTElements {
     static func section(_ t: LTLabels) -> LTSection {
         LTSection("elements", t("Действия", "Actions"), "hand.tap", rows: [
+            LTRow("menuEditor", t("Настроить меню загрузок", "Customize download menu")) {
+                Button(t("Настроить меню загрузок", "Customize download menu")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTMenuEditor"), object: nil)
+                }
+            },
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
-                LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames")),
-                LTOption("media.hidePlayer", t("Скрыть плеер iOS", "Hide native player")),
-                LTOption("media.hideSave", t("Скрыть сохранение видео", "Hide video download")),
-                LTOption("media.hidePhotos", t("Скрыть сохранение фото", "Hide photo export")),
-                LTOption("media.hideSound", t("Скрыть сохранение звука", "Hide audio export")),
-                LTOption("media.hideCaption", t("Скрыть копирование описания", "Hide copy caption")),
-                LTOption("media.hideMusic", t("Скрыть копирование ссылки на звук", "Hide copy sound link"))
+                LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
             ]),
             .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
                 LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),

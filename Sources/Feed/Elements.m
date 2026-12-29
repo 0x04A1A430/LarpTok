@@ -6,6 +6,15 @@ static BOOL collapsed;
 static __weak UIViewController *page;
 static char stripKey;
 
+@interface LTPostHold : UILongPressGestureRecognizer
+@end
+@implementation LTPostHold
+- (void)openMenu {
+    if (self.state == UIGestureRecognizerStateBegan)
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:nil];
+}
+@end
+
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
     if (LTEnabled(key) || (collapsed && [key hasPrefix:@"hide."])) {
@@ -66,8 +75,14 @@ static void configureStrip(UIViewController *controller) {
                                           : LTTitle(@"Видимость интерфейса", @"Show or hide interface");
             [button setImage:[UIImage systemImageNamed:i ? @"arrow.down" : @"eye.slash"] forState:UIControlStateNormal];
             if (!i) [button setImage:[UIImage systemImageNamed:@"eye"] forState:UIControlStateSelected];
+            if (i) {
+                LTPostHold *hold = [LTPostHold new];
+                [hold addTarget:hold action:@selector(openMenu)];
+                [button addGestureRecognizer:hold];
+                button.accessibilityHint = LTTitle(@"Удерживайте для полного меню", @"Hold for the full menu");
+            }
             [button addAction:[UIAction actionWithHandler:^(UIAction *action) {
-                if (i) [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:nil];
+                if (i) [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:@"tap"];
                 else {
                     toggleOverlay(!collapsed);
                     [(UIButton *)action.sender setSelected:collapsed];

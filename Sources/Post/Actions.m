@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 
-extern void LTAddMediaActions(UIAlertController *sheet, UIViewController *presenter, id post);
+#import "Menu.h"
+extern void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post);
 
 static NSString *textValue(id model, NSString *field) {
     id value = LTObject(model, field);
@@ -14,10 +15,8 @@ static NSString *linkValue(id model) {
     return [link.scheme.lowercaseString isEqual:@"https"] && link.host.length ? url : nil;
 }
 
-static void copyAction(UIAlertController *sheet, NSString *title, NSString *value) {
-    if (!value.length) return;
-    [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction *action) { UIPasteboard.generalPasteboard.string = value; }]];
+static void copyAction(LTCommands *commands, NSString *key, NSString *value) {
+    if (value.length) commands[key] = ^{ UIPasteboard.generalPasteboard.string = value; };
 }
 
 static void sheetSource(UIPopoverPresentationController *popover, UIView *view) {
@@ -26,7 +25,22 @@ static void sheetSource(UIPopoverPresentationController *popover, UIView *view) 
     popover.permittedArrowDirections = 0;
 }
 
-static void showPost(UIViewController *presenter, id post) {
+static void presentSheet(UIViewController *presenter, UIAlertController *sheet) {
+    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close")
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheetSource(sheet.popoverPresentationController, presenter.view);
+    [presenter presentViewController:sheet animated:YES completion:nil];
+}
+
+static void addItems(UIAlertController *sheet, NSArray *keys, LTCommands *commands, NSDictionary *titles) {
+    for (NSString *key in keys) {
+        LTPostCommand command = commands[key];
+        [sheet addAction:[UIAlertAction actionWithTitle:titles[key] ?: LTMenuTitle(key)
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { command(); }]];
+    }
+}
+
+static void showPost(UIViewController *presenter, id post, BOOL tap) {
     BOOL en = [[NSUserDefaults.standardUserDefaults stringForKey:@"larptok.selected_language"] isEqual:@"en"];
     id author = LTObject(post, @"author"), music = LTObject(post, @"music");
     id stats = LTObject(post, @"statistics");
@@ -53,15 +67,24 @@ static void showPost(UIViewController *presenter, id post) {
     }
     NSString *title = textValue(music, @"musicName");
     if (title) [details addObject:[@"♫ " stringByAppendingString:title]];
-    if (!post) [details addObject:en ? @"Open a post in the feed first." : @"Откройте ролик в ленте."];
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:en ? @"Current post" : @"Текущий пост"
-        message:[details componentsJoinedByString:@"\n"] preferredStyle:UIAlertControllerStyleActionSheet];
-    if (post) LTAddMediaActions(sheet, presenter, post);
-    if (!LTEnabled(@"media.hideCaption")) copyAction(sheet, en ? @"Copy caption" : @"Скопировать описание", caption);
-    copyAction(sheet, en ? @"Copy video link" : @"Скопировать ссылку на пост", videoURL);
-    if (!LTEnabled(@"media.hideMusic")) copyAction(sheet, en ? @"Copy sound link" : @"Скопировать ссылку на звук", linkValue(music));
-    copyAction(sheet, en ? @"Copy sound ID" : @"Скопировать ID звука", track);
-    copyAction(sheet, en ? @"Copy bio" : @"Скопировать био", textValue(author, @"signature"));
+    LTCommands *commands = [NSMutableDictionary dictionary];
+    NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+    if (post) LTAddMediaActions(commands, titles, presenter, post);
+    copyAction(commands, @"hideCaption", caption);
+    copyAction(commands, @"hideLink", videoURL);
+    copyAction(commands, @"hideMusic", linkValue(music));
+    copyAction(commands, @"hideTrack", track);
+    copyAction(commands, @"hideBio", textValue(author, @"signature"));
+    if (details.count) commands[@"hideInfo"] = ^{
+        NSString *summary = [details componentsJoinedByString:@"\n"];
+        UIAlertController *info = [UIAlertController alertControllerWithTitle:LTMenuTitle(@"hideInfo")
+            message:summary preferredStyle:UIAlertControllerStyleAlert];
+        [info addAction:[UIAlertAction actionWithTitle:LTTitle(@"Скопировать", @"Copy")
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                UIPasteboard.generalPasteboard.string = summary;
+            }]];
+        presentSheet(presenter, info);
+    };
     if (track.length && [track rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound) {
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
         NSString *key = @"larptok.feed.sounds";
@@ -70,28 +93,47 @@ static void showPost(UIViewController *presenter, id post) {
         BOOL blocked = [list containsObject:track];
         NSString *actionName = blocked ? (en ? @"Unblock sound" : @"Разблокировать звук")
                                        : (en ? @"Add sound to filters" : @"Добавить звук в фильтры");
-        [sheet addAction:[UIAlertAction actionWithTitle:actionName style:UIAlertActionStyleDefault
+        titles[@"hideFilter"] = actionName;
+        commands[@"hideFilter"] = ^{
+            if (blocked) [list removeObject:track]; else [list addObject:track];
+            [prefs setObject:[list componentsJoinedByString:@"\n"] forKey:key];
+        };
+    }
+    if (videoURL) commands[@"hideShareLink"] = ^{
+        UIActivityViewController *share = [[UIActivityViewController alloc]
+            initWithActivityItems:@[[NSURL URLWithString:videoURL]] applicationActivities:nil];
+        sheetSource(share.popoverPresentationController, presenter.view);
+        [presenter presentViewController:share animated:YES completion:nil];
+    };
+    NSString *quick = tap ? LTQuickItem(commands) : nil;
+    if (quick) { commands[quick](); return; }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Текущий пост", @"Current post")
+        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *group in LTMenuGroups()) {
+        NSArray *items = LTVisibleItems(group, commands);
+        if (!items.count) continue;
+        if (![NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference([@"sub." stringByAppendingString:group])]) {
+            addItems(sheet, items, commands, titles);
+            continue;
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:LTMenuTitle(group) style:UIAlertActionStyleDefault
             handler:^(UIAlertAction *action) {
-                if (blocked) [list removeObject:track]; else [list addObject:track];
-                [prefs setObject:[list componentsJoinedByString:@"\n"] forKey:key];
+                UIAlertController *sub = [UIAlertController alertControllerWithTitle:LTMenuTitle(group)
+                    message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+                addItems(sub, items, commands, titles);
+                presentSheet(presenter, sub);
             }]];
     }
-    if (videoURL) {
-        [sheet addAction:[UIAlertAction actionWithTitle:en ? @"Share link" : @"Поделиться ссылкой"
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                UIActivityViewController *share = [[UIActivityViewController alloc]
-                    initWithActivityItems:@[[NSURL URLWithString:videoURL]] applicationActivities:nil];
-                sheetSource(share.popoverPresentationController, presenter.view);
-                [presenter presentViewController:share animated:YES completion:nil];
-            }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:en ? @"Close" : @"Закрыть" style:UIAlertActionStyleCancel handler:nil]];
-    sheetSource(sheet.popoverPresentationController, presenter.view);
-    [presenter presentViewController:sheet animated:YES completion:nil];
+    if (!sheet.actions.count) sheet.message = post ?
+        LTTitle(@"Нет доступных действий. Проверьте настройки меню загрузок.", @"No actions available. Check download menu settings.") :
+        LTTitle(@"Откройте публикацию в ленте.", @"Open a post in the feed first.");
+    presentSheet(presenter, sheet);
 }
 
 void LTInstallPost(void) {
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTMenuEditor" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { LTShowMenuEditor(); }];
     __block __weak UIViewController *visibleFeed;
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
         UIViewController *controller = owner;
@@ -104,6 +146,6 @@ void LTInstallPost(void) {
             id post = feed.viewIfLoaded.window && LTFlag(feed, @"isCurrentFeedVCEqualsSelf")
                 ? LTObject(feed, @"currentAweme") : nil;
             LTRecord(@"post.read", post ? 1 : 0);
-            if (presenter) showPost(presenter, post);
+            if (presenter) showPost(presenter, post, [note.object isEqual:@"tap"]);
         }];
 }

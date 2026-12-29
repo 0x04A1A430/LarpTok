@@ -12,6 +12,7 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s Tests
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/filenames.m -framework Foundation -o /tmp/ltnames && /tmp/ltnames
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Sources/Post/Menu.m Tests/menu.m -framework Foundation -o /tmp/ltmenu && /tmp/ltmenu
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/media.c -o /tmp/ltmedia && /tmp/ltmedia
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/version.c -o /tmp/ltversion && /tmp/ltversion
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/budget.c -o /tmp/ltbudget && /tmp/ltbudget
