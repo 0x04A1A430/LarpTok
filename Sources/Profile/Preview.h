@@ -23,6 +23,18 @@ static inline BOOL LTPreviewOn(NSDictionary *settings, NSString *field) {
     return [settings[field] isKindOfClass:NSNumber.class] && [settings[field] boolValue];
 }
 
+static inline NSString *LTPreviewCountString(NSNumber *number) {
+    NSString *digits = number.stringValue;
+    if (digits.length <= 4) return digits;
+    NSArray *units = @[@"", @"K", @"M", @"B", @"T", @"Q", @"Qi"];
+    NSUInteger group = (digits.length - 1) / 3;
+    if (group >= units.count) return digits;
+    NSUInteger n = digits.length - 3 * group;
+    NSString *fraction = [digits substringWithRange:NSMakeRange(n, 1)];
+    return [NSString stringWithFormat:@"%@%@%@", [digits substringToIndex:n],
+        [fraction isEqual:@"0"] ? @"" : [@"." stringByAppendingString:fraction], units[group]];
+}
+
 static inline NSNumber *LTPreviewValue(NSDictionary *settings, NSString *field, id original) {
     id replacement = settings[field];
     if (LTPreviewOn(settings, @"enabled") && [replacement isKindOfClass:NSNumber.class]) {

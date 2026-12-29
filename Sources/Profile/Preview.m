@@ -24,6 +24,7 @@
 
 - (void)saveDraft {
     [NSUserDefaults.standardUserDefaults setObject:self.draft forKey:self.storageKey];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LTProfileDraftChanged" object:self.storageKey];
     [self.tableView reloadData];
 }
 
@@ -34,12 +35,12 @@
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 1 : section == 1 ? 2 : self.fields.count;
+    return section == 0 ? 1 : section == 1 ? 3 : self.fields.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) return LTTitle(@"Макет виден только здесь. Данные и статус профиля в TikTok не меняются.",
-                                     @"Only this preview changes. Your TikTok profile and verification status stay the same.");
+    if (section == 0) return LTTitle(@"Изменения видны только на этом устройстве. Статистика и статус аккаунта в TikTok не меняются.",
+                                     @"Only visible on this device. Your TikTok statistics and verification status stay unchanged.");
     if (section == 2) return LTTitle(@"Пустое поле возвращает исходное значение.", @"Leave a field empty to use its original value.");
     return nil;
 }
@@ -64,10 +65,11 @@
         cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
         cell.detailTextLabel.text = [stats componentsJoinedByString:@"\n"];
     } else if (path.section == 1) {
-        cell.textLabel.text = path.row ? LTTitle(@"Значок в макете", @"Preview badge")
-                                       : LTTitle(@"Показать изменения", @"Show changes");
+        cell.textLabel.text = @[LTTitle(@"Показать изменения", @"Show changes"),
+                                LTTitle(@"Значок в макете", @"Preview badge"),
+                                LTTitle(@"Показывать на странице профиля", @"Show on my profile")][path.row];
         UISwitch *control = [UISwitch new];
-        control.accessibilityIdentifier = path.row ? @"badge" : @"enabled";
+        control.accessibilityIdentifier = @[@"enabled", @"badge", @"onProfile"][path.row];
         control.accessibilityLabel = cell.textLabel.text;
         control.on = LTPreviewOn(self.draft, control.accessibilityIdentifier);
         control.enabled = !path.row || LTPreviewOn(self.draft, @"enabled");

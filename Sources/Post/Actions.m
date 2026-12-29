@@ -70,7 +70,7 @@ static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDi
     LTCommands *commands = [NSMutableDictionary dictionary];
     if (post) LTAddMediaActions(commands, titles, presenter, post);
     copyAction(commands, @"hideCaption", caption);
-    NSString *embed = LTEnabled(@"media.embedLinks") ? LTPlayerLink(videoURL) : nil;
+    NSString *embed = LTEnabled(@"media.embedLinks") ? LTPlayerLink(videoURL, textValue(post, @"itemID")) : nil;
     if (embed) titles[@"hideLink"] = LTTitle(@"Скопировать ссылку на плеер", @"Copy player link");
     copyAction(commands, @"hideLink", embed ?: videoURL);
     copyAction(commands, @"hideMusic", linkValue(music));

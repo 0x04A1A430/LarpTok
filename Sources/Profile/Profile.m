@@ -7,6 +7,8 @@ extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LT
 extern void LTPreviewFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
 extern void LTInstallBackground(void);
+extern void LTInstallProfileHeader(void);
+extern void LTRefreshProfileHeader(UIViewController *page);
 extern void LTShowProfilePreview(UIViewController *presenter, id user);
 
 static __weak UIViewController *profile;
@@ -27,6 +29,7 @@ static void trackProfile(NSString *name) {
     IMP hook = imp_implementationWithBlock(^(UIViewController *controller, BOOL animated) {
         ((void(*)(id, SEL, BOOL))prior)(controller, sel, animated);
         profile = controller;
+        LTRefreshProfileHeader(controller);
         updateInfoButton(controller);
         LTRecord(name, 1);
     });
@@ -243,6 +246,7 @@ static void installAvatar(void) {
 }
 
 void LTInstallProfile(void) {
+    LTInstallProfileHeader();
     trackProfile(@"TTKProfileOtherViewController");
     trackProfile(@"TTKProfileHomeViewController");
     installAvatar();

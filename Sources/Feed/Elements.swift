@@ -20,7 +20,8 @@ enum LTElements {
             },
             .options("media", t("Меню поста и загрузки", "Post menu and downloads"), [
                 LTOption("media.embedLinks", t("Копировать ссылку на плеер", "Copy embedded player link"),
-                         note: t("Для прямых ссылок на видео и фото в меню LarpTok.", "For direct video and photo links in the LarpTok menu.")),
+                         note: t("В меню LarpTok для прямых и коротких ссылок на видео и фото.",
+                                 "Use direct and short video or photo links in the LarpTok menu.")),
                 LTOption("media.externalBrowser", t("Открывать веб-ссылки вне TikTok", "Open web links outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),

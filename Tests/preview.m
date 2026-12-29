@@ -9,6 +9,11 @@ int main(void) {
         assert(!LTPreviewNumber(@"9223372036854775808"));
         assert(LTPreviewNumber(@"9223372036854775807").longLongValue == LLONG_MAX);
         assert([LTPreviewNumber(@"000") isEqual:@0]);
+        assert([LTPreviewCountString(@0) isEqual:@"0"]);
+        assert([LTPreviewCountString(@9999) isEqual:@"9999"]);
+        assert([LTPreviewCountString(@10000) isEqual:@"10K"]);
+        assert([LTPreviewCountString(@1234567) isEqual:@"1.2M"]);
+        assert([LTPreviewCountString(@(LLONG_MAX)) isEqual:@"9.2Qi"]);
         NSMutableDictionary *draft = [@{@"followerCount": @0, @"followingCount": @250, @"favoritedCount": @1234} mutableCopy];
         assert([LTPreviewValue(draft, @"followingCount", @12) isEqual:@12]);
         draft[@"enabled"] = @YES;
