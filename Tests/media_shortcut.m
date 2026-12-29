@@ -36,6 +36,18 @@ int main(void) {
         assert(!LTCanSaveChatMedia(viewer, message));
         viewer.isMessageStateReadyForFollowUpActions = 1;
         assert(LTCanSaveChatMedia(viewer, message));
+        // A reused viewer must not act on the message from a previous touch.
+        LTMediaFixture *next = [LTMediaFixture new];
+        viewer.message = next;
+        assert(!LTCanSaveChatMedia(viewer, message));
+        assert(LTCanSaveChatMedia(viewer, next));
+        next.isMasked = 1;
+        assert(!LTCanSaveChatMedia(viewer, next));
+        next.isMasked = 0;
+        assert(LTCanSaveChatMedia(viewer, next));
+        viewer.p_showsTopDownloadButton = 0;
+        assert(!LTCanSaveChatMedia(viewer, next));
+        viewer.p_showsTopDownloadButton = 1;
         viewer.message = [NSObject new];
         assert(!LTCanSaveChatMedia(viewer, message));
         assert(!LTCanSaveChatMedia(viewer, viewer.message));

@@ -33,7 +33,9 @@ struct LTOptionSwitch: View {
     init(option: LTOption, match: String = "") {
         self.option = option
         self.match = match
-        _active = AppStorage(wrappedValue: option.id == "tabs.labels", "larptok." + option.id)
+        let key = "larptok." + option.id
+        let fallback = option.id == "tabs.labels" || option.id == "feed.ads"
+        _active = AppStorage(wrappedValue: UserDefaults.standard.object(forKey: key) as? Bool ?? fallback, key)
     }
 
     var body: some View {

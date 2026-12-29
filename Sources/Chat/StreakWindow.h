@@ -21,8 +21,8 @@ static inline NSString *LTStreakText(NSString *text) {
     return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
-static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now,
-                                        NSTimeInterval limit, NSArray *previous) {
+static inline NSArray *LTStreakRows(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now,
+                                    NSTimeInterval limit, NSArray *previous, BOOL includeUpcoming) {
     NSSet *hidden = nil;
     if ([locks[@"enabled"] boolValue]) {
         if (![locks[@"selected"] boolValue]) return @[];
@@ -32,7 +32,7 @@ static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *loc
     for (NSString *chat in entries) {
         NSDictionary *entry = entries[chat];
         NSTimeInterval left = [entry[@"end"] doubleValue] - now;
-        if (left > 0 && left <= limit && [entry[@"start"] doubleValue] <= now &&
+        if (left > 0 && left <= limit && (includeUpcoming || [entry[@"start"] doubleValue] <= now) &&
             chat.length && ![hidden containsObject:chat]) [result addObject:entry];
     }
     if (previous && result.count == previous.count) {
@@ -41,7 +41,7 @@ static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *loc
             NSString *chat = row[@"chat"];
             NSTimeInterval left = [row[@"end"] doubleValue] - now;
             if (!chat.length || entries[chat] != row || !(left > 0 && left <= limit) ||
-                [row[@"start"] doubleValue] > now || [hidden containsObject:chat]) {
+                (!includeUpcoming && [row[@"start"] doubleValue] > now) || [hidden containsObject:chat]) {
                 same = NO;
                 break;
             }
@@ -50,6 +50,11 @@ static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *loc
     }
     return [result sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"end" ascending:YES],
         [NSSortDescriptor sortDescriptorWithKey:@"chat" ascending:YES]]];
+}
+
+static inline NSArray *LTRefreshStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now,
+                                        NSTimeInterval limit, NSArray *previous) {
+    return LTStreakRows(entries, locks, now, limit, previous, NO);
 }
 
 static inline NSArray *LTActiveStreaks(NSDictionary *entries, NSDictionary *locks, NSTimeInterval now, NSTimeInterval limit) {

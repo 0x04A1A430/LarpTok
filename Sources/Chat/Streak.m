@@ -1,5 +1,5 @@
 #import "../Runtime.h"
-#import "StreakWindow.h"
+#import "StreakAuto.h"
 
 extern UIViewController *LTVisibleChatPage(NSString *identifier);
 extern void LTShowStreakHub(void);
@@ -7,6 +7,68 @@ extern NSMutableDictionary *LTStreakEntries(NSString *account);
 
 static NSTimer *pending;
 static __weak UILabel *activeBanner;
+static __weak id currentStreak;
+
+static BOOL tracking(void) {
+    return LTEnabled(@"chat.streakReminder") || LTEnabled(@"chat.streakAuto");
+}
+
+static NSString *directPeer(UIViewController *page, NSString *account, NSString *chat) {
+    id conversation = LTObject(page, @"conversation");
+    NSString *peer = LTObject(conversation, @"peerUserID");
+    if (![peer isKindOfClass:NSString.class] || !peer.length || [peer isEqual:account] ||
+        ![account isEqual:LTObject(conversation, @"currentUserID")] ||
+        ![chat isEqual:LTChatID(page)] || LTFlag(conversation, @"isSpamConversation") ||
+        LTFlag(conversation, @"isClientMockGenerated") || LTFlag(conversation, @"isPreviewMode") ||
+        LTFlag(conversation, @"isPermanentBanned") || LTFlag(page, @"didLeaveConversation")) return nil;
+    Class cls = NSClassFromString(@"AWEIMChatModel");
+    SEL session = NSSelectorFromString(@"oneToOneSessionIDOfPeerID:currentUserID:");
+    Method getter = LTMethod(object_getClass(cls), session, "@32@0:8q16q24");
+    if (!getter || peer.longLongValue <= 0 || account.longLongValue <= 0) return nil;
+    id expected = ((id (*)(id, SEL, long long, long long))method_getImplementation(getter))(
+        cls, session, peer.longLongValue, account.longLongValue);
+    return [chat isEqual:expected] ? peer.copy : nil;
+}
+
+static void renewVisibleChat(NSString *account, NSDictionary *entries, NSTimeInterval now) {
+    if (!LTEnabled(@"chat.streakAuto")) return;
+    id owner = currentStreak;
+    id model = LTObject(owner, @"streakModel");
+    NSString *chat = LTObject(model, @"conversationID");
+    if (![chat isKindOfClass:NSString.class] || !entries[chat] || !LTFlag(owner, @"hasValidStreak")) return;
+    UIViewController *page = LTVisibleChatPage(chat);
+    if (!page || !page.viewIfLoaded.window.isKeyWindow || page.isBeingDismissed || page.isMovingFromParentViewController) return;
+    NSString *peer = directPeer(page, account, chat);
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSString *text = LTStreakRule(prefs, account, chat, peer)[@"text"];
+    NSTimeInterval end = [entries[chat][@"end"] doubleValue];
+    if (!text || ![peer isEqual:entries[chat][@"peer"]] || !LTStreakNeedsMessage(model, chat, now, end)) return;
+    id data = LTObject(page, @"messageDataController");
+    id sender = LTObject(page, @"messageSender");
+    if (!data || LTObject(owner, @"messageDataController") != data ||
+        LTObject(sender, @"messageDataController") != data ||
+        ![sender isKindOfClass:NSClassFromString(@"AWEIMChatRoomMessageSender")]) return;
+    Class creator = NSClassFromString(@"AWEIMShareMessageCreater");
+    SEL make = NSSelectorFromString(@"generateTextSendModelWithText:");
+    SEL send = NSSelectorFromString(@"trySendMessage:");
+    Method factory = LTMethod(object_getClass(creator), make, "@24@0:8@16");
+    Method submit = LTMethod(object_getClass(sender), send, "v24@0:8@16");
+    if (!factory || !submit) { LTRecord(@"chat.streakAuto", -1); return; }
+    id payload = ((id (*)(id, SEL, id))method_getImplementation(factory))(creator, make, text);
+    Protocol *type = NSProtocolFromString(@"AWEIMSendMessageModelProtocol");
+    if (!type || ![payload conformsToProtocol:type] || LTFlag(payload, @"skipRealSend")) {
+        LTRecord(@"chat.streakAuto", -1);
+        return;
+    }
+    UIViewController *top = LTTopController(page.viewIfLoaded.window);
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
+        page != LTVisibleChatPage(chat) || ![page.viewIfLoaded isDescendantOfView:top.viewIfLoaded] ||
+        ![account isEqual:LTStreakAccount()] || ![peer isEqual:directPeer(page, account, chat)] ||
+        sender != LTObject(page, @"messageSender") || model != LTObject(owner, @"streakModel") ||
+        !LTClaimStreakSend(prefs, account, chat, peer, text, now, end)) return;
+    LTRecord(@"chat.streakAutoRequested", 1);
+    ((void (*)(id, SEL, id))method_getImplementation(submit))(sender, send, payload);
+}
 
 static void suspendReminders(void) {
     [pending invalidate];
@@ -16,6 +78,7 @@ static void suspendReminders(void) {
 
 static void resetReminders(void) {
     suspendReminders();
+    currentStreak = nil;
     [LTStreakEntries(nil) removeAllObjects];
     [NSNotificationCenter.defaultCenter postNotificationName:@"LTStreakSessionReset" object:nil];
 }
@@ -25,7 +88,7 @@ static void resetReminders(void) {
 static void refreshReminders(void) {
     [pending invalidate];
     pending = nil;
-    if (!LTEnabled(@"chat.streakReminder") || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (!tracking() || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     NSString *account = LTStreakAccount();
     NSMutableDictionary *entries = LTStreakEntries(account);
     if (!account || !entries.count) return;
@@ -44,6 +107,8 @@ static void refreshReminders(void) {
     if (!window.isKeyWindow || window.windowLevel != UIWindowLevelNormal ||
         window.windowScene.activationState != UISceneActivationStateForegroundActive ||
         top.isBeingDismissed || [top isKindOfClass:UIAlertController.class]) return;
+    renewVisibleChat(account, entries, now);
+    if (!LTEnabled(@"chat.streakReminder")) return;
     NSArray *claimed = LTClaimStreakRows(prefs, account, entries.allValues, now);
     if (!claimed.count) return;
     NSDictionary *row = claimed.firstObject;
@@ -84,18 +149,19 @@ static void refreshReminders(void) {
 }
 
 static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
-    if (!NSThread.isMainThread || !LTEnabled(@"chat.streakReminder")) return;
+    if (!NSThread.isMainThread || !tracking()) return;
     NSString *account = LTStreakAccount();
     if (!account) return;
     __weak id weak = component;
     dispatch_async(dispatch_get_main_queue(), ^{
         id owner = weak;
-        if (!owner || !LTEnabled(@"chat.streakReminder") || ![account isEqual:LTStreakAccount()]) return;
+        if (!owner || !tracking() || ![account isEqual:LTStreakAccount()]) return;
         id model = explicitUpdate ? updatedModel : LTObject(owner, @"streakModel");
         NSString *chat = LTObject(model, @"conversationID") ?: LTChatID(owner);
         if (![chat isKindOfClass:NSString.class] || !chat.length || chat.length > 256 ||
             (explicitUpdate && ![chat isEqual:LTChatID(owner)])) return;
         UIViewController *page = LTVisibleChatPage(chat);
+        if (page && !explicitUpdate) currentStreak = owner;
         NSMutableDictionary *entries = LTStreakEntries(account);
         if (!page && !entries[chat]) return;
         BOOL valid = explicitUpdate ? LTFlag(model, @"validityPeriod") : LTFlag(owner, @"hasValidStreak");
@@ -106,12 +172,18 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
         if (!end || LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) {
             [entries removeObjectForKey:chat];
         } else {
-            NSString *title = page.navigationItem.title ?: page.title ?: entries[chat][@"title"];
+            NSString *peer = page ? directPeer(page, account, chat) : entries[chat][@"peer"];
+            id contact = peer.length ? LTObject(LTObject(page, @"conversation"), @"peerUser") : nil;
+            NSString *title = LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
+                              page.navigationItem.title ?: page.title ?: entries[chat][@"title"];
             if (![title isKindOfClass:NSString.class] || !title.length)
                 title = LTTitle(@"Чат без названия", @"Untitled chat");
-            NSDictionary *row = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end),
+            NSDictionary *row = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end), @"peer": peer ?: @"",
                                   @"start": @(LTStreakTime(model, @"remindAtTime"))};
-            if ([entries[chat] isEqual:row]) return;
+            if ([entries[chat] isEqual:row]) {
+                if (page && !explicitUpdate) refreshReminders();
+                return;
+            }
             entries[chat] = row;
         }
         refreshReminders();
@@ -131,7 +203,10 @@ void LTInstallStreak(void) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:@"LTOptionChanged" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) {
-            if ([note.object isEqual:@"chat.streakReminder"] && !LTEnabled(@"chat.streakReminder")) resetReminders();
+            if (![note.object isEqual:@"chat.streakReminder"] && ![note.object isEqual:@"chat.streakAuto"]) return;
+            if (!tracking()) { resetReminders(); return; }
+            if (!LTEnabled(@"chat.streakReminder")) [activeBanner removeFromSuperview];
+            refreshReminders();
         }];
     for (NSString *event in @[@"didFinishLogin", @"didFinishLogout"]) {
         LTAfter(@"TTKInboxWidgetViewController", event, ^(id owner) {
@@ -142,7 +217,7 @@ void LTInstallStreak(void) {
     [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { suspendReminders(); }];
     for (NSString *event in @[UIApplicationDidBecomeActiveNotification, UIApplicationSignificantTimeChangeNotification,
-                              UIWindowDidBecomeKeyNotification, @"LTChatLocksChanged"]) {
+                              UIWindowDidBecomeKeyNotification, @"LTChatLocksChanged", @"LTStreakHubClosed"]) {
         [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if ([event isEqual:@"LTChatLocksChanged"]) [activeBanner removeFromSuperview];
             dispatch_async(dispatch_get_main_queue(), ^{ refreshReminders(); });

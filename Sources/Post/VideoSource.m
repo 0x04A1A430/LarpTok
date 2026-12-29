@@ -19,7 +19,7 @@ static NSURL *firstPublicURL(NSArray *urls) {
 }
 
 NSURL *LTMediaURL(id source) {
-    return firstPublicURL(LTObject(source, @"URLList"));
+    return firstPublicURL(LTObject(source, @"URLList")) ?: firstPublicURL(LTObject(source, @"originURLList"));
 }
 
 static NSArray<NSURL *> *videoURLs(id address) {
@@ -56,6 +56,15 @@ NSArray<NSURL *> *LTOriginalVideoURLs(id post) {
 NSArray<NSURL *> *LTStandardVideoURLs(id video) {
     NSMutableOrderedSet *urls = [NSMutableOrderedSet orderedSetWithArray:videoURLs(LTObject(video, @"downloadURL"))];
     [urls addObjectsFromArray:videoURLs(LTObject(video, @"playURL"))];
+    if (urls.count) return urls.array;
+    // Some posts supply only alternate encodings, including sub-720p clips.
+    for (NSString *key in @[@"h264DownloadURL", @"h264URL", @"playURL3DFallback", @"playLowBitURL"])
+        [urls addObjectsFromArray:videoURLs(LTObject(video, key))];
+    id variants = LTObject(video, @"bitrateModels");
+    if ([variants isKindOfClass:NSArray.class]) {
+        for (id variant in variants)
+            [urls addObjectsFromArray:videoURLs(LTObject(variant, @"playAddr"))];
+    }
     return urls.array;
 }
 

@@ -18,7 +18,7 @@ enum LTElements {
                     NotificationCenter.default.post(name: Notification.Name("LTMenuEditor"), object: "panel")
                 }
             },
-            .options("media", t("Меню поста и загрузки", "Post menu and downloads"), [
+            .options("publishing", t("Публикации и ссылки", "Publishing and links"), [
                 LTOption("media.embedLinks", t("Встраивать плеер при копировании", "Embed player when copying"),
                          note: t("Плеер отображается там, где поддерживается HTML. В остальных приложениях вставится ссылка.",
                                  "The player requires HTML support. Other apps can paste the link.")),
@@ -28,7 +28,10 @@ enum LTElements {
                 LTOption("media.repostText", t("Текст к репосту", "Add text to reposts")),
                 LTOption("media.draftSource", t("Экспорт моих черновиков", "Export my drafts"),
                          note: t("Готовая копия, если она есть, либо сборка исходных клипов без эффектов и добавленной музыки.",
-                                 "Use a rendered copy when available or combine the source clips without effects or added music.")),
+                                 "Use a rendered copy when available or combine the source clips without effects or added music."))
+            ]),
+            .options("media", t("Загрузки", "Downloads"), [
+                LTOption("display.post", t("Кнопка загрузки в ленте и историях", "Feed and story download button")),
                 LTOption("media.original", t("Без водяного знака, если доступно", "Prefer watermark-free downloads"),
                          note: t("Для обычной загрузки видео и фото. При отсутствии оригинала сохраняется доступная версия.",
                                  "For standard video and photo downloads. Falls back to the available version.")),
@@ -39,13 +42,12 @@ enum LTElements {
                 LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),
                 LTOption("display.pullCamera", t("Открывать камеру свайпом", "Pull to open camera")),
                 LTOption("display.photoPosition", t("Запоминать фото в карусели", "Remember photo position")),
-                LTOption("display.post", t("Кнопка загрузки в ленте и историях", "Feed and story download button")),
                 LTOption("display.following", t("Открывать «Подписки» при запуске", "Start in Following")),
                 LTOption("display.likes", t("Лайки на миниатюрах", "Likes on thumbnails")),
                 LTOption("display.handle", t("Показывать @имя", "Show @username")),
                 LTOption("display.region", t("Флаг региона публикации рядом с именем", "Upload region flag next to username")),
                 LTOption("display.spinDisc", t("Вращение музыкального диска", "Spin the music disc")),
-                LTOption("display.timestamp", t("Дата публикации", "Publication date")),
+                LTOption("display.timestamp", t("Время публикации рядом с именем", "Post time next to the name")),
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
             LTRow("voiceEditor", t("Редактор голоса", "Voice editor")) {
@@ -58,6 +60,17 @@ enum LTElements {
                     NotificationCenter.default.post(name: Notification.Name("LTReadSettings"), object: nil)
                 }
             },
+            .options("streaks", t("Огоньки", "Streaks"), [
+                LTOption("chat.showStreak", t("Показывать серии с друзьями", "Show streaks with friends")),
+                LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
+                LTOption("chat.streakAuto", t("Автопродление огонька", "Auto-renew streaks"),
+                         note: t("В разделе «Мои серии» выберите личный чат и задайте текст. Отправка только в открытом чате в период напоминания. Одна попытка за 24 часа на чат.",
+                                 "Choose a direct chat and message in My streaks. Sends only in the open chat during its reminder window. One attempt per chat every 24 hours.")),
+                LTOption("chat.streakReminder", t("Напоминать об истекающей серии в чате", "Remind me when a streak is ending"),
+                         note: t("Из открытых за этот запуск чатов. При возврате — без имён.",
+                                 "From chats opened this session. No names on return.")),
+                LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
+            ]),
             LTRow("streakHub", t("Мои серии", "My streaks")) {
                 Button(t("Мои серии", "My streaks")) {
                     NotificationCenter.default.post(name: Notification.Name("LTStreakHub"), object: nil)
@@ -78,7 +91,6 @@ enum LTElements {
                 LTOption("chat.voice", t("Кнопка голосовых сообщений", "Voice message button")),
                 LTOption("chat.voiceFile", t("Редактор голоса в чате", "Voice editor in chat"),
                          note: voiceFileHint(t)),
-                LTOption("chat.showStreak", t("Показывать серии с друзьями", "Show streaks with friends")),
                 LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
                 LTOption("chat.smallEmoji", t("Маленькие эмодзи", "Small emoji"),
                          note: t("Размер у получателя зависит от его версии приложения.", "The recipient’s app controls how emoji appear.")),
@@ -88,12 +100,7 @@ enum LTElements {
                 LTOption("chat.stickers", t("Скрыть подсказки стикеров", "Hide sticker suggestions")),
                 LTOption("chat.fullLastSeen", t("Дата и время последней активности", "Last active date and time"),
                          note: t("Только для видимых статусов. Скрытие имеет приоритет.", "Visible statuses only. Hiding takes priority.")),
-                LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active")),
-                LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
-                LTOption("chat.streakReminder", t("Напоминать об истекающей серии в чате", "Remind me when a streak is ending"),
-                         note: t("Из открытых за этот запуск чатов. При возврате — без имён. Отправка вручную.",
-                                 "From chats opened this session. No names on return. You send the message.")),
-                LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
+                LTOption("chat.status", t("Скрыть время активности и онлайн", "Hide online status and last active"))
             ]),
             LTRow("region", t("Регион TikTok страна Россия РФ", "TikTok region country Russia")) {
                 LTRegionEditor(text: t)
@@ -116,7 +123,6 @@ enum LTElements {
                          note: t("Перевод текста и расшифровок. На iOS 17.4 и новее, если кнопке нет места, коснитесь строки двумя пальцами.",
                                  "Translate text and transcripts. On iOS 17.4 or later, tap the row with two fingers if there’s no room for a button.")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
-                LTOption("comments.hideAI", t("Скрыть ответы и подсказки Tako", "Hide Tako replies and suggestions")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
             ]),
             .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), [
@@ -198,8 +204,7 @@ enum LTElements {
                 LTOption("hide.userSuggestions", t("Карточки с людьми, которых вы можете знать", "People you may know")),
                 LTOption("hide.giftBanners", t("Баннеры подарков", "Gift banners")),
                 LTOption("hide.searchSuggestions", t("Похожие поисковые запросы", "Related searches")),
-                LTOption("hide.referral", t("Приглашения друзей за награды", "Referral banners")),
-                LTOption("hide.tako", t("Кнопка Tako", "Tako button"))
+                LTOption("hide.referral", t("Приглашения друзей за награды", "Referral banners"))
             ]),
             .options("hide", t("Автор и описание", "Creator and caption"), [
                 LTOption("hide.avatar", t("Аватар и подписку", "Avatar and follow")),

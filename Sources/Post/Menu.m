@@ -50,9 +50,18 @@ NSArray *LTVisibleItems(BOOL panel, NSString *group, NSDictionary *available) {
     return result;
 }
 
-NSString *LTQuickItem(NSDictionary *available) {
+BOOL LTMenuSubmenu(BOOL panel, NSString *group) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(panel, [@"sub." stringByAppendingString:group])];
+}
+
+NSString *LTQuickPreference(void) {
     NSString *key = [NSUserDefaults.standardUserDefaults stringForKey:LTMenuPreference(NO, @"quick")];
-    return key.length && available[key] && LTMenuVisible(NO, key) ? key : nil;
+    return key.length && LTMenuVisible(NO, key) ? key : nil;
+}
+
+NSString *LTQuickItem(NSDictionary *available) {
+    NSString *key = LTQuickPreference();
+    return key && available[key] ? key : nil;
 }
 
 NSString *LTMenuTitle(NSString *key) {

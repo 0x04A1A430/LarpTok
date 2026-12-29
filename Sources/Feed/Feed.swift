@@ -65,7 +65,7 @@ private struct LTFilterScope: View {
     @AppStorage("larptok.feed.forYou") private var forYou = true
     @AppStorage("larptok.feed.following") private var following = true
     @AppStorage("larptok.feed.friends") private var friends = true
-    @AppStorage("larptok.feed.profiles") private var profiles = false
+    @AppStorage("larptok.feed.profiles") private var profiles = true
     @AppStorage("larptok.feed.chat") private var chat = false
     @AppStorage("larptok.display.keepFriends") private var keepFriends = false
 

@@ -4,6 +4,12 @@
 int main(void) {
     @autoreleasepool {
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        [prefs setBool:YES forKey:LTMenuPreference(NO, @"sub.download")];
+        [prefs setBool:NO forKey:LTMenuPreference(YES, @"sub.download")];
+        assert(LTMenuSubmenu(NO, @"download"));
+        assert(!LTMenuSubmenu(YES, @"download"));
+        [prefs setObject:@"" forKey:LTMenuPreference(NO, @"quick")];
+        assert(!LTQuickPreference());
         NSArray *groups = LTMenuGroups(NO);
         assert(groups.count == 4);
         NSMutableSet *known = [NSMutableSet set];
@@ -28,6 +34,7 @@ int main(void) {
         assert([LTQuickItem(video) isEqual:@"hideSound"]);
         assert(!LTQuickItem(@{@"hidePick": @1}));
         [prefs setBool:YES forKey:LTMenuPreference(NO, @"hideSound")];
+        assert(!LTQuickPreference());
         assert(!LTQuickItem(video));
         assert([LTVisibleItems(NO, @"download", video) isEqual:@[@"hideSave"]]);
         [prefs setBool:YES forKey:LTMenuPreference(NO, @"hideSave")];

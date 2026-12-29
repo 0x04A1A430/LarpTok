@@ -8,6 +8,8 @@ NSString *LTMenuTitle(NSString *key);
 NSString *LTMenuPreference(BOOL panel, NSString *key);
 BOOL LTMenuVisible(BOOL panel, NSString *key);
 NSArray *LTVisibleItems(BOOL panel, NSString *group, NSDictionary *available);
+BOOL LTMenuSubmenu(BOOL panel, NSString *group);
+NSString *LTQuickPreference(void);
 NSString *LTQuickItem(NSDictionary *available);
 void LTShowMenuEditor(BOOL panel);
 

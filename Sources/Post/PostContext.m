@@ -1,6 +1,16 @@
 #import "PostContext.h"
 #import "../ModelAccess.h"
 
+id LTDisplayedPost(id page, Class awemeClass) {
+    // Detail pages don't expose the home tab's "isCurrentFeedVCEqualsSelf".
+    // Prefer what is displayed over a preloaded or still playing neighbouring item.
+    for (NSString *key in @[@"currentDisplayingAweme", @"currentAweme", @"currentPlayingAweme", @"awemeModel"]) {
+        id post = LTObject(page, key);
+        if ([post isKindOfClass:awemeClass]) return post;
+    }
+    return nil;
+}
+
 id LTPanelPost(id panel, Class awemeClass) {
     if (!awemeClass) return nil;
     id extensions = LTObject(panel, @"extensionSet");

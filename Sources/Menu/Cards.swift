@@ -34,10 +34,12 @@ struct LTMenuLabel: View {
     var shortcut = false
     var match = ""
     @AppStorage("larptok.glass.enabled") private var glass = true
+    @AppStorage("larptok.accent") private var accent = "default"
+    @AppStorage("larptok.chat.streakAuto") private var streakAuto = false
     @AppStorage("larptok.theme") private var theme = "system"
     @AppStorage("larptok.privacy.appLock") private var locked = false
     @AppStorage("larptok.feed.enabled") private var filtering = false
-    @AppStorage("larptok.feed.ads") private var blockAds = false
+    @AppStorage("larptok.feed.ads") private var blockAds = true
     @AppStorage("larptok.player.enabled") private var customRate = false
     @AppStorage("larptok.player.rate") private var rate = 1.0
     @Environment(\.dynamicTypeSize) private var size
@@ -59,6 +61,8 @@ struct LTMenuLabel: View {
         case "feed.filters": return filtering ? text("Вкл.", "On") : text("Выкл.", "Off")
         case "player.speed": return customRate ? String(format: "%g×", rate) : text("Авто", "Auto")
         case "preferences.selected_language": return text("Русский", "English")
+        case "elements.streaks": return streakAuto ? text("Авто", "Auto") : nil
+        case "palette.accent": return accent.hasPrefix("#") ? accent : text("Палитра", "Palette")
         case "preferences.theme":
             if theme == "light" { return text("Светлая", "Light") }
             if theme == "dark" { return text("Тёмная", "Dark") }
@@ -94,6 +98,11 @@ struct LTMenuLabel: View {
                 HStack(spacing: 8) {
                     title.layoutPriority(1)
                     Spacer(minLength: 4)
+                    if route.id == "palette.accent" {
+                        Circle().fill(LTPalette.color(accent)).frame(width: 18, height: 18)
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.15)))
+                            .accessibilityHidden(true)
+                    }
                     value.fixedSize(horizontal: true, vertical: false)
                 }
             }

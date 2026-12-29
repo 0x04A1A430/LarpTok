@@ -5,13 +5,14 @@
 @interface TestModel : NSObject
 @property(nonatomic) _Bool allowDownloadWithoutWatermark, shouldAddCreatorTTSWatermarkWhenDownloading;
 @property(nonatomic) _Bool disableDownload, preventDownload;
-@property(nonatomic, strong) TestModel *video, *downloadNoWatermarkURL, *originPhotoURL;
+@property(nonatomic, strong) TestModel *video, *downloadNoWatermarkURL, *originPhotoURL, *h264URL;
 @property(nonatomic, strong) NSArray *URLList, *bitrateModels, *originURLList;
 @property(nonatomic, strong) NSNumber *width, *height, *bitrate;
 @property(nonatomic) double imageWidth, imageHeight;
 @property(nonatomic, copy) NSString *gearName, *recTitle, *recBody, *desc;
 @property(nonatomic, strong) TestModel *playURL, *playAddr, *aweme, *recReason, *recReasonTag;
 @property(nonatomic, weak) TestModel *sharePanel;
+@property(nonatomic, strong) id currentDisplayingAweme, currentAweme, currentPlayingAweme, awemeModel;
 @property(nonatomic, strong) NSOrderedSet *extensionSet;
 @end
 
@@ -33,6 +34,19 @@ int main(void) {
     @autoreleasepool {
         TestModel *video = [TestModel new];
         TestModel *post = [TestModel new];
+        TestModel *page = [TestModel new];
+        assert(!LTDisplayedPost(page, TestModel.class));
+        page.awemeModel = post;
+        assert(LTDisplayedPost(page, TestModel.class) == post);
+        page.currentPlayingAweme = video;
+        page.currentAweme = post;
+        assert(LTDisplayedPost(page, TestModel.class) == post);
+        page.currentDisplayingAweme = video;
+        assert(LTDisplayedPost(page, TestModel.class) == video);
+        page.currentDisplayingAweme = NSNull.null;
+        assert(LTDisplayedPost(page, TestModel.class) == post);
+        page.currentAweme = nil;
+        assert(LTDisplayedPost(page, TestModel.class) == video);
         post.video = video;
         video.downloadNoWatermarkURL = variant(@"https://example.invalid/original", 720, 1).playAddr;
         assert(!LTOriginalMedia(post, nil));
@@ -61,6 +75,12 @@ int main(void) {
         sd.gearName = @"1080p";
         video.bitrateModels = @[sd, NSNull.null, variant(@"file:///private", 2160, 1000)];
         assert(!LTHDVideo(video, &resolution));
+        assert([LTStandardVideoURLs(video).firstObject.lastPathComponent isEqual:@"sd"]);
+        video.h264URL = [TestModel new];
+        video.h264URL.originURLList = @[@"file:///clip", @"https://example.invalid/alt"];
+        assert([LTMediaURL(video.h264URL).lastPathComponent isEqual:@"alt"]);
+        assert([LTStandardVideoURLs(video).firstObject.lastPathComponent isEqual:@"alt"]);
+        video.h264URL = nil;
         TestModel *high = variant(@"https://example.invalid/high", 1080, 2000);
         TestModel *fast = variant(@"https://example.invalid/fast", 1080, 3000);
         TestModel *medium = variant(@"https://example.invalid/medium", 720, 6000);

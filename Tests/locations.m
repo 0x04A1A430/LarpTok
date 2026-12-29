@@ -5,8 +5,14 @@ int main(void) {
     @autoreleasepool {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         LTRegisterFeedLocations(prefs);
+        assert(LTFilterLocation(prefs, @"feed.forYou") == LTFilterAds);
+        assert(LTFilterLocation(prefs, @"feed.profiles") == LTFilterAds);
+        [prefs setBool:NO forKey:@"larptok.feed.profiles"];
+        [prefs setBool:NO forKey:@"larptok.feed.ads"];
+        LTRegisterFeedLocations(prefs);
         assert(!LTFilterLocation(prefs, @"feed.forYou"));
         [prefs setBool:YES forKey:@"larptok.feed.ads"];
+        assert(!LTFilterLocation(prefs, @"feed.profiles"));
         [prefs setBool:YES forKey:@"larptok.feed.reposts"];
         assert(LTFilterLocation(prefs, @"feed.forYou") == LTFilterAds);
         assert(LTFilterLocation(prefs, @"feed.friends") == LTFilterAds);

@@ -2,6 +2,12 @@
 #include <assert.h>
 
 int main(void) {
+    unsigned rgb = 0;
+    assert(LTAccentHex("#a903F0", &rgb) && rgb == 0xa903f0);
+    assert(LTAccentHex("#000000", &rgb) && rgb == 0);
+    assert(LTAccentHex("#FFFFFF", &rgb) && rgb == 0xffffff);
+    assert(!LTAccentHex("default", &rgb) && !LTAccentHex("#ff", &rgb));
+    assert(!LTAccentHex("#00000!", &rgb) && !LTAccentHex("#ffffff00", &rgb));
     assert(LTBrandRGB(254./255, 44./255, 85./255));
     assert(LTBrandRGB(1, 59./255, 92./255));
     assert(!LTBrandRGB(1, 76./255, 58./255)); // Negative

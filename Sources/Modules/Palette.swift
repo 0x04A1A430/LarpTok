@@ -71,7 +71,7 @@ enum LTPalette {
     }
 
     static func section(_ text: LTLabels, accent: Binding<String>, showAll: Bool) -> LTSection {
-        let title = text("Цвет TikTok и вид меню", "TikTok color and menu layout")
+        let title = text("Цвет акцента и стиль", "Accent color and style")
         return LTSection("palette", title, rows: [
             LTRow("accent", title + text(" палитра цвет акцента выбрать цвет скругление плотность подсветка вкладки",
                                           " palette accent color choose color corners density tab highlight")) {
@@ -95,7 +95,7 @@ enum LTPalette {
     }
 }
 
-private struct LTPaletteEditor: View {
+struct LTPaletteEditor: View {
     let text: LTLabels
     @Binding var accent: String
     @AppStorage("larptok.menu.radius") private var radius = 12.0
@@ -186,7 +186,7 @@ private struct LTPaletteEditor: View {
                 .foregroundColor(.primary)
             }
         }
-        .navigationTitle(text("Цвет TikTok и вид меню", "TikTok color and menu layout"))
+        .navigationTitle(text("Цвет акцента и стиль", "Accent color and style"))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: highlight) { _ in
             NotificationCenter.default.post(name: Notification.Name("LarpTokGlassStyleChanged"), object: nil)

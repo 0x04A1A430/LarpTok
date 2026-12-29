@@ -1,9 +1,37 @@
 #import "../Sources/Feed/UploadDate.h"
+#import "../Sources/Feed/Author.h"
 #include <assert.h>
 #include <math.h>
 
+@interface LTTestAuthor : NSObject
+@property(nonatomic, strong) id authorLabel, nameLabel, uniqueIDForShow, mentionUniqueID, tiktokDisplayID;
+@end
+@implementation LTTestAuthor
+@end
+
+static void checkAuthor(void) {
+    LTTestAuthor *button = [LTTestAuthor new], *container = [LTTestAuthor new];
+    button.authorLabel = container;
+    assert(LTAuthorTextLabel(button) == container);
+    container.nameLabel = [NSObject new];
+    assert(LTAuthorTextLabel(button) == container.nameLabel);
+    LTTestAuthor *user = [LTTestAuthor new];
+    assert(!LTAuthorHandle(user));
+    user.tiktokDisplayID = @"@third";
+    user.mentionUniqueID = @"second";
+    user.uniqueIDForShow = @"  @first.name  ";
+    assert([LTAuthorHandle(user) isEqual:@"first.name"]);
+    user.uniqueIDForShow = @"Full Name";
+    assert([LTAuthorHandle(user) isEqual:@"second"]);
+    user.mentionUniqueID = NSNull.null;
+    assert([LTAuthorHandle(user) isEqual:@"third"]);
+    user.tiktokDisplayID = @"@";
+    assert(!LTAuthorHandle(user));
+}
+
 int main(void) {
     @autoreleasepool {
+        checkAuthor();
         NSDate *seconds = LTUploadDate(@1704067200);
         assert(seconds.timeIntervalSince1970 == 1704067200);
         assert([seconds isEqual:LTUploadDate(@1704067200000LL)]);
@@ -18,5 +46,21 @@ int main(void) {
             dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
         assert([LTUploadLabel(seconds, YES) isEqual:small]);
         assert([LTUploadLabel(seconds, NO) isEqual:large]);
+        NSTimeZone *utc = [NSTimeZone timeZoneForSecondsFromGMT:0];
+        NSTimeZone *west = [NSTimeZone timeZoneForSecondsFromGMT:-3600];
+        NSTimeInterval next = 0;
+        assert(!LTFeedTimestamp(nil, seconds, utc, &next) && !next);
+        assert([LTFeedTimestamp(seconds, seconds, utc, &next) isEqual:@"<1m"] && next == 60);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:3599], utc, &next) isEqual:@"59m"] && next == 1);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:3600], utc, &next) isEqual:@"1h"] && next == 3600);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:25200], utc, &next) isEqual:@"7h"] && next == 3600);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:86399], utc, &next) isEqual:@"23h"] && next == 1);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:86400], utc, &next) isEqual:@"1d"] && next == 86400);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:604799], utc, &next) isEqual:@"6d"] && next == 1);
+        assert([LTFeedTimestamp(seconds, [seconds dateByAddingTimeInterval:604800], utc, &next) isEqual:@"7d"] && next == 1);
+        NSDate *later = [seconds dateByAddingTimeInterval:604801];
+        assert([LTFeedTimestamp(seconds, later, utc, &next) isEqual:@"01.01"] && !next);
+        assert([LTFeedTimestamp(seconds, later, west, NULL) isEqual:@"31.12.2023"]);
+        assert(!LTFeedTimestamp(later, seconds, utc, NULL));
     }
 }

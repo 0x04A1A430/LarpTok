@@ -1,16 +1,62 @@
-#import "../Sources/Chat/StreakWindow.h"
+#import "../Sources/Chat/StreakAuto.h"
 #include <assert.h>
 
 @interface StreakFixture : NSObject
 @property(nonatomic) NSInteger remindAtTime, endAtTime, selfTimestamp;
+@property(nonatomic) NSInteger intervalSecondOfOneDay;
+@property(nonatomic) _Bool validityPeriod;
+@property(nonatomic, copy) NSString *conversationID;
 @property(nonatomic) _Bool isFakeModel, isEmptyModel;
 @property(nonatomic) _Bool enableStreak, enableStreakInlineMessage, enableStreakUnlockAnimation, enableStreakFromServer;
 @end
 @implementation StreakFixture
 @end
 
+static void checkRenewal(void) {
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+    NSInteger now = 1700000000, end = now + 3600;
+    StreakFixture *model = [StreakFixture new];
+    model.remindAtTime = now;
+    model.endAtTime = end;
+    model.intervalSecondOfOneDay = 86400;
+    model.conversationID = @"chat";
+    model.validityPeriod = 1;
+    assert(!LTStreakNeedsMessage(model, @"chat", now, end));
+    model.selfTimestamp = now - 86400;
+    assert(LTStreakNeedsMessage(model, @"chat", now, end));
+    assert(!LTStreakNeedsMessage(model, @"other", now, end));
+    assert(!LTStreakNeedsMessage(model, @"chat", now - 1, end));
+    assert(!LTStreakNeedsMessage(model, @"chat", end, end));
+    assert(!LTStreakNeedsMessage(model, @"chat", now, end + 1));
+    model.selfTimestamp = now - 20;
+    assert(!LTStreakNeedsMessage(model, @"chat", now, end));
+    model.selfTimestamp = now - 86400;
+    model.validityPeriod = 0;
+    assert(!LTStreakNeedsMessage(model, @"chat", now, end));
+    assert(!LTStreakMessage(@"    ") && !LTStreakMessage(@"a\nb"));
+    assert(!LTStreakMessage([@"x" stringByPaddingToLength:121 withString:@"x" startingAtIndex:0]));
+    assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", @"  🔥 "));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
+    [prefs setBool:YES forKey:@"larptok.chat.streakAuto"];
+    assert(!LTClaimStreakSend(prefs, @"other", @"chat", @"peer", @"🔥", now, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"other", @"peer", @"🔥", now, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"other", @"🔥", now, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"old", now, end));
+    [prefs setObject:@{@"enabled": @YES} forKey:LTChatKey];
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
+    [prefs removeObjectForKey:LTChatKey];
+    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
+    assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", nil));
+    assert(!LTStreakRule(prefs, @"me", @"chat", @"peer"));
+    assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", @"hi"));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86399, end + 86400));
+    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86400, end + 86400));
+}
+
 int main(void) {
     @autoreleasepool {
+        checkRenewal();
         StreakFixture *model = [StreakFixture new];
         NSInteger now = 1700000000;
         NSTimeInterval scheduled = 42;
@@ -81,6 +127,7 @@ int main(void) {
         NSMutableDictionary *queued = [@{@"x": first, @"y": group} mutableCopy];
         assert(LTPruneStreaks(queued, nil, now) == now + 5);
         assert(!LTActiveStreaks(queued, nil, now, 86400).count);
+        assert(LTStreakRows(queued, nil, now, 86400, nil, YES).count == 2);
         assert(!LTClaimStreakRows(prefs, @"c", queued.allValues, now).count);
         assert(LTPruneStreaks(queued, nil, now + 5) == now + 15);
         assert(LTActiveStreaks(queued, nil, now + 5, 86400).firstObject == first);

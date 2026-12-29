@@ -29,7 +29,38 @@ static NSString *fileName(id post) {
     return LTPostName(author, caption);
 }
 
-void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post) {
+// A feed button uses nested menu items. Non-button callers (including shortcuts)
+// still need a picker they can present without an anchor.
+static void addChoices(LTCommands *commands, NSMutableDictionary *titles, NSMutableDictionary *variants,
+                       UIViewController *presenter, NSString *key, NSString *heading, NSArray<NSNumber *> *values,
+                       NSString *(^label)(NSNumber *), void (^save)(NSNumber *, NSUInteger)) {
+    if (variants) {
+        NSMutableArray *keys = [NSMutableArray array];
+        [values enumerateObjectsUsingBlock:^(NSNumber *value, NSUInteger index, BOOL *stop) {
+            NSString *choice = [NSString stringWithFormat:@"%@.%@", key, value];
+            [keys addObject:choice];
+            titles[choice] = label(value);
+            commands[choice] = ^{ save(value, index); };
+        }];
+        variants[key] = keys;
+    }
+    commands[key] = ^{
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:heading
+            message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+        [values enumerateObjectsUsingBlock:^(NSNumber *value, NSUInteger index, BOOL *stop) {
+            [sheet addAction:[UIAlertAction actionWithTitle:label(value) style:UIAlertActionStyleDefault
+                handler:^(UIAlertAction *action) { save(value, index); }]];
+        }];
+        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        sheet.popoverPresentationController.sourceView = presenter.view;
+        sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds),
+            CGRectGetMidY(presenter.view.bounds), 1, 1);
+        [presenter presentViewController:sheet animated:YES completion:nil];
+    };
+}
+
+void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post,
+                       NSMutableDictionary *variants) {
     id video = LTObject(post, @"video");
     NSURL *stream = LTMediaURL(LTObject(video, @"playURL"));
     if (stream) commands[@"hidePlayer"] = ^{
@@ -56,29 +87,20 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
         titles[@"hideHD"] = sizes.count > 1 ?
             [NSString stringWithFormat:LTTitle(@"Выбрать качество · до %@p", @"Choose quality · up to %@p"), best] :
             [NSString stringWithFormat:@"%@ · %@p", title, best];
-        commands[@"hideHD"] = ^{
-            void (^save)(NSNumber *) = ^(NSNumber *size) {
-                LTExportVideo(presenter, choices[size], [base stringByAppendingFormat:@"-%@p", size], size.integerValue);
-            };
-            if (sizes.count == 1) { save(best); return; }
-            UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Качество видео", @"Video quality")
-                message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-            for (NSNumber *size in sizes.reverseObjectEnumerator) {
+        void (^save)(NSNumber *, NSUInteger) = ^(NSNumber *size, NSUInteger index) {
+            LTExportVideo(presenter, choices[size], [base stringByAppendingFormat:@"-%@p", size], size.integerValue);
+        };
+        if (sizes.count == 1) commands[@"hideHD"] = ^{ save(best, 0); };
+        else addChoices(commands, titles, variants, presenter, @"hideHD", LTTitle(@"Качество видео", @"Video quality"),
+            sizes.reverseObjectEnumerator.allObjects, ^NSString *(NSNumber *size) {
                 NSString *label = [NSString stringWithFormat:@"%@p", size];
                 if (size.integerValue == originalSize) label = [label stringByAppendingString:
                     LTTitle(@" · без водяного знака", @" · without watermark")];
-                [sheet addAction:[UIAlertAction actionWithTitle:label style:UIAlertActionStyleDefault
-                    handler:^(__unused UIAlertAction *action) { save(size); }]];
-            }
-            [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-            sheet.popoverPresentationController.sourceView = presenter.view;
-            sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds),
-                CGRectGetMidY(presenter.view.bounds), 1, 1);
-            [presenter presentViewController:sheet animated:YES completion:nil];
-        };
+                return label;
+            }, save);
     }
     id music = LTObject(post, @"music");
-    NSURL *sound = LTPublicURL(LTObject(music, @"remoteURL"));
+    NSURL *sound = LTPublicURL(LTObject(music, @"remoteURL")) ?: LTMediaURL(LTObject(music, @"playURL"));
     if (sound && !LTFlag(music, @"isAudioURLWithCookie")) commands[@"hideSound"] = ^{
         LTExportFiles(presenter, @[sound], [base stringByAppendingString:@"-audio"], LTAudio);
     };
@@ -99,23 +121,12 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
     titles[@"hidePhotos"] = [NSString stringWithFormat:LTTitle(@"Сохранить фото (%lu из %lu)", @"Save photos (%lu of %lu)"),
                              (unsigned long)images.count, (unsigned long)photos.count];
     commands[@"hidePhotos"] = ^{ LTExportFiles(presenter, images, base, LTImage); };
-    commands[@"hidePick"] = ^{
-        UIAlertController *picker = [UIAlertController alertControllerWithTitle:LTMenuTitle(@"hidePick")
-            message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-        for (NSUInteger i = 0; i < images.count; i++) {
-            NSString *title = [NSString stringWithFormat:LTTitle(@"Фото %@ из %lu", @"Photo %@ of %lu"),
-                               positions[i], (unsigned long)photos.count];
-            [picker addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-                handler:^(__unused UIAlertAction *action) {
-                    NSString *name = [NSString stringWithFormat:@"%@-%03lu", base, [positions[i] unsignedIntegerValue]];
-                    LTExportFiles(presenter, @[images[i]], name, LTImage);
-                }]];
-        }
-        [picker addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
-            style:UIAlertActionStyleCancel handler:nil]];
-        picker.popoverPresentationController.sourceView = presenter.view;
-        picker.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds),
-            CGRectGetMidY(presenter.view.bounds), 1, 1);
-        [presenter presentViewController:picker animated:YES completion:nil];
-    };
+    NSUInteger total = photos.count;
+    addChoices(commands, titles, variants, presenter, @"hidePick", LTMenuTitle(@"hidePick"), positions,
+        ^NSString *(NSNumber *position) {
+            return [NSString stringWithFormat:LTTitle(@"Фото %@ из %lu", @"Photo %@ of %lu"), position, (unsigned long)total];
+        }, ^(NSNumber *position, NSUInteger index) {
+            NSString *name = [NSString stringWithFormat:@"%@-%03lu", base, position.unsignedIntegerValue];
+            LTExportFiles(presenter, @[images[index]], name, LTImage);
+        });
 }

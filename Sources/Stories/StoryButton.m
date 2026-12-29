@@ -2,76 +2,40 @@
 #import "StoryModel.h"
 
 extern void LTUpdateStorySeen(UIViewController *page);
-extern void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel);
-
-@interface LTStoryButton : UIButton
-@property(nonatomic, weak) UIViewController *owner;
-@property(nonatomic, weak) id pressedStory;
-@end
-
-@implementation LTStoryButton
-- (instancetype)initWithFrame:(CGRect)frame {
-    if (!(self = [super initWithFrame:frame])) return nil;
-    self.tintColor = UIColor.whiteColor;
-    self.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
-    self.layer.cornerRadius = 22;
-    [self setImage:[UIImage systemImageNamed:@"arrow.down"] forState:UIControlStateNormal];
-    [self addTarget:self action:@selector(pressed) forControlEvents:UIControlEventTouchDown];
-    [self addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
-    [self addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
-    return self;
-}
-
-- (void)pressed { self.pressedStory = LTCurrentPublicStory(self.owner); }
-- (void)tapped { [self openWithTap:YES]; }
-- (void)held:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateBegan) [self openWithTap:NO];
-}
-- (BOOL)accessibilityActivate {
-    [self pressed];
-    return [self openWithTap:YES];
-}
-
-- (BOOL)openWithTap:(BOOL)tap {
-    if (!self.window || !LTEnabled(@"display.post")) return NO;
-    UIViewController *presenter = LTTopController(self.window);
-    if (![self isDescendantOfView:presenter.viewIfLoaded] || presenter.isBeingDismissed) return NO;
-    // Stories may advance between touch-down and recognition of a long press.
-    id post = LTCurrentPublicStory(self.owner);
-    if (!post || post != self.pressedStory) {
-        LTRecord(@"story.unavailable", 1);
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok"
-            message:LTTitle(@"Не удалось подтвердить текущую публичную историю.",
-                            @"Could not confirm the current public story.")
-            preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [presenter presentViewController:alert animated:YES completion:nil];
-        return NO;
-    }
-    self.pressedStory = nil;
-    LTRecord(@"story.actions", 1);
-    LTShowPost(presenter, post, tap, NO);
-    return YES;
-}
-@end
+extern UIButton *LTPostButton(id (^resolve)(void));
 
 static void updateStoryButton(UIViewController *controller) {
     UIView *view = controller.viewIfLoaded;
     if (!view) return;
     static char buttonKey;
-    LTStoryButton *button = objc_getAssociatedObject(view, &buttonKey);
-    if (!LTEnabled(@"display.post")) { button.hidden = YES; return; }
+    UIButton *button = objc_getAssociatedObject(view, &buttonKey);
+    CGRect safe = view.safeAreaLayoutGuide.layoutFrame;
+    if (!LTEnabled(@"display.post") || safe.size.width < 56 || safe.size.height < 120) {
+        if (button && !button.hidden) {
+            [button cancelTrackingWithEvent:nil];
+            button.hidden = YES;
+        }
+        return;
+    }
     if (!button) {
-        button = [[LTStoryButton alloc] initWithFrame:CGRectMake(0, 0, 44, 44)];
-        button.owner = controller;
-        [view addSubview:button];
+        __weak UIViewController *weakOwner = controller;
+        button = LTPostButton(^id{
+            UIViewController *page = weakOwner;
+            if (!page.viewIfLoaded.window.isKeyWindow || !LTEnabled(@"display.post")) return nil;
+            return LTCurrentPublicStory(page);
+        });
+        button.tintColor = UIColor.whiteColor;
+        button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
+        button.layer.cornerRadius = 22;
+        [button setImage:[UIImage systemImageNamed:@"arrow.down"] forState:UIControlStateNormal];
+        button.accessibilityLabel = LTTitle(@"Скачать историю", @"Download story");
         objc_setAssociatedObject(view, &buttonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    button.hidden = NO;
-    button.accessibilityLabel = LTTitle(@"Действия с историей", @"Story actions");
-    button.accessibilityHint = LTTitle(@"Удерживайте для полного меню", @"Hold for the full menu");
-    CGRect safe = view.safeAreaLayoutGuide.layoutFrame;
-    button.center = CGPointMake(CGRectGetMaxX(safe) - 28, CGRectGetMinY(safe) + 76);
+    if (button.superview != view) [view addSubview:button];
+    if (button.hidden) button.hidden = NO;
+    CGRect frame = CGRectMake(CGRectGetMaxX(safe) - 50, CGRectGetMinY(safe) + 54, 44, 44);
+    if (!CGRectEqualToRect(frame, button.frame)) button.frame = frame;
+    if (view.subviews.lastObject != button) [view bringSubviewToFront:button];
 }
 
 void LTInstallStoryButton(void) {
@@ -80,11 +44,24 @@ void LTInstallStoryButton(void) {
     LTRecord(@"story.actions", layout ? 0 : -1);
     if (!layout) return;
     NSHashTable<UIViewController *> *pages = [NSHashTable weakObjectsHashTable];
-    LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) {
+    void (^refresh)(UIViewController *) = ^(UIViewController *owner) {
+        if (!NSThread.isMainThread) return;
         [pages addObject:owner];
         LTUpdateStorySeen(owner);
         updateStoryButton(owner);
-    });
+    };
+    LTAfter(name, @"viewDidLayoutSubviews", refresh);
+    // TikTok adds transition views after the first layout and may remove our button.
+    SEL appear = @selector(viewDidAppear:);
+    Class cls = NSClassFromString(name);
+    Method method = LTMethod(cls, appear, "v20@0:8B16");
+    if (method) {
+        void (*original)(id, SEL, BOOL) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, appear, imp_implementationWithBlock(^(UIViewController *page, BOOL animated) {
+            original(page, appear, animated);
+            refresh(page);
+        }), method_getTypeEncoding(method));
+    }
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if ([note.object isEqual:@"story.localSeen"]) {

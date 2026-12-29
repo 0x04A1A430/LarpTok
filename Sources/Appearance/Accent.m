@@ -102,10 +102,55 @@ static void LTTitleSetter(void) {
     class_replaceMethod(UIButton.class, sel, hook, method_getTypeEncoding(method));
 }
 
+static BOOL isBrand(UIColor *color) {
+    CGFloat r, g, b, a;
+    return [color getRed:&r green:&g blue:&b alpha:&a] && a > 0 && LTBrandRGB(r, g, b);
+}
+
+// Existing views received their colors before lazy installation. Visit the visible
+// host once on enable. Future palette edits only replay tracked assignments.
+static void captureVisible(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] ||
+            scene.activationState != UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            UIView *root = window.rootViewController.viewIfLoaded;
+            if (!root || window.windowLevel != UIWindowLevelNormal || window.hidden) continue;
+            NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
+            while (stack.count) {
+                UIView *view = stack.lastObject;
+                [stack removeLastObject];
+                if (view.hidden || view.alpha <= 0.01 || LTExcluded(view)) continue;
+                [stack addObjectsFromArray:view.subviews];
+                if (isBrand(view.backgroundColor)) [view setBackgroundColor:view.backgroundColor];
+                if (view.tintColor != view.superview.tintColor && isBrand(view.tintColor))
+                    [view setTintColor:view.tintColor];
+                if ([view isKindOfClass:UILabel.class]) {
+                    UILabel *label = (UILabel *)view;
+                    if (isBrand(label.textColor)) [label setTextColor:label.textColor];
+                } else if ([view isKindOfClass:UISwitch.class]) {
+                    UISwitch *toggle = (UISwitch *)view;
+                    if (isBrand(toggle.onTintColor)) [toggle setOnTintColor:toggle.onTintColor];
+                } else if ([view isKindOfClass:UIButton.class]) {
+                    UIButton *button = (UIButton *)view;
+                    UIColor *color = [button titleColorForState:UIControlStateNormal];
+                    if (isBrand(color)) [button setTitleColor:color forState:UIControlStateNormal];
+                }
+            }
+        }
+    }
+}
+
 static void LTReloadAccent(void) {
     NSString *key = [NSUserDefaults.standardUserDefaults stringForKey:@"larptok.accent"];
     Class palette = NSClassFromString(@"LTMenuColors");
-    accent = key.length && ![key isEqual:@"default"] ? LTObject(palette, @"accent") : nil;
+    unsigned rgb;
+    if (LTAccentHex(key.UTF8String, &rgb)) {
+        accent = [UIColor colorWithRed:(rgb >> 16) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                                 blue:(rgb & 255) / 255.0 alpha:1];
+    } else {
+        accent = key.length && ![key isEqual:@"default"] ? LTObject(palette, @"accent") : nil;
+    }
     foreground = accent ? LTObject(palette, @"accentForeground") : nil;
     for (id view in targets.allObjects) {
         NSDictionary *items = [objc_getAssociatedObject(view, &colorsKey) copy];
@@ -138,14 +183,17 @@ static void installColorSetters(void) {
 void LTInstallAccent(void) {
     LTReloadAccent();
     installColorSetters();
+    if (accent) captureVisible();
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTAppAccentChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
             static NSUInteger revision;
             NSUInteger ticket = ++revision;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
                 if (ticket != revision) return;
+                BOOL enabling = accent == nil;
                 LTReloadAccent();
                 installColorSetters();
+                if (enabling && accent) captureVisible();
             });
         }];
 }

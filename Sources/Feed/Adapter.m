@@ -28,7 +28,7 @@ static BOOL sharedInChat(id item) {
 }
 
 static BOOL shopAd(id item, BOOL advertised) {
-    if (LTFlag(item, @"isVSA") && LTFlag(item, @"hasProductsOfVSA")) return YES;
+    if (LTFlag(item, @"isVSA") && (LTFlag(item, @"hasProductsOfVSA") || LTFlag(item, @"hasVSAData"))) return YES;
     if (!advertised) return NO;
     id payload = LTObject(LTObject(item, @"originAdInfo"), @"shopAdDataString");
     if (![payload isKindOfClass:NSString.class]) return NO;
@@ -166,12 +166,9 @@ static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selec
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
         NSString *sound = sounds.length ? LTSoundID(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
         BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || rules.hideTCM || checkShop) && LTFeedAdvertisement(item);
-        // VSA and rewarded placements can omit all generic ad flags.
-        BOOL fallback = rules.hideAds && !advertised;
-        BOOL shopping = (checkShop || fallback) && shopAd(item, advertised);
-        BOOL checkReward = rules.hideRewards || (fallback && !shopping);
+        BOOL shopping = checkShop && shopAd(item, advertised);
+        BOOL checkReward = rules.hideRewards || (rules.hideAds && !advertised);
         id ad = checkReward || (advertised && (rules.hideMovieAds || rules.hideTCM)) ? LTObject(item, @"originAdInfo") : nil;
-        id reward = checkReward ? LTObject(ad, @"rewardADData") : nil;
         LTFeedPost post = {
             .soundID = sound.UTF8String,
             .published = rules.after || rules.before ? publication(item) : 0,
@@ -182,7 +179,7 @@ static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selec
             .shopProducts = rules.hideShopVideos && shopProducts(item),
             .commission = rules.hideCommission && LTCommissionPost(item),
             .movieLink = rules.hideMovieAds && advertised && LTMoviePromotion(item, ad),
-            .rewardAd = reward != nil && reward != NSNull.null,
+            .rewardAd = checkReward && LTRewardedPlacement(ad),
             .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),
             .tcm = rules.hideTCM && advertised && LTAppPromotion(ad),
             .location = rules.hidePOI && LTObject(LTObject(item, @"poiData"), @"poiId") != nil,
@@ -259,7 +256,9 @@ static void setList(id object, SEL selector, NSArray *items) {
     original(object, selector, visible);
 }
 
-static BOOL installResponse(NSString *name, NSString *getter, NSString *location) {
+static void countAds(NSString *location, NSInteger count);
+
+static BOOL installResponse(NSString *name, NSString *getter, NSString *location, BOOL adsOnly) {
     Class cls = NSClassFromString(name);
     SEL selector = NSSelectorFromString(getter);
     Method method = LTMethod(cls, selector, "@16@0:8");
@@ -272,6 +271,12 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
         if (evaluatingFeed || ([location isEqual:@"feed.forYou"] &&
             [items isKindOfClass:NSMutableArray.class])) return items;
         NSUInteger mask = LTFilterLocation(NSUserDefaults.standardUserDefaults, location);
+        if (adsOnly) {
+            // These raw responses are also consumed by the main feed result. Only
+            // strip ads on exact classes, and leave indexed/paged subclasses alone.
+            if (object_getClass(response) != cls || LTFlag(response, @"hasLocateItem")) return items;
+            mask &= LTFilterAds;
+        }
         if (!mask || ![items isKindOfClass:NSArray.class] ||
             ([location isEqual:@"feed.forYou"] && socialList(response))) return items;
         // Locate responses carry an absolute index into the unmodified post list.
@@ -298,12 +303,15 @@ static BOOL installResponse(NSString *name, NSString *getter, NSString *location
                     // Paging can append one item per getter call. The prefix has
                     // already contributed to both examined and removal counters.
                     NSArray *tail = [snapshot subarrayWithRange:NSMakeRange(start, snapshot.count - start)];
-                    NSArray *added = filtered(tail, location, NULL, mask, YES);
+                    NSArray *added = filtered(tail, location, NULL, mask, !adsOnly);
+                    if (adsOnly && added.count < tail.count) countAds(location, (NSInteger)(tail.count - added.count));
                     NSArray *priorVisible = cache.lastObject;
                     visible = priorVisible.count + added.count == snapshot.count
                         ? snapshot : [priorVisible arrayByAddingObjectsFromArray:added];
                 } else {
-                    visible = [filtered(snapshot, location, NULL, mask, !same) copy];
+                    visible = [filtered(snapshot, location, NULL, mask, !same && !adsOnly) copy];
+                    if (adsOnly && !same && visible.count < snapshot.count)
+                        countAds(location, (NSInteger)(snapshot.count - visible.count));
                 }
                 cache = @[snapshot, @(mask), @(revision), visible];
                 objc_setAssociatedObject(response, &cacheKey, cache, OBJC_ASSOCIATION_RETAIN);
@@ -340,6 +348,167 @@ static void installChat(NSString *name) {
     }), method_getTypeEncoding(method));
 }
 
+// FeedDataOperator also receives ads after the response has been consumed.
+// Reject them before UIKit sees an insertion, not while reading its backing list.
+static NSString *adLocation(id owner) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if (evaluatingFeed || ![prefs boolForKey:@"larptok.feed.ads"]) return nil;
+    id data = LTObject(owner, @"dataController") ?: LTObject(owner, @"feedDataController");
+    NSString *location = nil;
+    if ([data isKindOfClass:NSClassFromString(@"TTKFriendsFeedDataController")]) location = @"feed.friends";
+    else if ([data isKindOfClass:NSClassFromString(@"AWESmartFeedDataController")] ||
+             [data isKindOfClass:NSClassFromString(@"AWEConcernDataController")] ||
+             [data isKindOfClass:NSClassFromString(@"_TtC14TikTokFeedImpl31FolloweeInnerFeedDataController")] ||
+             [data isKindOfClass:NSClassFromString(@"_TtC14TikTokFeedImpl38RecentFollowingInnerFeedDataController")])
+        location = @"feed.following";
+    else if (LTFlag(owner, @"p_isFYPType") || LTFlag(LTObject(owner, @"dataOperator"), @"p_isFYPType"))
+        location = @"feed.forYou";
+    // An ambiguous tab must respect any disabled location.
+    if (!location) {
+        if (![prefs boolForKey:@"larptok.feed.following"] || ![prefs boolForKey:@"larptok.feed.friends"]) return nil;
+        location = @"feed.forYou";
+    }
+    return [prefs boolForKey:[@"larptok." stringByAppendingString:location]] ? location : nil;
+}
+
+static BOOL hiddenPlacement(id item) {
+    if (![item isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return NO;
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"larptok.display.keepFriends"] && sharedInChat(item)) return NO;
+    return LTFeedAdvertisement(item) || LTRewardedPlacement(LTObject(item, @"originAdInfo"));
+}
+
+static void countAds(NSString *location, NSInteger count) {
+    queueStats(location, count, @{@"total":@(count), @"ads":@(count)});
+}
+
+static BOOL skipInsert(id owner, id item) {
+    NSString *location = adLocation(owner);
+    if (!location) return NO;
+    evaluatingFeed = YES;
+    @try {
+        if (!hiddenPlacement(item)) return NO;
+        countAds(location, 1);
+        return YES;
+    } @finally {
+        evaluatingFeed = NO;
+    }
+}
+
+static NSIndexSet *insertionAds(NSArray *items) {
+    if (![items isKindOfClass:NSArray.class] || !items.count || evaluatingFeed) return nil;
+    evaluatingFeed = YES;
+    @try {
+        NSMutableIndexSet *ads = [NSMutableIndexSet indexSet];
+        NSUInteger i = 0;
+        for (id item in items) {
+            if (hiddenPlacement(item)) [ads addIndex:i];
+            i++;
+        }
+        return ads;
+    } @finally {
+        evaluatingFeed = NO;
+    }
+}
+
+// NSIndexSet positions are in the resulting list. Remove the corresponding
+// inserted rows and discount earlier skipped positions without moving old rows.
+static NSIndexSet *shiftInsertions(NSIndexSet *positions, NSIndexSet *ads) {
+    NSMutableIndexSet *visible = [NSMutableIndexSet indexSet];
+    __block NSUInteger ordinal = 0, skipped = 0;
+    [positions enumerateIndexesUsingBlock:^(NSUInteger position, __unused BOOL *stop) {
+        if ([ads containsIndex:ordinal++]) skipped++;
+        else [visible addIndex:position - skipped];
+    }];
+    return visible;
+}
+
+static void installInsertions(Class cls) {
+    SEL single = NSSelectorFromString(@"insertAweme:atIndex:checkAndRemove:checkStartPosition:param:");
+    Method method = LTMethod(cls, single, "B52@0:8@16q24B32q36@44");
+    if (method) {
+        _Bool (*prior)(id,SEL,id,NSInteger,_Bool,NSInteger,id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, single, imp_implementationWithBlock(^_Bool(id owner, id item, NSInteger index,
+                _Bool check, NSInteger start, id param) {
+            return !skipInsert(owner, item) && prior(owner, single, item, index, check, start, param);
+        }), method_getTypeEncoding(method));
+    }
+    SEL append = NSSelectorFromString(@"addObject:param:");
+    method = LTMethod(cls, append, "v32@0:8@16@24");
+    if (method) {
+        void (*prior)(id,SEL,id,id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, append, imp_implementationWithBlock(^(id owner, id item, id param) {
+            if (!skipInsert(owner, item)) prior(owner, append, item, param);
+        }), method_getTypeEncoding(method));
+    }
+    SEL batch = NSSelectorFromString(@"insertObjects:atIndexes:param:");
+    method = LTMethod(cls, batch, "v40@0:8@16@24@32");
+    if (method) {
+        void (*prior)(id,SEL,id,id,id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, batch, imp_implementationWithBlock(^(id owner, NSArray *items, NSIndexSet *positions, id param) {
+            NSString *location = adLocation(owner);
+            if (location && [positions isKindOfClass:NSIndexSet.class] && [items isKindOfClass:NSArray.class] &&
+                items.count == positions.count) {
+                NSIndexSet *ads = insertionAds(items);
+                if (ads.count) {
+                    countAds(location, (NSInteger)ads.count);
+                    if (ads.count == items.count) return;
+                    NSMutableArray *kept = items.mutableCopy;
+                    [kept removeObjectsAtIndexes:ads];
+                    prior(owner, batch, kept, shiftInsertions(positions, ads), param);
+                    return;
+                }
+            }
+            prior(owner, batch, items, positions, param);
+        }), method_getTypeEncoding(method));
+    }
+    SEL replace = NSSelectorFromString(@"replaceWithRange:models:isAds:param:");
+    method = LTMethod(cls, replace, "B52@0:8{_NSRange=QQ}16@32B40@44");
+    if (method) {
+        _Bool (*prior)(id,SEL,NSRange,id,_Bool,id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, replace, imp_implementationWithBlock(^_Bool(id owner, NSRange range,
+                NSArray *items, _Bool isAds, id param) {
+            NSString *location = isAds ? adLocation(owner) : nil;
+            if (location && [items isKindOfClass:NSArray.class] && items.count) {
+                // Refuse the ad transaction as a whole; changing range length would shift selection.
+                countAds(location, 1);
+                return 0;
+            }
+            return prior(owner, replace, range, items, isAds, param);
+        }), method_getTypeEncoding(method));
+    }
+}
+
+static void installExternalAds(Class cls) {
+    SEL insert = NSSelectorFromString(@"externalInsertAweme:atIndex:param:");
+    Method method = LTMethod(cls, insert, "v40@0:8@16Q24@32");
+    if (method) {
+        void (*prior)(id,SEL,id,NSUInteger,id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, insert, imp_implementationWithBlock(^(id owner, id item, NSUInteger index, id param) {
+            if (!skipInsert(owner, item)) prior(owner, insert, item, index, param);
+        }), method_getTypeEncoding(method));
+    }
+    SEL silent = NSSelectorFromString(@"noreload_externalInsertAweme:atIndex:shouldKeepCurrentPositionIfInsertAbove:param:");
+    method = LTMethod(cls, silent, "v44@0:8@16Q24B32@36");
+    if (method) {
+        void (*prior)(id,SEL,id,NSUInteger,_Bool,id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, silent, imp_implementationWithBlock(^(id owner, id item, NSUInteger index, _Bool keep, id param) {
+            if (!skipInsert(owner, item)) prior(owner, silent, item, index, keep, param);
+        }), method_getTypeEncoding(method));
+    }
+}
+
+static void installProfileAds(Class cls) {
+    SEL should = NSSelectorFromString(@"shouldAddAdInProfile");
+    Method method = LTMethod(cls, should, "B16@0:8");
+    if (!method) return;
+    _Bool (*prior)(id,SEL) = (void *)method_getImplementation(method);
+    class_replaceMethod(cls, should, imp_implementationWithBlock(^_Bool(id owner) {
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        if ([prefs boolForKey:@"larptok.feed.ads"] && [prefs boolForKey:@"larptok.feed.profiles"]) return 0;
+        return prior(owner, should);
+    }), method_getTypeEncoding(method));
+}
+
 void LTInstallFeed(void) {
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     static BOOL installed;
@@ -355,12 +524,18 @@ void LTInstallFeed(void) {
         original = (LTListSetter)method_getImplementation(method);
         method_setImplementation(method, (IMP)setList);
     }
-    BOOL getter = installResponse(@"TTKFeedDataResponseResult", @"awemeList", @"feed.forYou");
+    BOOL getter = installResponse(@"TTKFeedDataResponseResult", @"awemeList", @"feed.forYou", NO);
     LTRecord(@"feed.forYou", getter || original ? 0 : -1);
-    installResponse(@"AWESmartFeedResponseModel", @"mappedAwemeList", @"feed.following");
-    installResponse(@"TTKFriendsFeedResponseModel", @"mappedAwemeList", @"feed.friends");
-    installResponse(@"_TtC14TikTokFeedImpl26FollowingFeedInnerResponse", @"mappedAwemeList", @"feed.following");
-    installResponse(@"AWEUserPostsResponseModel", @"awemes", @"feed.profiles");
+    installResponse(@"AWESmartFeedResponseModel", @"mappedAwemeList", @"feed.following", NO);
+    installResponse(@"TTKFriendsFeedResponseModel", @"mappedAwemeList", @"feed.friends", NO);
+    installResponse(@"_TtC14TikTokFeedImpl26FollowingFeedInnerResponse", @"mappedAwemeList", @"feed.following", NO);
+    installResponse(@"AWEUserPostsResponseModel", @"awemes", @"feed.profiles", NO);
+    for (NSString *response in @[@"AWEAwemeResponseModel", @"AWEFreshAwemeResponseModel",
+                                 @"TTKLandscapeRecommendFeedResponseModel"])
+        installResponse(response, @"awemeList", @"feed.forYou", YES);
+    installInsertions(NSClassFromString(@"TTKFeedDataOperator"));
+    installExternalAds(NSClassFromString(@"TTKFeedDataService"));
+    installProfileAds(NSClassFromString(@"TTKFeedDetailCommerceComponent"));
     installChat(@"AWEIMFeedListDataController");
     installChat(@"AWEIMLazyFeedListDataController");
     if (getter || original) queueStats(@"feed.forYou", 0, @{});

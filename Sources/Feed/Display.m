@@ -1,10 +1,32 @@
 #import "../Runtime.h"
 #import "../Region.h"
 #import "UploadDate.h"
+#import "Author.h"
 
 static char likesKey, metadataKey, dateKey, dateValueKey;
 static NSHashTable *authors, *thumbnails;
 static BOOL showLikes, showDate;
+static NSTimer *timeUpdate;
+
+static void metadata(id owner);
+
+static void scheduleTimeUpdate(NSTimeInterval delay) {
+    if (delay <= 0 || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (timeUpdate && timeUpdate.fireDate.timeIntervalSinceNow <= delay) return;
+    [timeUpdate invalidate];
+    timeUpdate = [NSTimer scheduledTimerWithTimeInterval:MAX(1, delay) repeats:NO block:^(NSTimer *timer) {
+        timeUpdate = nil;
+        for (id owner in authors.allObjects) {
+            UIView *view = LTObject(owner, @"viewIfLoaded");
+            if (view.window && !view.hidden) metadata(owner);
+        }
+        for (UIView *cell in thumbnails.allObjects) {
+            if (!cell.window || cell.hidden) continue;
+            objc_setAssociatedObject(cell, &dateValueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [cell setNeedsLayout];
+        }
+    }];
+}
 
 static void readThumbnailOptions(void) {
     showLikes = LTEnabled(@"display.likes");
@@ -19,12 +41,22 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     }
     if (!label) {
         label = [UILabel new];
-        label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-        label.textColor = UIColor.whiteColor;
-        label.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-        label.layer.cornerRadius = 5;
-        label.clipsToBounds = YES;
-        label.textAlignment = NSTextAlignmentCenter;
+        if (key == &metadataKey || key == &dateKey) {
+            label.backgroundColor = UIColor.clearColor;
+            label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+            label.textColor = [UIColor colorWithWhite:1 alpha:0.92];
+            label.layer.shadowColor = UIColor.blackColor.CGColor;
+            label.layer.shadowOffset = CGSizeMake(0, 1);
+            label.layer.shadowOpacity = 0.65;
+            label.layer.shadowRadius = 2;
+        } else {
+            label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+            label.textColor = UIColor.whiteColor;
+            label.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+            label.layer.cornerRadius = 5;
+            label.clipsToBounds = YES;
+            label.textAlignment = NSTextAlignmentCenter;
+        }
         label.userInteractionEnabled = NO;
         objc_setAssociatedObject(view, key, label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [view addSubview:label];
@@ -36,19 +68,47 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
 
 static void displayName(id owner, id post) {
     static char nameKey;
-    UILabel *label = LTObject(LTObject(owner, @"authorButton"), @"authorLabel");
+    UIView *button = LTObject(owner, @"authorButton");
+    UILabel *label = LTAuthorTextLabel(button);
     if (![label isKindOfClass:UILabel.class]) return;
     NSArray<NSAttributedString *> *saved = objc_getAssociatedObject(label, &nameKey);
     BOOL showHandle = LTEnabled(@"display.handle"), showRegion = LTEnabled(@"display.region");
-    if (!saved && !showHandle && !showRegion) return;
+    if (!saved && !showHandle && !showRegion && !showDate) return;
     NSAttributedString *current = label.attributedText;
     if (!current && label.text.length) current = [[NSAttributedString alloc] initWithString:label.text];
     // Reused labels may already contain native text for a different post.
     NSAttributedString *source = current && [saved.lastObject isEqualToAttributedString:current] ? saved.firstObject : current;
-    id handle = showHandle ? LTObject(LTObject(post, @"author"), @"mentionUniqueID") : nil;
+    id handle = showHandle ? LTAuthorHandle(LTObject(post, @"author")) : nil;
     id region = showRegion ? LTObject(post, @"region") : nil;
     NSAttributedString *next = LTFeedName(source, handle, region);
-    if (next && ![current isEqualToAttributedString:next]) label.attributedText = next;
+    if (showDate && next.length) {
+        NSTimeInterval delay;
+        NSString *stamp = LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
+                                          NSTimeZone.localTimeZone, &delay);
+        if (stamp.length) {
+            NSMutableAttributedString *line = [next mutableCopy];
+            NSDictionary *attributes = @{
+                NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightRegular],
+                NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.78]
+            };
+            [line appendAttributedString:[[NSAttributedString alloc] initWithString:[@" · " stringByAppendingString:stamp]
+                                                                          attributes:attributes]];
+            NSMutableParagraphStyle *paragraph = [[line attribute:NSParagraphStyleAttributeName atIndex:0
+                                                    effectiveRange:NULL] mutableCopy] ?: [NSMutableParagraphStyle new];
+            paragraph.lineBreakMode = NSLineBreakByTruncatingMiddle;
+            [line addAttribute:NSParagraphStyleAttributeName value:paragraph range:NSMakeRange(0, line.length)];
+            next = line;
+            scheduleTimeUpdate(delay);
+        }
+    }
+    if (next && ![current isEqualToAttributedString:next]) {
+        label.attributedText = next;
+        if ([button isKindOfClass:UIView.class]) {
+            [button invalidateIntrinsicContentSize];
+            [button setNeedsLayout];
+        }
+        if (handle) LTRecord(@"display.handle", 1);
+    }
     NSArray *state = next != source ? @[[source copy], [label.attributedText copy] ?: next] : nil;
     objc_setAssociatedObject(label, &nameKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -59,11 +119,7 @@ static void metadata(id owner) {
     [authors addObject:owner];
     id post = LTObject(owner, @"model");
     displayName(owner, post);
-    NSMutableArray *parts = [NSMutableArray array];
-    if (LTEnabled(@"display.timestamp")) {
-        NSString *stamp = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
-        if (stamp.length) [parts addObject:stamp];
-    }
+    NSString *duration = nil;
     if (LTEnabled(@"display.duration")) {
         id video = LTObject(post, @"video");
         SEL sel = NSSelectorFromString(@"durationS");
@@ -71,12 +127,12 @@ static void metadata(id owner) {
         double seconds = method ? ((double(*)(id,SEL))method_getImplementation(method))(video, sel) : 0;
         if (seconds > 0 && seconds < 86400) {
             int rounded = (int)ceil(seconds);
-            [parts addObject:[NSString stringWithFormat:@"%d:%02d", rounded / 60, rounded % 60]];
+            duration = [NSString stringWithFormat:@"%d:%02d", rounded / 60, rounded % 60];
         }
     }
-    UILabel *label = overlay(view, &metadataKey, [parts componentsJoinedByString:@" · "]);
+    UILabel *label = overlay(view, &metadataKey, duration);
     if (label) {
-        label.frame = CGRectMake(0, -21, label.intrinsicContentSize.width + 10, 19);
+        label.frame = CGRectMake(0, -19, ceil(label.intrinsicContentSize.width), 17);
         LTRecord(@"display.metadata", 1);
     }
 }
@@ -92,12 +148,18 @@ static void thumbnail(UIView *cell) {
     NSDate *date = showDate ? LTUploadDate(LTObject(model, @"createTime")) : nil;
     UILabel *stamp = objc_getAssociatedObject(cell, &dateKey);
     if (!date) {
+        if (!stamp || stamp.hidden) return;
+        objc_setAssociatedObject(cell, &dateValueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         stamp.hidden = YES;
         return;
     }
     // Collection cells are reused, and layout can run repeatedly for the same post.
-    if (![date isEqual:objc_getAssociatedObject(cell, &dateValueKey)]) {
-        stamp = overlay(cell, &dateKey, LTUploadLabel(date, YES));
+    if (!stamp || ![date isEqual:objc_getAssociatedObject(cell, &dateValueKey)]) {
+        NSTimeInterval delay;
+        NSString *shortDate = LTFeedTimestamp(date, NSDate.date, NSTimeZone.localTimeZone, &delay);
+        if (cell.window) scheduleTimeUpdate(delay);
+        stamp = overlay(cell, &dateKey, shortDate);
+        if (!shortDate) return;
         stamp.adjustsFontSizeToFitWidth = YES;
         stamp.minimumScaleFactor = 0.75;
         objc_setAssociatedObject(cell, &dateValueKey, date, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -141,11 +203,16 @@ void LTInstallDisplay(void) {
     thumbnails = [NSHashTable weakObjectsHashTable];
     readThumbnailOptions();
     LTAfter(@"TTKAwemeListCollectionViewCell", @"layoutSubviews", ^(id owner) { thumbnail(owner); });
-    for (NSString *name in @[@"LTOptionChanged", NSCurrentLocaleDidChangeNotification, UIApplicationSignificantTimeChangeNotification]) {
+    for (NSString *name in @[@"LTOptionChanged", NSCurrentLocaleDidChangeNotification, UIApplicationSignificantTimeChangeNotification,
+                             UIApplicationDidBecomeActiveNotification, UIApplicationWillResignActiveNotification,
+                             NSSystemTimeZoneDidChangeNotification, NSCalendarDayChangedNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
             usingBlock:^(NSNotification *note) {
                 if ([name isEqual:@"LTOptionChanged"] &&
                     ![@[@"display.likes", @"display.timestamp", @"display.duration", @"display.region", @"display.handle"] containsObject:note.object]) return;
+                [timeUpdate invalidate];
+                timeUpdate = nil;
+                if ([name isEqual:UIApplicationWillResignActiveNotification]) return;
                 readThumbnailOptions();
                 for (UIView *cell in thumbnails.allObjects) {
                     objc_setAssociatedObject(cell, &dateValueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

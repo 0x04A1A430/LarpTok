@@ -29,10 +29,13 @@ void LTInstallChatMedia(void) {
         return;
     }
     LTRecord(@"chat.saveMedia", 0);
+    NSHashTable<UIViewController *> *viewers = [NSHashTable weakObjectsHashTable];
     void (^layout)(id) = ^(id owner) {
         if (!NSThread.isMainThread) return;
         UIViewController *viewer = owner;
         UIView *view = viewer.viewIfLoaded;
+        if (!view) return;
+        [viewers addObject:viewer];
         LTMediaSaveButton *button = objc_getAssociatedObject(view, &buttonKey);
         id message = LTEnabled(@"chat.saveMedia") ? LTObject(owner, @"message") : nil;
         CGRect area = view.safeAreaLayoutGuide.layoutFrame;
@@ -61,27 +64,57 @@ void LTInstallChatMedia(void) {
             button.tintColor = UIColor.whiteColor;
             button.layer.cornerRadius = 22;
             objc_setAssociatedObject(view, &buttonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [view addSubview:button];
         }
+        // The native viewer can rebuild its controls without replacing the root view.
+        if (button.superview != view) [view addSubview:button];
         if (button.displayedMessage != message) {
             [button cancelTrackingWithEvent:nil];
             button.displayedMessage = message;
         }
-        button.hidden = NO;
-        button.frame = CGRectMake(CGRectGetMaxX(area) - 128, CGRectGetMaxY(area) - 108, 116, 44);
+        if (button.hidden) button.hidden = NO;
+        CGRect frame = CGRectMake(CGRectGetMaxX(area) - 128, CGRectGetMaxY(area) - 108, 116, 44);
+        if (!CGRectEqualToRect(frame, button.frame)) button.frame = frame;
         if (view.subviews.lastObject != button) [view bringSubviewToFront:button];
     };
-    for (NSString *event in @[@"viewDidLayoutSubviews", @"p_didRenderFirstFrame", @"p_publishBottomRightAccessoryState"])
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSString *name in @[@"LTOptionChanged", UIWindowDidBecomeKeyNotification, UIApplicationDidBecomeActiveNotification]) {
+        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([name isEqual:@"LTOptionChanged"] && ![note.object isEqual:@"chat.saveMedia"]) return;
+            for (UIViewController *viewer in viewers.allObjects) {
+                UIWindow *window = viewer.viewIfLoaded.window;
+                if (!window || ([name isEqual:UIWindowDidBecomeKeyNotification] && note.object != window)) continue;
+                layout(viewer);
+            }
+        }];
+    }
+    for (NSString *event in @[@"viewDidLayoutSubviews", @"containerWillDisplay", @"p_didRenderFirstFrame",
+                              @"p_publishBottomRightAccessoryState", @"p_trackTopDownloadButtonDisplayedIfNeeded"])
         LTAfter(name, event, layout);
     for (NSString *event in @[@"containerDidEndDisplaying", @"p_reset"])
-        LTAfter(name, event, ^(id viewer) { hideShortcut(viewer); });
-    SEL display = NSSelectorFromString(@"containerDidFullyDisplayWithReason:");
-    Method displayed = LTMethod(cls, display, "v24@0:8q16");
-    if (!displayed) return;
-    void (*original)(id, SEL, NSInteger) = (void *)method_getImplementation(displayed);
-    IMP hook = imp_implementationWithBlock(^(id viewer, NSInteger reason) {
-        original(viewer, display, reason);
-        layout(viewer);
-    });
-    class_replaceMethod(cls, display, hook, method_getTypeEncoding(displayed));
+        LTAfter(name, event, ^(id viewer) {
+            if (!NSThread.isMainThread) return;
+            [viewers removeObject:viewer];
+            hideShortcut(viewer);
+        });
+    for (NSString *event in @[@"containerDidFullyDisplayWithReason:", @"pageLifecycleDidChange:"]) {
+        SEL display = NSSelectorFromString(event);
+        Method displayed = LTMethod(cls, display, "v24@0:8q16");
+        if (!displayed) continue;
+        void (*original)(id, SEL, NSInteger) = (void *)method_getImplementation(displayed);
+        IMP hook = imp_implementationWithBlock(^(id viewer, NSInteger reason) {
+            original(viewer, display, reason);
+            layout(viewer);
+        });
+        class_replaceMethod(cls, display, hook, method_getTypeEncoding(displayed));
+    }
+    // Photos need not render a video frame after the user unmasks them.
+    SEL unmask = NSSelectorFromString(@"didUnmaskMediaMessage:");
+    Method unmasked = LTMethod(cls, unmask, "v24@0:8@16");
+    if (unmasked) {
+        void (*original)(id, SEL, id) = (void *)method_getImplementation(unmasked);
+        class_replaceMethod(cls, unmask, imp_implementationWithBlock(^(id viewer, id message) {
+            original(viewer, unmask, message);
+            layout(viewer);
+        }), method_getTypeEncoding(unmasked));
+    }
 }

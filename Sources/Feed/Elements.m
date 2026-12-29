@@ -1,21 +1,16 @@
 #import "../Runtime.h"
 #import "../Runtime/Visibility.h"
+#import "Tako.h"
 
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *observed;
 static NSMutableSet<NSString *> *enabledKeys;
 static char savedAlpha;
 static BOOL collapsed;
-static __weak UIViewController *page;
+static NSHashTable<UIViewController *> *stripPages;
+static NSArray<Class> *stripHosts;
 static char stripKey;
 
-@interface LTPostHold : UILongPressGestureRecognizer
-@end
-@implementation LTPostHold
-- (void)openMenu {
-    if (self.state == UIGestureRecognizerStateBegan)
-        [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:nil];
-}
-@end
+extern UIButton *LTFeedPostButton(UIViewController *page);
 
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
@@ -102,8 +97,20 @@ static void toggleOverlay(BOOL hidden) {
 
 static void configureStrip(UIViewController *controller) {
     UIView *view = controller.viewIfLoaded;
-    if (!view) return;
+    if (!view.window) return;
     UIStackView *strip = objc_getAssociatedObject(controller, &stripKey);
+    if (strip && strip.superview != view) {
+        [strip removeFromSuperview];
+        objc_setAssociatedObject(controller, &stripKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        strip = nil;
+    }
+    if (!strip) {
+        // The home container already owns a strip above the horizontal tab pager.
+        for (UIViewController *parent = controller.parentViewController; parent; parent = parent.parentViewController) {
+            for (Class cls in stripHosts) if ([parent isKindOfClass:cls]) return;
+        }
+        [stripPages addObject:controller];
+    }
     BOOL eye = [enabledKeys containsObject:@"display.eye"], post = [enabledKeys containsObject:@"display.post"];
     if (!eye && collapsed) toggleOverlay(NO);
     if (!strip && (eye || post)) {
@@ -112,32 +119,27 @@ static void configureStrip(UIViewController *controller) {
         strip.spacing = 4;
         strip.translatesAutoresizingMaskIntoConstraints = NO;
         [view addSubview:strip];
+        UILayoutGuide *guide = [view isKindOfClass:UIScrollView.class]
+            ? ((UIScrollView *)view).frameLayoutGuide : view.safeAreaLayoutGuide;
         [NSLayoutConstraint activateConstraints:@[
-            [strip.trailingAnchor constraintEqualToAnchor:view.safeAreaLayoutGuide.trailingAnchor constant:-6],
-            [strip.topAnchor constraintEqualToAnchor:view.safeAreaLayoutGuide.topAnchor constant:54]
+            [strip.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-6],
+            [strip.topAnchor constraintEqualToAnchor:guide.topAnchor constant:54]
         ]];
         for (int i = 0; i < 2; i++) {
-            UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+            UIButton *button = i ? LTFeedPostButton(controller) : [UIButton buttonWithType:UIButtonTypeCustom];
             button.tintColor = UIColor.whiteColor;
             button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
             button.layer.cornerRadius = 22;
             button.accessibilityLabel = i ? LTTitle(@"Действия с постом", @"Post actions")
                                           : LTTitle(@"Видимость интерфейса", @"Show or hide interface");
             [button setImage:[UIImage systemImageNamed:i ? @"arrow.down" : @"eye.slash"] forState:UIControlStateNormal];
-            if (!i) [button setImage:[UIImage systemImageNamed:@"eye"] forState:UIControlStateSelected];
-            if (i) {
-                LTPostHold *hold = [LTPostHold new];
-                [hold addTarget:hold action:@selector(openMenu)];
-                [button addGestureRecognizer:hold];
-                button.accessibilityHint = LTTitle(@"Удерживайте для полного меню", @"Hold for the full menu");
-            }
-            [button addAction:[UIAction actionWithHandler:^(UIAction *action) {
-                if (i) [NSNotificationCenter.defaultCenter postNotificationName:@"LTCurrentPost" object:@"tap"];
-                else {
+            if (!i) {
+                [button setImage:[UIImage systemImageNamed:@"eye"] forState:UIControlStateSelected];
+                [button addAction:[UIAction actionWithHandler:^(UIAction *action) {
                     toggleOverlay(!collapsed);
                     [(UIButton *)action.sender setSelected:collapsed];
-                }
-            }] forControlEvents:UIControlEventTouchUpInside];
+                }] forControlEvents:UIControlEventTouchUpInside];
+            }
             [strip addArrangedSubview:button];
             [button.widthAnchor constraintEqualToConstant:44].active = YES;
             NSLayoutConstraint *height = [button.heightAnchor constraintEqualToConstant:44];
@@ -153,11 +155,161 @@ static void configureStrip(UIViewController *controller) {
     if (toggle.selected != collapsed) toggle.selected = collapsed;
     if (actions.hidden != !post) actions.hidden = !post;
     if (strip.hidden != (!eye && !post)) strip.hidden = !eye && !post;
+    if (!strip.hidden && view.subviews.lastObject != strip) [view bringSubviewToFront:strip];
+}
+
+static void attachLoadedStrips(UIViewController *owner, NSUInteger depth) {
+    if (!depth || !owner.viewIfLoaded.window) return;
+    for (Class cls in stripHosts) {
+        if (![owner isKindOfClass:cls]) continue;
+        configureStrip(owner);
+        break;
+    }
+    for (UIViewController *child in owner.childViewControllers) attachLoadedStrips(child, depth - 1);
+    attachLoadedStrips(owner.presentedViewController, depth - 1);
+}
+
+static void bindStrips(NSString *root) {
+    stripPages = NSHashTable.weakObjectsHashTable;
+    NSMutableArray *hosts = [NSMutableArray array];
+    for (NSString *name in @[root, @"AWENewAwemeDetailTableViewController",
+                             @"AWENewFeedTableViewController", @"TTKFeedLandScapeTableViewCellViewController"]) {
+        Class cls = NSClassFromString(name);
+        if (![cls isSubclassOfClass:UIViewController.class]) continue;
+        [hosts addObject:cls];
+        LTAfter(name, @"viewDidLayoutSubviews", ^(UIViewController *owner) { configureStrip(owner); });
+        SEL appear = @selector(viewDidAppear:);
+        Method method = LTMethod(cls, appear, "v20@0:8B16");
+        if (!method) continue;
+        void (*original)(id, SEL, BOOL) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, appear, imp_implementationWithBlock(^(UIViewController *owner, BOOL animated) {
+            original(owner, appear, animated);
+            configureStrip(owner);
+        }), method_getTypeEncoding(method));
+    }
+    stripHosts = hosts.copy;
+    // The first page may already be visible when lazy installation completes.
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            if (window.isKeyWindow) attachLoadedStrips(window.rootViewController, 16);
+    }
 }
 
 static void refreshElement(NSString *key) {
     if (LTEnabled(key)) [enabledKeys addObject:key];
     else [enabledKeys removeObject:key];
+}
+
+extern void LTInstallTakoReplies(void);
+
+// A recycled or server-configured entrance may bypass the local eligibility check.
+static void suppressTakoView(NSString *name) {
+    Class cls = NSClassFromString(name);
+    if (![cls isSubclassOfClass:UIView.class]) return;
+    SEL hidden = @selector(setHidden:);
+    Method method = LTMethod(cls, hidden, "v20@0:8B16");
+    if (!method) return;
+    void (*original)(id, SEL, _Bool) = (void *)method_getImplementation(method);
+    class_replaceMethod(cls, hidden, imp_implementationWithBlock(^(UIView *view, __unused _Bool flag) {
+        original(view, hidden, true);
+    }), method_getTypeEncoding(method));
+    LTAfter(name, @"didMoveToWindow", ^(UIView *view) {
+        if (view.window && !view.hidden) view.hidden = YES;
+    });
+}
+
+// The above-avatar button in 48.3.0 still uses the former TikBot names.
+// Leave async completion handlers untouched and hide the dedicated view as a fallback.
+static void suppressTikBot(void) {
+    Class rail = NSClassFromString(@"TTKPlayInteractionTikBotElement");
+    BOOL fixed = LTTakoFlag(rail, @"p_shouldShowTikbotButtonStatic", NO);
+    BOOL dynamic = LTTakoFlag(rail, @"p_shouldShowtikBotButton", NO);
+    BOOL helper = LTTakoPair(object_getClass(NSClassFromString(@"TTKFeedTikBotHelper")),
+                             @"shouldShowTikBotButtonWithModel:context:");
+    LTRecord(@"tako.rightRail", fixed && dynamic && helper ? 0 : -1);
+    suppressTakoView(@"AWEFeedTikBotButton");
+    Class search[] = {object_getClass(NSClassFromString(@"TTKSearchBotManager")),
+                      NSClassFromString(@"AWESearchModuleServiceDowngrade_Default"),
+                      NSClassFromString(@"AWESearchModuleServiceDowngradeImpl")};
+    for (NSUInteger i = 0; i < sizeof(search) / sizeof(*search); i++) {
+        LTTakoFlag(search[i], @"shouldShowTikBotEntranceForGeneralCondition", NO);
+        LTTakoPost(search[i], @"shouldShowTikBotButtonWithModel:referString:playlistPreviousPage:");
+    }
+    LTTakoPair(object_getClass(NSClassFromString(@"TTKSmartSearchArchScheme")),
+               @"isArchAskAISurfaceAllowedWithAwemeModel:interactionContext:");
+    LTTakoPair(NSClassFromString(@"TTKSmartSearchArchTitlePanelBridge"),
+               @"shouldShowAskAIFloatingEntryFor:awemeModel:");
+    for (NSString *name in @[@"TTKSearchVisualSearchContentView", @"TTKSearchVSResultContentView"])
+        LTTakoFlag(NSClassFromString(name), @"askAIEntryTabEnabled", NO);
+}
+
+void LTInstallTako(void) {
+    suppressTikBot();
+    BOOL service = LTTakoServiceGates(object_getClass(NSClassFromString(@"TikTokTakoService")));
+    Class inner = NSClassFromString(@"TikTokTakoEntryInnerService");
+    BOOL internal = LTTakoServiceGates(inner);
+    LTTakoFlag(inner, @"shouldShowTakoPromptBubble", NO);
+    LTRecord(@"tako.service", service || internal ? 0 : -1);
+
+    Class targets[] = {object_getClass(NSClassFromString(@"TTKABTest")), NSClassFromString(@"ABTestCodeGen")};
+    for (NSUInteger i = 0; i < sizeof(targets) / sizeof(*targets); i++) {
+        for (NSString *flag in @[@"takoEntranceHideFeed", @"takoEntranceHideInbox", @"takoEntranceHideInFlow"])
+            LTTakoFlag(targets[i], flag, YES);
+        for (NSString *flag in @[@"takoFypIrecBubbleEnable", @"enableFeedShowTakoPromptBubble", @"takoIconTopTabEnable",
+                                 @"enableCommentTakoPrompt", @"searchSugEnableTako", @"takoFeedEntranceContainerInfraPrewarmEnable"])
+            LTTakoFlag(targets[i], flag, NO);
+    }
+    for (NSString *name in @[@"TTKFeedRightTakoElement", @"TTKFeedFYPBottomRightTakoEntranceComponent"]) {
+        BOOL found = LTTakoPost(NSClassFromString(name), @"shouldShowTakoEntranceWithAwemeModel:referString:playlistPreviousPage:");
+        LTRecord(name, found ? 0 : -1);
+    }
+    LTTakoGate(NSClassFromString(@"FeedTabCornerTakoItem"), @"canShowWithPosition:", "B24@0:8q16",
+               ^_Bool(__unused id owner, __unused NSInteger position) { return false; });
+    BOOL banner = LTTakoBanner(NSClassFromString(@"TTKFeedBannerTemplateView"), NSClassFromString(@"TTKFeedBannerTakoViewModel"));
+    LTRecord(@"tako.banner", banner ? 0 : -1);
+    LTTakoFlag(NSClassFromString(@"TTKFeedBannerTakoAppearHandler"), @"canDisplayBanner", NO);
+    LTTakoFlag(NSClassFromString(@"TTKFeedDetailAskTakoComponent"), @"isComponentDiscoverable", NO);
+    LTTakoContext(NSClassFromString(@"TTKFeedBottomBarTakoManager"), @"shouldShowTakoBottomBarWith:");
+    LTTakoContext(NSClassFromString(@"TTKFeedBottomBarTakoManager"), @"shouldShowWithData:");
+    LTTakoFlag(NSClassFromString(@"AWENoticeModuleService"), @"shouldShowTakoInboxEntrance", NO);
+    LTTakoContext(NSClassFromString(@"TikTokTakoShareService"), @"shareTakoEntranceShouldShowWithContext:");
+    LTTakoFlag(NSClassFromString(@"_TtC17TikTokShareBizExt29SharePanelTakoEntryPluginImpl"), @"shouldShowSharePanelTakoEntry", NO);
+    LTTakoContext(NSClassFromString(@"_TtC26TikTokFeedLongPressImplExt32FeedLongPressTakoEntryPluginImpl"),
+                  @"shareTakoEntranceShouldShowWithContext:");
+
+    LTTakoFlag(NSClassFromString(@"AWEAwemeModel"), @"shouldShowTakoTag", NO);
+    LTTakoContext(NSClassFromString(@"TTKSearchVisualSearchTagsManager"), @"enableTakoTagWithAweme:");
+    LTTakoFlag(NSClassFromString(@"TTKVisualSearchTagContainerView"), @"enableTakoTagShowOnVisualScene", NO);
+    LTTakoFlag(NSClassFromString(@"TTKVisualSearchTagContainerView"), @"shouldShowTakoBubbleFirstAtDefaultScene", NO);
+    LTTakoFlag(NSClassFromString(@"AWESearchViewController"), @"shouldShowTakoButton", NO);
+    LTTakoFlag(NSClassFromString(@"TTKGeneralSearchMiddleViewController"), @"takoEntranceEnable", NO);
+    LTTakoFlag(NSClassFromString(@"AWESearchSugManager"), @"enableTakoSug", NO);
+    LTTakoFlag(NSClassFromString(@"TTKSearchInnerAskTakoService"), @"shouldDisableAskTakoCard", YES);
+    LTTakoFlag(object_getClass(NSClassFromString(@"TTKECSearchMiddleTakoEntryAdapter")), @"shouldUseTako", NO);
+    LTTakoFlag(object_getClass(NSClassFromString(@"TikTokECPdpDataController")), @"canShowTakoEntry", NO);
+    LTTakoFlag(NSClassFromString(@"TTKSearchVisualGeneralViewController"), @"shouldShowTakoInputView", NO);
+    LTTakoFlag(NSClassFromString(@"TTKSearchVSResultViewController"), @"shouldEnableTakoBubbleController", NO);
+    LTTakoFlag(NSClassFromString(@"TTKVisualSearchTagContainerView"), @"enableTakoTagShow", NO);
+    for (NSString *flag in @[@"canShowTakoEntrance", @"p_canShowTakoEntrance", @"p_shouldShowFixedRightTakoEntrance",
+                             @"shouldShowFloatingTakoEntrance"])
+        LTTakoFlag(NSClassFromString(@"TTKSearchTabBar"), flag, NO);
+
+    LTInstallTakoReplies();
+    LTTakoContext(object_getClass(NSClassFromString(@"TTKCommentTakoGateHelper")), @"shouldShowTakoInCommentWithAweme:");
+    LTTakoFlag(NSClassFromString(@"AWECommentListHeaderView"), @"shouldShowTakoSuggestText", NO);
+    LTTakoFlag(NSClassFromString(@"_TtC17TikTokCommentImpl37TTKCommentListRowActionAskTakoHandler"),
+               @"isBasicRequirementEnabled", NO);
+    for (NSString *name in @[@"TTKFeedTakoEntranceButton", @"TTKTakoEntranceButton", @"TTKFeedDetailTakoButton",
+                             @"TTKSearchTop1TakoCardView", @"TTKTakoSearchWaitListCardView", @"TTKSearchSugTakoTableViewCell",
+                             @"_TtC16TikTokSearchImpl23SearchTakoSugBubbleView", @"_TtC16TikTokSearchImpl26SearchTakoSugWordsCardView",
+                             @"_TtC16TikTokSearchImpl30SearchVisualSearchTakoCardView", @"_TtC16TikTokSearchImpl27SearchVisualTakoSuggestView",
+                             @"_TtC19TikTokSearchImplExt26SearchTakoGradientCardView", @"_TtC16TikTokSearchImpl28SearchTakoA2UIInlineCardView",
+                             @"TTKSearchKeyboardTakoEntranceView", @"TTKSearchSuspensionTakoEntranceView",
+                             @"TTKSearchFixedRightTakoEntranceView", @"_TtC17TikTokCommentImpl24TTKCommentTakoPromptView",
+                             @"_TtC19TikTokSearchImplExt29SearchTop1TakoEntryButtonView",
+                             @"_TtC19TikTokSearchImplExt37VisualSearchAICardTakoEntryButtonView"])
+        suppressTakoView(name);
 }
 
 void LTInstallElements(void) {
@@ -191,7 +343,6 @@ void LTInstallElements(void) {
     BOOL camera = NO;
     for (NSUInteger i = 0; i < sizeof(targets) / sizeof(*targets); i++) {
         camera |= LTOverrideFlag(targets[i], @"enableSkylightCameraPullGesture", @"display.pullCamera", YES, prefs);
-        LTOverrideFlag(targets[i], @"takoEntranceHideFeed", @"hide.tako", YES, prefs);
     }
     LTRecord(@"display.pullCamera", camera ? 0 : -1);
     NSDictionary *elements = @{
@@ -208,14 +359,9 @@ void LTInstallElements(void) {
     for (NSString *key in elements) bind(elements[key], @"containerWillDisplay", @"viewIfLoaded", key);
     bind(@"TTKFeedInteractionPlayerContainerElement", @"containerWillDisplay", @"pauseIcon", @"hide.pause");
     NSString *root = @"AWEFeedContainerViewController";
-    LTAfter(root, @"viewDidLayoutSubviews", ^(id owner) {
-        page = owner;
-        configureStrip(page);
-    });
     bind(root, @"viewDidLayoutSubviews", @"searchEntranceView", @"hide.search");
     bind(root, @"viewDidLayoutSubviews", @"MTLiveEntranceView", @"hide.live");
     bind(root, @"viewDidLayoutSubviews", @"tabControl", @"hide.tabs");
-    bind(@"TTKFeedTakoEntranceButton", @"layoutSubviews", nil, @"hide.tako");
     bind(@"TTKPendantView", @"didMoveToSuperview", nil, @"hide.pendant");
     for (NSString *key in @[@"voiceCallButton", @"videoCallButton"]) {
         bind(@"AWEIMChatRoomSingleChatTitleComponent", @"chatRoomDidLayout", key, @"chat.calls");
@@ -232,6 +378,7 @@ void LTInstallElements(void) {
     for (NSString *key in observed) refreshElement(key);
     refreshElement(@"display.eye");
     refreshElement(@"display.post");
+    bindStrips(root);
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *key = note.object;
@@ -239,7 +386,7 @@ void LTInstallElements(void) {
             BOOL strip = [key isEqual:@"display.eye"] || [key isEqual:@"display.post"];
             if (!strip && !observed[key]) return;
             refreshElement(key);
-            if (strip) configureStrip(page);
+            if (strip) for (UIViewController *page in stripPages.allObjects) configureStrip(page);
             for (UIView *view in observed[key].allObjects) apply(view, key);
         }];
 }

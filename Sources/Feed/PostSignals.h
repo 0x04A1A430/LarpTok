@@ -3,14 +3,6 @@
 #import "Locations.h"
 #import "Rules.h"
 
-static inline BOOL LTFeedAdvertisement(id item) {
-    // AWEAwemeModel 48.3.0 has separate ad flags. Neither a pseudo-ad nor
-    // attached campaign metadata alone establishes a paid placement.
-    return LTFlag(item, @"isAds") || LTFlag(item, @"isBiddingAdVideo") ||
-           LTFlag(item, @"isCPCAd") || LTFlag(item, @"isNoAccountAd") ||
-           LTFlag(item, @"isSoftAds");
-}
-
 static inline NSString *LTFeedIdentifier(id value) {
     if ([value isKindOfClass:NSNumber.class]) value = [value stringValue];
     if (![value isKindOfClass:NSString.class] || ![value length] || [value length] > 20) return nil;
@@ -19,6 +11,25 @@ static inline NSString *LTFeedIdentifier(id value) {
         if (c < '0' || c > '9' || (!i && c == '0')) return nil;
     }
     return value;
+}
+
+static inline BOOL LTFeedAdvertisement(id item) {
+    if (LTFlag(item, @"isAds") || LTFlag(item, @"isBiddingAdVideo") || LTFlag(item, @"isCPCAd") ||
+        LTFlag(item, @"isNoAccountAd") || LTFlag(item, @"isSoftAds") || LTFlag(item, @"isDouPlusVideo"))
+        return YES;
+    if (LTFlag(item, @"isVSA") && (LTFlag(item, @"hasProductsOfVSA") || LTFlag(item, @"hasVSAData"))) return YES;
+    // A creator may have advertised in the past. Require a current placement and
+    // valid campaign evidence, never a caption, product link or pseudo-ad alone.
+    if (!LTFlag(item, @"hasAd")) return NO;
+    id ad = LTObject(item, @"originAdInfo");
+    return LTFeedIdentifier(LTObject(ad, @"adID")) &&
+        (LTFeedIdentifier(LTObject(ad, @"creativeID")) || LTFlag(item, @"hasAdLandingPage") ||
+         LTFlag(item, @"hasAdFormURL") || LTFlag(item, @"hasAdDownloadURL"));
+}
+
+static inline BOOL LTRewardedPlacement(id ad) {
+    id reward = LTObject(ad, @"rewardADData");
+    return reward != nil && reward != NSNull.null;
 }
 
 static inline BOOL LTFeedRepost(id item, id author) {

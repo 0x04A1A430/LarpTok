@@ -3,7 +3,8 @@
 
 static inline void LTRegisterFeedLocations(NSUserDefaults *prefs) {
     [prefs registerDefaults:@{@"larptok.feed.forYou": @YES, @"larptok.feed.following": @YES,
-                              @"larptok.feed.friends": @YES}];
+                              @"larptok.feed.friends": @YES, @"larptok.feed.profiles": @YES,
+                              @"larptok.feed.ads": @YES}];
 }
 
 static inline BOOL LTRepostLocation(NSString *location) {

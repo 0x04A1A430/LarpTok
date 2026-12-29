@@ -22,7 +22,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) { reportCalls++; examine
 @property(nonatomic) _Bool isRepost, appStoreEnabled;
 @property(nonatomic) _Bool isAds, isBiddingAdVideo, isCPCAd, isNoAccountAd, isSoftAds, isAdsOrPseudoAds;
 @property(nonatomic, strong) LTFeedFixture *originAdInfo;
-@property(nonatomic) _Bool isVSA, hasProductsOfVSA;
+@property(nonatomic) _Bool isVSA, hasProductsOfVSA, hasVSAData, isDouPlusVideo, hasAd, hasAdLandingPage;
+@property(nonatomic, copy) NSString *adID, *creativeID;
 @property(nonatomic, strong) id rewardADData;
 @property(nonatomic) int64_t userId, itemId;
 @end
@@ -37,6 +38,12 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) { reportCalls++; examine
 @property(nonatomic, strong) NSMutableArray *awemeList;
 @end
 @implementation LTPageFixture @end
+
+@interface LTRawPageFixture : NSObject
+@property(nonatomic, copy) NSArray *awemeList;
+@property(nonatomic) _Bool hasLocateItem;
+@end
+@implementation LTRawPageFixture @end
 
 @interface LTFollowingFixture : NSObject
 @property(nonatomic, copy) NSArray *mappedAwemeList;
@@ -59,7 +66,7 @@ static void checkRuleChanges(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     [prefs registerDefaults:@{@"larptok.feed.enabled":@YES, @"larptok.feed.words":@"first"}];
     observeRuleChanges();
-    assert(installResponse(@"LTFollowingFixture", @"mappedAwemeList", @"feed.following"));
+    assert(installResponse(@"LTFollowingFixture", @"mappedAwemeList", @"feed.following", NO));
     LTFollowingFixture *page = [LTFollowingFixture new];
     AWEAwemeModel *a = [AWEAwemeModel new], *b = [AWEAwemeModel new];
     a.descriptionString = @"first";
@@ -96,7 +103,7 @@ static void checkAdPage(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     LTRegisterFeedLocations(prefs);
     [prefs registerDefaults:@{@"larptok.feed.ads":@YES, @"larptok.feed.enabled":@NO}];
-    assert(installResponse(@"LTPageFixture", @"awemeList", @"feed.forYou"));
+    assert(installResponse(@"LTPageFixture", @"awemeList", @"feed.forYou", NO));
     LTPageFixture *page = [LTPageFixture new];
     SEL setter = @selector(setAwemeList:);
     original = (LTListSetter)class_getMethodImplementation(LTPageFixture.class, setter);
@@ -142,13 +149,91 @@ static void checkBatch(void) {
     assert(reportCalls == reports + 1 && hiddenCount == previous + 100 && examinedCount == examined + 200);
 }
 
+@interface LTInsertFixture : NSObject
+@property(nonatomic, strong) NSMutableArray *posts;
+@end
+@implementation LTInsertFixture
+- (_Bool)p_isFYPType { return 1; }
+- (void)addObject:(id)post param:(id)param {
+    (void)param;
+    [self.posts addObject:post];
+}
+- (void)insertObjects:(NSArray *)posts atIndexes:(NSIndexSet *)positions param:(id)param {
+    (void)param;
+    [self.posts insertObjects:posts atIndexes:positions];
+}
+- (_Bool)insertAweme:(id)post atIndex:(NSInteger)i checkAndRemove:(_Bool)remove
+        checkStartPosition:(NSInteger)start param:(id)param {
+    (void)remove; (void)start; (void)param;
+    [self.posts insertObject:post atIndex:(NSUInteger)i];
+    return 1;
+}
+- (_Bool)replaceWithRange:(NSRange)range models:(NSArray *)items isAds:(_Bool)ads param:(id)param {
+    (void)ads; (void)param;
+    [self.posts replaceObjectsInRange:range withObjectsFromArray:items];
+    return 1;
+}
+- (_Bool)shouldAddAdInProfile { return 1; }
+@end
+
+static void checkInsertions(void) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    installInsertions(LTInsertFixture.class);
+    installProfileAds(LTInsertFixture.class);
+    LTInsertFixture *op = [LTInsertFixture new];
+    AWEAwemeModel *a = [AWEAwemeModel new], *b = [AWEAwemeModel new], *ad = [AWEAwemeModel new];
+    ad.isDouPlusVideo = YES;
+    assert(installResponse(@"LTRawPageFixture", @"awemeList", @"feed.forYou", YES));
+    LTRawPageFixture *raw = [LTRawPageFixture new];
+    raw.awemeList = @[a, ad, b];
+    assert(([raw.awemeList isEqual:@[a, b]]));
+    raw.hasLocateItem = YES;
+    assert(raw.awemeList[1] == ad);
+    raw.hasLocateItem = NO;
+    op.posts = [@[a, b] mutableCopy];
+    [op addObject:ad param:nil];
+    assert(op.posts.count == 2);
+    assert(![op insertAweme:ad atIndex:1 checkAndRemove:0 checkStartPosition:0 param:nil]);
+    assert(![op replaceWithRange:NSMakeRange(0, 1) models:@[ad] isAds:1 param:nil]);
+    assert(!op.shouldAddAdInProfile);
+    NSMutableIndexSet *positions = [NSMutableIndexSet indexSetWithIndex:0];
+    [positions addIndex:2];
+    [positions addIndex:4];
+    NSArray *incoming = @[ad, @"between", ad];
+    [op insertObjects:incoming atIndexes:positions param:nil];
+    assert(([op.posts isEqual:@[a, @"between", b]]));
+    assert(incoming.count == 3 && positions.lastIndex == 4);
+    [prefs setBool:NO forKey:@"larptok.feed.ads"];
+    [op addObject:ad param:nil];
+    assert(op.posts.lastObject == ad && op.shouldAddAdInProfile && raw.awemeList[1] == ad);
+    [prefs setBool:YES forKey:@"larptok.feed.ads"];
+    [prefs setBool:NO forKey:@"larptok.feed.forYou"];
+    assert([op insertAweme:ad atIndex:0 checkAndRemove:0 checkStartPosition:0 param:nil]);
+    assert(op.posts.firstObject == ad);
+    [prefs removeObjectForKey:@"larptok.feed.forYou"];
+    [prefs removeObjectForKey:@"larptok.feed.ads"];
+    flushStats();
+}
+
 static void checkFeedSignals(void) {
     assert(!LTFeedAdvertisement(nil) && !LTFeedAdvertisement([NSObject new]));
     LTFeedFixture *organic = [LTFeedFixture new];
     organic.originAdInfo = [LTFeedFixture new];
     organic.isAdsOrPseudoAds = YES;
     assert(!LTFeedAdvertisement(organic));
-    for (NSString *flag in @[@"isAds", @"isBiddingAdVideo", @"isCPCAd", @"isNoAccountAd", @"isSoftAds"]) {
+    organic.hasAd = YES;
+    organic.originAdInfo.adID = @"123";
+    organic.originAdInfo.creativeID = @"0";
+    assert(!LTFeedAdvertisement(organic));
+    organic.originAdInfo.creativeID = @"321";
+    assert(LTFeedAdvertisement(organic));
+    organic.hasAd = NO;
+    assert(!LTFeedAdvertisement(organic));
+    organic.isVSA = YES;
+    assert(!LTFeedAdvertisement(organic));
+    organic.hasVSAData = YES;
+    assert(LTFeedAdvertisement(organic));
+    for (NSString *flag in @[@"isAds", @"isBiddingAdVideo", @"isCPCAd", @"isNoAccountAd", @"isSoftAds", @"isDouPlusVideo"]) {
         LTFeedFixture *sponsored = [LTFeedFixture new];
         [sponsored setValue:@YES forKey:flag];
         assert(LTFeedAdvertisement(sponsored));
@@ -252,6 +337,7 @@ int main(void) {
         checkAdPage();
         checkRuleChanges();
         checkBatch();
+        checkInsertions();
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         NSMutableDictionary *counts = [NSMutableDictionary dictionary];
         LTFeedRules rules = {.keywords = "match", .authors = "creator", .hidePhotos = true, .keepChatPosts = true};

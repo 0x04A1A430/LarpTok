@@ -22,7 +22,29 @@ public func presentLarpTokMenu(_ window: UIWindow) {
     }
 }
 
-private final class LarpTokMenuHost: UIHostingController<LarpTokMenu> {}
+private final class LarpTokMenuHost: UIHostingController<LarpTokMenu> {
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed || presentingViewController == nil {
+            NotificationCenter.default.post(name: Notification.Name("LTStreakHubClosed"), object: nil)
+        }
+    }
+}
+
+private struct LTMenuBar: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16, *) {
+            content
+                .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(scheme, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
 
 private struct LarpTokMenu: View {
     @Environment(\.presentationMode) private var presentation
@@ -290,7 +312,11 @@ private struct LarpTokMenu: View {
 
     @ViewBuilder private func link(_ route: LTMenuRoute, lookup: [String: LTRow], shortcut: Bool = false) -> some View {
         if route.id == "diagnostics.report" {
-            NavigationLink(destination: LTDiagnosticView(text: text, options: lookup.values.flatMap(\.options).map(\.id))) {
+            NavigationLink(destination: LTDiagnosticView(text: text, options: lookup.values.flatMap(\.options).map(\.id)).modifier(LTMenuBar())) {
+                LTMenuLabel(route: route, text: text, shortcut: shortcut, match: term)
+            }.buttonStyle(LTMenuButton())
+        } else if route.id == "palette.accent" {
+            NavigationLink(destination: LTPaletteEditor(text: text, accent: $accent).modifier(LTMenuBar())) {
                 LTMenuLabel(route: route, text: text, shortcut: shortcut, match: term)
             }.buttonStyle(LTMenuButton())
         } else if route.id == "feed.budget" {
@@ -299,7 +325,7 @@ private struct LarpTokMenu: View {
                 NotificationCenter.default.post(name: Notification.Name("LTLimitSettings"), object: nil)
             } label: { LTMenuLabel(route: route, text: text, match: term) }.buttonStyle(LTMenuButton())
         } else {
-            NavigationLink(destination: LTDetail(route: route, rows: lookup, text: text)) {
+            NavigationLink(destination: LTDetail(route: route, rows: lookup, text: text).modifier(LTMenuBar())) {
                 LTMenuLabel(route: route, text: text, shortcut: shortcut, match: term)
             }.buttonStyle(LTMenuButton())
         }

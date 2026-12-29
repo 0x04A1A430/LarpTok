@@ -1,5 +1,5 @@
 #import "../Runtime.h"
-#import "StreakWindow.h"
+#import "StreakAuto.h"
 
 // Keep chat titles in this process only. The persistent reminder ledger stores deadlines separately.
 static NSString *currentAccount;
@@ -94,30 +94,41 @@ NSMutableDictionary *LTStreakEntries(NSString *account) {
     NSInteger index = self.filter.selectedSegmentIndex;
     NSTimeInterval limit = periods[index >= 0 && index < 3 ? index : 0];
     NSDictionary *locks = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey];
-    if (!LTEnabled(@"chat.streakReminder")) [entries removeAllObjects];
+    BOOL automatic = LTEnabled(@"chat.streakAuto");
+    if (!LTEnabled(@"chat.streakReminder") && !automatic) [entries removeAllObjects];
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     self.muted = account ? LTStreakLedger(NSUserDefaults.standardUserDefaults, LTStreakMuteKey(account), now) : nil;
-    NSArray *rows = LTRefreshStreaks(entries, locks, now, limit, self.rows);
+    NSArray *rows = LTStreakRows(entries, locks, now, limit, self.rows, automatic);
+    BOOL configured = account && [NSUserDefaults.standardUserDefaults dictionaryForKey:LTStreakRulesKey(account)].count;
+    self.navigationItem.leftBarButtonItem.enabled = rows.count > 0 || configured;
     if (rows == self.rows && rows.count) {
         NSArray *visible = self.tableView.indexPathsForVisibleRows;
         if (visible.count) [self.tableView reconfigureRowsAtIndexPaths:visible];
         return;
     }
     self.rows = rows;
-    self.navigationItem.leftBarButtonItem.enabled = self.rows.count > 0;
     self.title = [NSString stringWithFormat:LTTitle(@"Серии · %lu", @"Streaks · %lu"), (unsigned long)self.rows.count];
     [self.tableView reloadData];
 }
 
 - (void)bulk {
     [self refresh];
-    if (!self.rows.count) return;
+    if (!self.account.length) return;
     NSArray *rows = self.rows;
     NSString *account = self.account;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Напоминания", @"Reminders")
         message:LTTitle(@"Для текущего списка до конца срока каждой серии.", @"For the current list until each deadline.")
         preferredStyle:UIAlertControllerStyleAlert];
-    for (NSNumber *mute in @[@YES, @NO]) {
+    if ([NSUserDefaults.standardUserDefaults dictionaryForKey:LTStreakRulesKey(account)].count) {
+        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Выключить все автопродления", @"Disable all auto-renewals")
+            style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+                if (![account isEqual:LTStreakAccount()]) return;
+                [NSUserDefaults.standardUserDefaults removeObjectForKey:LTStreakRulesKey(account)];
+                [self.tableView reloadData];
+                [self refresh];
+            }]];
+    }
+    for (NSNumber *mute in rows.count ? @[@YES, @NO] : @[]) {
         NSString *title = mute.boolValue ? LTTitle(@"Отключить все", @"Mute all") : LTTitle(@"Включить все", @"Unmute all");
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [self refresh];
@@ -174,6 +185,9 @@ NSMutableDictionary *LTStreakEntries(NSString *account) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.rows.count; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (LTEnabled(@"chat.streakAuto"))
+        return LTTitle(@"Выберите «Все» и заново откройте нужную личную переписку с активной серией. Вернитесь сюда и нажмите на чат. Автопродление действует только в открытом чате. Может понадобиться ответ собеседника.",
+                       @"Select All, reopen a direct chat with an active streak, then return here and tap that chat. Auto-renewal works only while that chat is open. Your contact may also need to reply.");
     if (!LTEnabled(@"chat.streakReminder"))
         return LTTitle(@"Включите напоминания об истекающих сериях в настройках чатов.",
                        @"Enable streak reminders in chat settings.");
@@ -201,8 +215,47 @@ NSMutableDictionary *LTStreakEntries(NSString *account) {
         cell.detailTextLabel.text = [cell.detailTextLabel.text stringByAppendingString:LTTitle(@" · Без напоминаний", @" · Muted")];
         cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
     }
+    if (LTEnabled(@"chat.streakAuto") && LTStreakRule(NSUserDefaults.standardUserDefaults, self.account, row[@"chat"], row[@"peer"]))
+        cell.detailTextLabel.text = [cell.detailTextLabel.text stringByAppendingString:LTTitle(@" · Автопродление", @" · Auto-renew")];
     cell.detailTextLabel.numberOfLines = 0;
     return cell;
+}
+
+- (void)editRenewal:(NSDictionary *)entry account:(NSString *)account {
+    [self refresh];
+    if (![account isEqual:self.account] || ![self.rows containsObject:entry] || !LTEnabled(@"chat.streakAuto")) return;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSString *chat = entry[@"chat"], *peer = entry[@"peer"];
+    NSDictionary *rule = LTStreakRule(prefs, account, chat, peer);
+    NSString *body = LTTitle(@"Этот текст будет автоматически отправлен в открытом чате в период напоминания. До 120 знаков. Одна попытка в 24 часа, без повтора при ошибке.",
+                             @"This text will be sent automatically in the open chat during its reminder window. Up to 120 characters. One attempt per 24 hours, no retry on error.");
+    NSString *recipient = [NSString stringWithFormat:@"%@ · ID %@", entry[@"title"], peer];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:recipient message:body
+        preferredStyle:UIAlertControllerStyleAlert];
+    [sheet addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = LTTitle(@"Текст сообщения", @"Message text");
+        field.text = rule[@"text"] ?: [prefs stringForKey:self.templateKey] ?: @"🔥";
+    }];
+    __weak UIAlertController *weakSheet = sheet;
+    void (^apply)(NSString *) = ^(NSString *text) {
+        [self refresh];
+        if (![account isEqual:self.account] || ![self.rows containsObject:entry] || !LTEnabled(@"chat.streakAuto")) return;
+        if (LTSetStreakRule(prefs, account, chat, peer, text)) [self refresh];
+    };
+    NSString *title = rule ? LTTitle(@"Сохранить текст", @"Save text") : LTTitle(@"Включить для этого чата", @"Enable for this chat");
+    UIAlertAction *save = [UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *text = LTStreakMessage(weakSheet.textFields.firstObject.text);
+        if (text) apply(text);
+    }];
+    save.enabled = LTStreakMessage(sheet.textFields.firstObject.text) != nil;
+    [sheet.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action) {
+        save.enabled = LTStreakMessage(weakSheet.textFields.firstObject.text) != nil;
+    }] forControlEvents:UIControlEventEditingChanged];
+    [sheet addAction:save];
+    if (rule) [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Выключить", @"Disable")
+        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) { apply(nil); }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)copyText:(NSString *)text entry:(NSDictionary *)entry account:(NSString *)account {
@@ -231,6 +284,12 @@ NSMutableDictionary *LTStreakEntries(NSString *account) {
         field.text = [NSUserDefaults.standardUserDefaults stringForKey:self.templateKey];
     }];
     __weak UIAlertController *weakSheet = sheet;
+    if (LTEnabled(@"chat.streakAuto") && [entry[@"peer"] length]) {
+        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Автопродление огонька", @"Auto-renew streak")
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                [self editRenewal:entry account:account];
+            }]];
+    }
     UIAlertAction *copy = [UIAlertAction actionWithTitle:LTTitle(@"Скопировать свой текст", @"Copy my message")
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             NSString *text = LTStreakText(weakSheet.textFields.firstObject.text);

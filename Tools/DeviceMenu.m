@@ -1,5 +1,6 @@
 // UIKit harness for device checks when the Swift toolchain is unavailable.
 #import "../Sources/Runtime.h"
+#import "../Sources/Appearance/Accent.h"
 
 void LTFeedReport(NSInteger examined, NSInteger hidden) {
     // Both menu implementations receive these counters from the feed adapter.
@@ -13,15 +14,16 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 @property(nonatomic, copy) NSArray *categories;
 @property(nonatomic, copy) NSArray *titles;
 @property(nonatomic) BOOL directory;
+@property(nonatomic, weak) UIColorPickerViewController *accentPicker;
 @end
 
 @implementation LTDevicePanel
 - (void)applyAccent {
-    NSString *accent = [NSUserDefaults.standardUserDefaults stringForKey:@"larptok.accent"] ?: @"default";
-    NSDictionary *colors = @{@"violet": UIColor.systemPurpleColor, @"blue": UIColor.systemBlueColor,
-                             @"coral": UIColor.systemPinkColor};
-    UIColor *brand = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
-    self.navigationController.view.tintColor = LTEnabled(@"show_all_settings") ? (colors[accent] ?: brand) : brand;
+    unsigned rgb;
+    NSString *key = [NSUserDefaults.standardUserDefaults stringForKey:@"larptok.accent"];
+    if (!LTAccentHex(key.UTF8String, &rgb)) rgb = 0xfe2c55;
+    self.navigationController.view.tintColor = [UIColor colorWithRed:(rgb >> 16) / 255.0
+        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
 }
 
 - (void)viewDidLoad {
@@ -45,7 +47,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
                       @"Чаты", @"Комментарии", @"Истории", @"Оформление", @"Меню поста и загрузки", @"Liquid Glass · iOS 26", @"Проверка", @"Эксперименты"];
     self.groups = @[
-        @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
+        @[@[@"accent", @"Цвет акцента", @"accent"], @[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
           @[@"profile.info", @"Кнопка «Инфо» в профиле"],
           @[@"show_all_settings", @"Показать все разделы"],
@@ -92,7 +94,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         [@[@[@"glass.overrideAreas", @"Настроить Liquid Glass"]] arrayByAddingObjectsFromArray:LTGlassOptions],
         @[@[@"updates", @"API и обновления", @"updates"], @[@"report", @"Показать диагностику", @"report"],
           @[@"apiReport", @"Отчёты через API", @"apiReport"]],
-        @[@[@"accent", @"Цвет акцента", @"accent"], @[@"flex", @"Показать или скрыть FLEX", @"flex"]]
+        @[@[@"flex", @"Показать или скрыть FLEX", @"flex"]]
     ];
     self.categories = self.groups;
     self.titles = self.headings;
@@ -193,6 +195,13 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     if (![picker.selectedColor getRed:&r green:&g blue:&b alpha:NULL]) return;
     unsigned rgb = (lround(MIN(1, MAX(0, r)) * 255) << 16) | (lround(MIN(1, MAX(0, g)) * 255) << 8) |
         lround(MIN(1, MAX(0, b)) * 255);
+    if (picker == self.accentPicker) {
+        [NSUserDefaults.standardUserDefaults setObject:[NSString stringWithFormat:@"#%06X", rgb] forKey:@"larptok.accent"];
+        [self applyAccent];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTAppAccentChanged" object:nil];
+        [self.tableView reloadData];
+        return;
+    }
     [NSUserDefaults.standardUserDefaults setInteger:rgb forKey:@"larptok.story.ringRGB"];
     [NSNotificationCenter.defaultCenter postNotificationName:@"LTOptionChanged" object:@"story.ringRGB"];
     [self.tableView reloadData];
@@ -245,7 +254,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:[@"larptok." stringByAppendingString:row[0]]];
     if ([row[2] isEqual:@"end"]) return @[@"Обычно", @"Пауза", @"Следующий"][MIN(2, [value unsignedIntegerValue])];
     if ([row[2] isEqual:@"accent"])
-        return (@{@"violet": @"Фиолетовый", @"blue": @"Синий", @"coral": @"Розовый"}[value ?: @"default"] ?: @"Как в TikTok");
+        return [value hasPrefix:@"#"] ? value : @"Как в TikTok";
     if ([row[2] isEqual:@"ring"]) return [NSString stringWithFormat:@"#%06X", [value unsignedIntValue] & 0xFFFFFF];
     if ([row[2] isEqual:@"date"] && [value doubleValue] > 0) {
         return [self.formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[value doubleValue]]];
@@ -269,11 +278,12 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     NSString *kind = row[2], *key = [@"larptok." stringByAppendingString:row[0]];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     if ([kind isEqual:@"accent"]) {
-        NSArray *colors = @[@"default", @"blue", @"violet", @"coral"];
-        NSUInteger current = [colors indexOfObject:[prefs stringForKey:key] ?: @"default"];
-        [prefs setObject:colors[current == NSNotFound ? 0 : (current + 1) % colors.count] forKey:key];
-        [self applyAccent];
-        [tableView reloadData];
+        UIColorPickerViewController *picker = [UIColorPickerViewController new];
+        self.accentPicker = picker;
+        picker.supportsAlpha = NO;
+        picker.selectedColor = self.navigationController.view.tintColor;
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
         return;
     }
     if ([kind isEqual:@"lock"]) {

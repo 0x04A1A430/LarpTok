@@ -13,8 +13,7 @@ static inline BOOL LTGeneratedComment(id item, Class helper, Method predicate) {
 }
 
 // Leave mutable pagination lists intact. Filter only read-only response snapshots.
-static inline BOOL LTFilterTakoReplies(Class owner, NSString *getter, Class model, Class helper,
-                                       NSUserDefaults *prefs) {
+static inline BOOL LTFilterTakoReplies(Class owner, NSString *getter, Class model, Class helper) {
     SEL read = NSSelectorFromString(getter);
     SEL check = NSSelectorFromString(@"isTakoGeneratedComment:");
     Method source = LTMethod(owner, read, "@16@0:8");
@@ -23,7 +22,7 @@ static inline BOOL LTFilterTakoReplies(Class owner, NSString *getter, Class mode
     id (*original)(id, SEL) = (void *)method_getImplementation(source);
     class_replaceMethod(owner, read, imp_implementationWithBlock(^id(id object) {
         NSArray *items = original(object, read);
-        if (![items isKindOfClass:NSArray.class] || !items.count || ![prefs boolForKey:@"larptok.comments.hideAI"])
+        if (![items isKindOfClass:NSArray.class] || !items.count)
             return items;
         NSMutableIndexSet *hidden = nil;
         NSUInteger index = 0;

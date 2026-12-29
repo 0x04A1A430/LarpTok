@@ -12,6 +12,7 @@ extern void LTInstallProfileLocks(void);
 extern void LTInstallGlass(void);
 extern void LTInstallGlassAreas(void);
 extern void LTInstallElements(void);
+extern void LTInstallTako(void);
 extern void LTInstallFeedNotices(void);
 extern void LTInstallConfirmations(void);
 extern void LTInstallRefresh(void);
@@ -181,7 +182,7 @@ static void updateOptions(NSString *changed) {
         @(BootFeedNotices): @[@"hide.feedWarnings", @"hide.sensitiveNotice", @"hide.stuntNotice"],
         @(BootGlassAreas): @[@"glass.overrideAreas"],
         @(BootLayouts): @[@"tabs.defer", @"tabs.scale"],
-        @(BootComments): @[@"comments.copy", @"comments.flags", @"comments.hideAI",
+        @(BootComments): @[@"comments.copy", @"comments.flags",
             @"comments.hideEmoji", @"comments.keepVideo", @"comments.longInput",
             @"comments.multi", @"comments.photo", @"comments.photoInput",
             @"comments.replyPost", @"comments.replyStory", @"comments.sticker",
@@ -192,7 +193,7 @@ static void updateOptions(NSString *changed) {
         @(BootFolders): @[@"chat.folders"],
         @(BootChatMedia): @[@"chat.saveMedia"],
         @(BootFollowSearch): @[@"profile.followSearch"],
-        @(BootStreak): @[@"chat.streak", @"chat.showStreak", @"chat.streakReminder"],
+        @(BootStreak): @[@"chat.streak", @"chat.showStreak", @"chat.streakReminder", @"chat.streakAuto"],
         @(BootVoiceEditor): @[@"chat.voiceFile", @"comments.voiceFile"],
         @(BootDraftExport): @[@"media.draftSource"],
         @(BootPublishQuality): @[@"media.hdPublish", @"media.repostText"],
@@ -203,15 +204,16 @@ static void updateOptions(NSString *changed) {
         NSArray *keys = groups[number];
         if (changed && ![keys containsObject:changed]) continue;
         if ((module == BootFolders || module == BootReadAll) && !inboxReady) continue;
-        if (module == BootComments && !commentsReady) continue;
+        if (module == BootComments && !commentsReady && !changed) continue;
         BOOL wanted = NO;
         for (NSString *key in keys) {
             if (LTEnabled(key)) { wanted = YES; break; }
         }
-        // Confirmations and typing privacy must precede the very first interaction.
+        // Register these callbacks before the first post, media viewer or user interaction.
         if (wanted && (module == BootConfirmations || module == BootRefresh ||
                        (module == BootChatOptions && LTEnabled(@"chat.noTyping")) ||
-                       (module == BootDisplay && LTEnabled(@"display.following")))) {
+                       module == BootDisplay || module == BootChatMedia || (module == BootComments && changed) ||
+                       (module == BootStreak && LTEnabled(@"chat.streakAuto")))) {
             startModule(module);
         } else {
             LTRequest(&launch, module, wanted);
@@ -290,7 +292,12 @@ static void LTStart(void) {
         LTInstallUpdates();
         LTInstallDeveloperMenu();
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
+            [NSUserDefaults.standardUserDefaults registerDefaults:@{
+                @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
+                @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
+            }];
             LTInstallRegion();
+            LTInstallTako();
             LTInstallLimit();
             LTInstallProfileLocks();
             LTInstallStories();

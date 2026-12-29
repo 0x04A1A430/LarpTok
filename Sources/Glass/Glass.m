@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "ScrollGeometry.h"
 #import "TabMotion.h"
+#import <QuartzCore/QuartzCore.h>
 
 extern UIViewController *LTActiveFeed(void);
 
@@ -43,7 +44,7 @@ static struct {
     BOOL enabled, labels, compact, border, light, scale, deferred, reordered;
     unsigned hidden;
     NSInteger rank[7];
-    double width, height, lift, tint, highlight;
+    double width, height, lift, tint, highlight, fade;
     NSUInteger color;
 } style;
 
@@ -60,6 +61,7 @@ static void readStyle(void) {
     style.width = [d doubleForKey:@"larptok.glass.width"];
     style.height = [d doubleForKey:@"larptok.glass.height"];
     style.lift = [d doubleForKey:@"larptok.glass.lift"];
+    style.fade = fmin(1, fmax(0, [d doubleForKey:@"larptok.glass.fade"]));
     style.tint = fmin(0.75, fmax(0, [d doubleForKey:@"larptok.glass.tint"]));
     style.highlight = fmin(0.5, fmax(0, [d doubleForKey:@"larptok.glass.highlight"]));
     style.color = [d integerForKey:@"larptok.glass.color"];
@@ -80,7 +82,33 @@ static NSInteger positionRank(UIButton *button) {
     return type >= 0 && type <= 6 ? style.rank[type] : 5;
 }
 
+@interface LTBarFadeMask : UIView
+@end
+@implementation LTBarFadeMask
++ (Class)layerClass { return CAGradientLayer.class; }
+@end
+
+static UIVisualEffect *nativeGlass(void) {
+    if (@available(iOS 26.0, *)) {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+        UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+        glass.interactive = NO;
+        return glass;
+#else
+        Class cls = NSClassFromString(@"UIGlassEffect");
+        SEL factory = NSSelectorFromString(@"effectWithStyle:");
+        Method create = LTMethod(object_getClass(cls), factory, "@24@0:8q16") ?:
+                        LTMethod(object_getClass(cls), factory, "@24@0:8Q16");
+        if (create) return ((id (*)(id, SEL, NSInteger))method_getImplementation(create))(cls, factory, 0);
+#endif
+    }
+    return nil;
+}
+
 @interface LTGlassState : NSObject
+@property(nonatomic) BOOL native;
+@property(nonatomic, strong) UIVisualEffectView *fade;
+@property(nonatomic) CGFloat fadeStrength;
 @property(nonatomic, strong) UIVisualEffectView *surface;
 @property(nonatomic, strong) UIView *highlight;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *frames;
@@ -145,16 +173,10 @@ static NSInteger positionRank(UIButton *button) {
         _hidden = [NSHashTable weakObjectsHashTable];
         _selected = -1;
         if (!style.enabled) return self;
-        UIVisualEffect *effect = nil;
-        Class glass = NSClassFromString(@"UIGlassEffect");
-        SEL factory = NSSelectorFromString(@"effectWithStyle:");
-        Method create = LTMethod(object_getClass(glass), factory, "@24@0:8q16") ?:
-                        LTMethod(object_getClass(glass), factory, "@24@0:8Q16");
         BOOL opaque = style.light || UIAccessibilityIsReduceTransparencyEnabled();
-        if (create && !opaque) {
-            id candidate = ((id (*)(id, SEL, NSInteger))method_getImplementation(create))(glass, factory, 0);
-            if ([candidate isKindOfClass:UIVisualEffect.class]) effect = candidate;
-        }
+        UIVisualEffect *effect = opaque ? nil : nativeGlass();
+        _native = effect != nil;
+        LTRecord(opaque ? @"glass.reduced" : (_native ? @"glass.native" : @"glass.fallback"), 1);
         if (!effect && !opaque) effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
         _surface = [[UIVisualEffectView alloc] initWithEffect:effect];
         _surface.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
@@ -172,13 +194,40 @@ static NSInteger positionRank(UIButton *button) {
     BOOL contrast = UIAccessibilityDarkerSystemColorsEnabled();
     BOOL opaque = style.light || UIAccessibilityIsReduceTransparencyEnabled();
     _surface.layer.borderWidth = contrast ? 1 : (style.border ? 0.8 : 0);
-    _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.55 : 0.23].CGColor;
+    _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.55 : (_native ? 0.08 : 0.23)].CGColor;
     _surface.contentView.backgroundColor = [UIColor colorWithWhite:0.08
-        alpha:opaque ? 1 : (contrast ? MAX(0.58, style.tint) : style.tint)];
+        alpha:opaque ? 1 : (contrast ? MAX(0.58, style.tint) : (_native ? style.tint * 0.35 : style.tint))];
     NSUInteger rgb = style.color;
     _highlight.backgroundColor = [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0
         green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0
         alpha:contrast ? MAX(0.3, style.highlight) : style.highlight];
+}
+
+- (void)layoutFade:(UITabBar *)bar {
+    if (style.light || style.fade <= 0 || UIAccessibilityIsReduceTransparencyEnabled()) {
+        [_fade removeFromSuperview];
+        _fade = nil;
+        return;
+    }
+    if (!_fade) {
+        _fade = [[UIVisualEffectView alloc] initWithEffect:
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+        _fade.userInteractionEnabled = NO;
+        _fade.accessibilityElementsHidden = YES;
+    }
+    if (!_fade.superview) [bar insertSubview:_fade belowSubview:_surface];
+    // UIKit copies the mask into its internal backdrop. Reassign only after a resize or edit.
+    if (_fade.maskView && _fadeStrength == style.fade && !needsFrame(_fade, bar.bounds)) return;
+    _fade.frame = bar.bounds;
+    _fadeStrength = style.fade;
+    LTBarFadeMask *mask = [[LTBarFadeMask alloc] initWithFrame:_fade.bounds];
+    mask.opaque = NO;
+    CAGradientLayer *gradient = (CAGradientLayer *)mask.layer;
+    gradient.colors = @[(id)UIColor.clearColor.CGColor,
+                        (id)[UIColor colorWithWhite:0 alpha:style.fade * 0.34].CGColor,
+                        (id)[UIColor colorWithWhite:0 alpha:style.fade].CGColor];
+    gradient.locations = @[@0, @0.48, @1];
+    _fade.maskView = mask;
 }
 
 - (void)conceal:(UIView *)view {
@@ -248,6 +297,7 @@ static NSInteger positionRank(UIButton *button) {
 - (void)restore:(UITabBar *)bar {
     self.busy = YES;
     [self cancelPending];
+    [self.fade removeFromSuperview];
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) if (view.hidden) view.hidden = NO;
     for (UIView *view in self.frames) {
@@ -345,6 +395,7 @@ static void layoutGlass(UITabBar *bar) {
         state.active = nil;
         state.visible = @[];
         state.selected = -1;
+        [state.fade removeFromSuperview];
         [state.surface removeFromSuperview];
         if (floating) [state clearChrome:bar];
         state.busy = NO;
@@ -382,6 +433,7 @@ static void layoutGlass(UITabBar *bar) {
     }
     [state clearChrome:bar];
     if (!state.surface.superview) [bar insertSubview:state.surface atIndex:0];
+    [state layoutFade:bar];
     CGRect capsule = CGRectMake(g.left, g.top, g.width, g.height);
     if (needsFrame(state.surface, capsule)) state.surface.frame = capsule;
     if (state.surface.layer.cornerRadius != g.height / 2) state.surface.layer.cornerRadius = g.height / 2;
@@ -443,10 +495,26 @@ static void layoutGlass(UITabBar *bar) {
     if (switched) [state setScrollPan:nil forBar:bar];
 }
 
+static void pinGlyph(UIView *view) {
+    if (!CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
+    // Keep badge, loading and cross-fade animations.
+    for (NSString *key in view.layer.animationKeys) {
+        CAAnimation *animation = [view.layer animationForKey:key];
+        if (![animation isKindOfClass:CAPropertyAnimation.class]) continue;
+        NSString *path = ((CAPropertyAnimation *)animation).keyPath;
+        if ([path hasPrefix:@"transform"] || [path hasPrefix:@"position"] || [path hasPrefix:@"bounds"])
+            [view.layer removeAnimationForKey:key];
+    }
+}
+
 static void alignTabIcons(LTGlassState *state, UIButton *button, UIView *content) {
     if (style.labels) [state conceal:LTObject(content, @"textLabel")];
     if (!button || ![content isDescendantOfView:button] || CGRectIsEmpty(button.bounds)) return;
     NSInteger kind = state.floating ? tabType(button) : -1;
+    if (LTNavigationTab(kind)) {
+        pinGlyph(button);
+        pinGlyph(content);
+    }
     CGPoint mid = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     CGPoint center = [button convertPoint:mid toView:content];
     if (!style.labels) {
@@ -458,8 +526,9 @@ static void alignTabIcons(LTGlassState *state, UIButton *button, UIView *content
     }
     for (NSString *key in @[@"imageView", @"selectedImageView"]) {
         UIView *icon = LTObject(content, key);
-        if (![icon isKindOfClass:UIView.class] || icon.superview != content ||
-            !CGAffineTransformIsIdentity(icon.transform) || CGRectIsEmpty(icon.bounds)) continue;
+        if (![icon isKindOfClass:UIView.class] || icon.superview != content || CGRectIsEmpty(icon.bounds)) continue;
+        if (LTNavigationTab(kind)) pinGlyph(icon);
+        else if (!CGAffineTransformIsIdentity(icon.transform)) continue;
         LTTabIcon box = LTTabIconBox(kind, center.x, center.y, icon.bounds.size.width, icon.bounds.size.height);
         CGRect frame = CGRectMake(box.x, box.y, box.width, box.height);
         if (!CGRectEqualToRect(icon.frame, frame)) {
@@ -512,9 +581,80 @@ static void stabilizeSelection(Class cls) {
     }), method_getTypeEncoding(method));
 }
 
+static BOOL fixedTab(UIView *view) {
+    if (!NSThread.isMainThread || !style.enabled) return NO;
+    UIButton *button = nil;
+    for (UIView *node = view; node; node = node.superview) {
+        if (!button && [node isKindOfClass:UIButton.class]) button = (UIButton *)node;
+        if ([node isKindOfClass:UITabBar.class]) {
+            LTGlassState *state = objc_getAssociatedObject(node, &glassKey);
+            return button && state.floating && LTNavigationTab(tabType(button)) && [state.visible containsObject:button];
+        }
+    }
+    return NO;
+}
+
+static void staticStatus(Class cls, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    Method method = LTMethod(cls, sel, "v28@0:8q16B24");
+    if (!method || ![cls isSubclassOfClass:UIView.class]) return;
+    void (*original)(UIView *, SEL, NSInteger, BOOL) = (void *)method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIView *view, NSInteger status, BOOL animated) {
+        if (!fixedTab(view)) { original(view, sel, status, animated); return; }
+        [UIView performWithoutAnimation:^{
+            original(view, sel, status, NO);
+            UIView *content = [view isKindOfClass:UIButton.class] ? LTObject(view, @"contentView") : view;
+            if ([content isKindOfClass:UIView.class]) centerIcons(content);
+        }];
+    }), method_getTypeEncoding(method));
+}
+
+static void suppressTabMotion(Class button) {
+    Class content = NSClassFromString(@"TTKTabBarButtonDefaultContentView");
+    staticStatus(button, @"updateWithStatus:animation:");
+    staticStatus(content, @"tabbarStatusDidChanged:animated:");
+    staticStatus(content, @"updateWithStatus:animation:");
+    for (NSString *name in @[@"updateToNormalStatusWithAnimated:", @"updateToSelectedStatusWithAnimated:",
+                             @"updateToRepeatSelectedStatusWithAnimated:"]) {
+        SEL sel = NSSelectorFromString(name);
+        Method method = LTMethod(content, sel, "v20@0:8B16");
+        if (!method) continue;
+        void (*original)(UIView *, SEL, BOOL) = (void *)method_getImplementation(method);
+        class_replaceMethod(content, sel, imp_implementationWithBlock(^(UIView *view, BOOL animated) {
+            original(view, sel, animated && !fixedTab(view));
+        }), method_getTypeEncoding(method));
+    }
+    SEL down = NSSelectorFromString(@"touchDownAction");
+    Method touch = LTMethod(button, down, "v16@0:8");
+    if (touch) {
+        void (*press)(UIButton *, SEL) = (void *)method_getImplementation(touch);
+        class_replaceMethod(button, down, imp_implementationWithBlock(^(UIButton *view) {
+            if (!fixedTab(view)) { press(view, down); return; }
+            [UIView performWithoutAnimation:^{
+                press(view, down);
+                UIView *glyphs = LTObject(view, @"contentView");
+                if ([glyphs isKindOfClass:UIView.class]) centerIcons(glyphs);
+            }];
+        }), method_getTypeEncoding(touch));
+    }
+    SEL highlighted = @selector(setHighlighted:);
+    Method method = LTMethod(button, highlighted, "v20@0:8B16");
+    if (!method) return;
+    void (*original)(UIButton *, SEL, BOOL) = (void *)method_getImplementation(method);
+    class_replaceMethod(button, highlighted, imp_implementationWithBlock(^(UIButton *view, BOOL pressed) {
+        if (!fixedTab(view)) { original(view, highlighted, pressed); return; }
+        [UIView performWithoutAnimation:^{
+            original(view, highlighted, pressed);
+            UIView *contentView = LTObject(view, @"contentView");
+            if ([contentView isKindOfClass:UIView.class]) centerIcons(contentView);
+        }];
+    }), method_getTypeEncoding(method));
+}
+
 static void installDeferredSwitch(void) {
     Class cls = NSClassFromString(@"TTKTabBarButton");
     stabilizeSelection(cls);
+    suppressTabMotion(cls);
     SEL event = NSSelectorFromString(@"onTouchUpInside:");
     Method m = LTMethod(cls, event, "v24@0:8@16");
     LTRecord(@"glass.deferred", m ? 0 : -1);
@@ -775,7 +915,7 @@ void LTInstallGlass(void) {
     [NSUserDefaults.standardUserDefaults registerDefaults:@{
         @"larptok.glass.enabled": @YES, @"larptok.tabs.labels": @YES, @"larptok.glass.compact": @YES,
         @"larptok.glass.width": @0.766, @"larptok.glass.height": @50, @"larptok.glass.border": @YES,
-        @"larptok.glass.tint": @0.18, @"larptok.glass.highlight": @0.24, @"larptok.glass.color": @0xffffff
+        @"larptok.glass.fade": @0.85, @"larptok.glass.tint": @0.18, @"larptok.glass.highlight": @0.24, @"larptok.glass.color": @0xffffff
     }];
     readStyle();
     extendVideo();

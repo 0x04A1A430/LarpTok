@@ -70,6 +70,7 @@ private struct LTBarStyle: Equatable {
     var width = 0.766
     var height = 50.0
     var lift = 0.0
+    var fade = 0.85
     var tint = 0.18
     var highlight = 0.24
     var border = true
@@ -88,6 +89,7 @@ struct LTTabEditor: View {
     @AppStorage("larptok.glass.width") private var width = 0.766
     @AppStorage("larptok.glass.height") private var height = 50.0
     @AppStorage("larptok.glass.lift") private var lift = 0.0
+    @AppStorage("larptok.glass.fade") private var fade = 0.85
     @AppStorage("larptok.glass.tint") private var tint = 0.18
     @AppStorage("larptok.glass.highlight") private var highlight = 0.24
     @AppStorage("larptok.glass.border") private var border = true
@@ -97,7 +99,7 @@ struct LTTabEditor: View {
     @Environment(\.verticalSizeClass) private var verticalSize
 
     private var style: LTBarStyle {
-        LTBarStyle(width: width, height: height, lift: lift, tint: tint, highlight: highlight,
+        LTBarStyle(width: width, height: height, lift: lift, fade: fade, tint: tint, highlight: highlight,
                    border: border, compact: compact)
     }
 
@@ -107,6 +109,7 @@ struct LTTabEditor: View {
             width = value.width
             height = value.height
             lift = value.lift
+            fade = value.fade
             tint = value.tint
             highlight = value.highlight
             border = value.border
@@ -177,6 +180,7 @@ struct LTTabEditor: View {
                         get: { LTPalette.rgb(color) },
                         set: { if let rgb = LTPalette.components($0) { color = rgb } }
                     ), supportsOpacity: false)
+                    adjustment(text("Размытие к нижнему краю", "Bottom blur"), $fade, in: 0...1, step: 0.05, percent: true)
                     adjustment(text("Затемнение", "Dimming"), $tint, in: 0...0.75, step: 0.01, percent: true)
                     adjustment(text("Подсветка вкладки", "Tab highlight"), $highlight, in: 0...0.5, step: 0.01, percent: true)
                     Toggle(text("Контур", "Outline"), isOn: $border)
@@ -325,6 +329,12 @@ private struct LTBarSample: View {
                                startPoint: .leading, endPoint: .trailing)
                 LinearGradient(colors: [.black.opacity(0.48), .clear, .black.opacity(0.25)],
                                startPoint: .top, endPoint: .bottom)
+                if !light && !reduceTransparency && style.fade > 0 && !indices.isEmpty {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask(LinearGradient(colors: [.clear, .black.opacity(style.fade)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .frame(height: 83).allowsHitTesting(false)
+                }
                 header(indices)
                 if indices.isEmpty {
                     Button(text("Показать все вкладки", "Show all tabs")) {

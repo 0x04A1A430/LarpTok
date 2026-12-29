@@ -86,7 +86,7 @@ jobs:
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 -D LT_CI build/RunNumber.swift \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit -framework CoreMedia \
-            -framework CoreText -framework Photos -framework PhotosUI -framework LocalAuthentication -framework UniformTypeIdentifiers -framework QuickLook Sources/*/*.swift build/*.o
+            -framework CoreText -framework Photos -framework PhotosUI -framework LocalAuthentication -framework UniformTypeIdentifiers -framework QuickLook -framework QuartzCore Sources/*/*.swift build/*.o
           xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib
           cd build

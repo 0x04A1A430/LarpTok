@@ -7,7 +7,8 @@
 #import "../Feed/UploadDate.h"
 extern void LTInstallSharePanel(void);
 extern void LTInstallEmbedLinks(void);
-extern void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post);
+extern void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post,
+                              NSMutableDictionary *variants);
 
 static NSString *textValue(id model, NSString *field) {
     id value = LTObject(model, field);
@@ -46,7 +47,8 @@ static void addItems(UIAlertController *sheet, NSArray *keys, LTCommands *comman
     }
 }
 
-static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDictionary *titles) {
+static LTCommands *buildActions(UIViewController *presenter, id post, NSMutableDictionary *titles,
+                                NSMutableDictionary *variants) {
     BOOL en = [[NSUserDefaults.standardUserDefaults stringForKey:@"larptok.selected_language"] isEqual:@"en"];
     id author = LTObject(post, @"author"), music = LTObject(post, @"music");
     id stats = LTObject(post, @"statistics");
@@ -69,7 +71,7 @@ static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDi
     NSString *title = textValue(music, @"musicName");
     if (title) [details addObject:[@"♫ " stringByAppendingString:title]];
     LTCommands *commands = [NSMutableDictionary dictionary];
-    if (post) LTAddMediaActions(commands, titles, presenter, post);
+    if (post) LTAddMediaActions(commands, titles, presenter, post, variants);
     copyAction(commands, @"hideCaption", caption);
     NSDictionary *embed = LTEnabled(@"media.embedLinks") ? LTPlayerItem(videoURL, textValue(post, @"itemID")) : nil;
     if (embed) {
@@ -116,6 +118,139 @@ static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDi
     return commands;
 }
 
+static LTCommands *postActions(UIViewController *presenter, id post, NSMutableDictionary *titles) {
+    return buildActions(presenter, post, titles, nil);
+}
+
+extern UIViewController *LTActiveFeed(void);
+
+static id feedPost(UIViewController *page) {
+    UIWindow *window = page.viewIfLoaded.window;
+    if (!window.isKeyWindow) return nil;
+    Class model = NSClassFromString(@"AWEAwemeModel");
+    id post = LTDisplayedPost(page, model);
+    if (post) return post;
+    if (![page isKindOfClass:NSClassFromString(@"AWEFeedContainerViewController")]) return nil;
+    for (NSString *name in @[@"currentFeedVC", @"currentViewController"]) {
+        UIViewController *child = LTObject(page, name);
+        if (![child isKindOfClass:UIViewController.class] || child.viewIfLoaded.window != window) continue;
+        post = LTDisplayedPost(child, model);
+        if (post) return post;
+    }
+    UIViewController *feed = LTActiveFeed();
+    if (![feed.viewIfLoaded isDescendantOfView:page.viewIfLoaded] || !LTFlag(feed, @"isCurrentFeedVCEqualsSelf")) return nil;
+    return LTDisplayedPost(feed, model);
+}
+
+@interface LTDownloadButton : UIButton
+@property(nonatomic, copy) id (^resolve)(void);
+@property(nonatomic, weak) id pressed;
+@end
+
+static NSArray<UIMenuElement *> *feedItems(LTDownloadButton *button) {
+    UIWindow *window = button.window;
+    id post = button.pressed;
+    if (!window.isKeyWindow || !post || button.resolve() != post) post = nil;
+    UIViewController *presenter = window ? LTTopController(window) : nil;
+    NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+    NSMutableDictionary *variants = [NSMutableDictionary dictionary];
+    LTCommands *commands = post && presenter ? buildActions(presenter, post, titles, variants) : nil;
+    LTRecord(@"post.read", post ? 1 : 0);
+    if (LTFlag(post, @"isStory") || LTFlag(post, @"isTikTokStory")) LTRecord(@"story.actions", 1);
+    NSMutableArray *sections = [NSMutableArray array];
+    __weak LTDownloadButton *anchor = button;
+    __weak id weakPost = post;
+    for (NSString *group in LTMenuGroups(NO)) {
+        NSArray *items = LTVisibleItems(NO, group, commands);
+        if (!items.count) continue;
+        NSMutableArray *actions = [NSMutableArray array];
+        for (NSString *key in items) {
+            NSArray *choices = variants[key];
+            NSMutableArray *children = choices.count ? [NSMutableArray array] : actions;
+            for (NSString *item in choices.count ? choices : @[key]) {
+                NSString *title = titles[item] ?: LTMenuTitle(key);
+                [children addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
+                    // A native menu may outlive the controller or its current post.
+                    LTDownloadButton *source = anchor;
+                    id model = weakPost;
+                    if (!source.window.isKeyWindow || !model || model != source.resolve() || !LTMenuVisible(NO, key)) return;
+                    UIViewController *top = LTTopController(source.window);
+                    if (!top || top.isBeingDismissed) return;
+                    LTCommands *fresh = buildActions(top, model, [NSMutableDictionary dictionary],
+                        [item isEqual:key] ? nil : [NSMutableDictionary dictionary]);
+                    LTPostCommand run = fresh[item];
+                    if (run) run();
+                }]];
+            }
+            if (choices.count) [actions addObject:[UIMenu menuWithTitle:titles[key] ?: LTMenuTitle(key) children:children]];
+        }
+        BOOL submenu = LTMenuSubmenu(NO, group);
+        [sections addObject:[UIMenu menuWithTitle:submenu ? LTMenuTitle(group) : @"" image:nil identifier:nil
+            options:submenu ? 0 : UIMenuOptionsDisplayInline children:actions]];
+    }
+    if (!sections.count) {
+        NSString *title = post ? LTTitle(@"Нет доступных действий", @"No available actions")
+                               : LTTitle(@"Медиа недоступно или уже сменилось", @"Media unavailable or changed");
+        UIAction *empty = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {}];
+        empty.attributes = UIMenuElementAttributesDisabled;
+        [sections addObject:empty];
+    }
+    return sections;
+}
+
+@implementation LTDownloadButton
+- (void)prepareTap {
+    // UIKit decides between tap and hold on touch-down. Check availability here,
+    // never on feed layout or scrolling. A photo post may lack a video shortcut.
+    id post = self.resolve();
+    self.pressed = post;
+    UIViewController *top = post && LTQuickPreference() ? LTTopController(self.window) : nil;
+    BOOL show = !top || !LTQuickItem(postActions(top, post, [NSMutableDictionary dictionary]));
+    if (self.showsMenuAsPrimaryAction != show) self.showsMenuAsPrimaryAction = show;
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (hit == self && event.type == UIEventTypeTouches) [self prepareTap];
+    return hit;
+}
+
+- (BOOL)accessibilityActivate {
+    [self prepareTap];
+    return [super accessibilityActivate];
+}
+
+- (void)runQuick {
+    id post = self.pressed;
+    if (self.showsMenuAsPrimaryAction || !self.window.isKeyWindow || !post || post != self.resolve()) return;
+    UIViewController *top = LTTopController(self.window);
+    if (!top || top.isBeingDismissed) return;
+    LTCommands *commands = postActions(top, post, [NSMutableDictionary dictionary]);
+    NSString *key = LTQuickItem(commands);
+    if (key) commands[key]();
+}
+@end
+
+UIButton *LTPostButton(id (^resolve)(void)) {
+    LTDownloadButton *button = [LTDownloadButton new];
+    button.resolve = resolve;
+    __weak LTDownloadButton *anchor = button;
+    UIDeferredMenuElement *items = [UIDeferredMenuElement elementWithUncachedProvider:
+        ^(void (^completion)(NSArray<UIMenuElement *> *)) {
+            completion(feedItems(anchor));
+        }];
+    button.menu = [UIMenu menuWithChildren:@[items]];
+    button.showsMenuAsPrimaryAction = YES;
+    button.accessibilityHint = LTTitle(@"Удерживайте для полного меню", @"Hold for the full menu");
+    [button addTarget:button action:@selector(runQuick) forControlEvents:UIControlEventPrimaryActionTriggered];
+    return button;
+}
+
+UIButton *LTFeedPostButton(UIViewController *page) {
+    __weak UIViewController *source = page;
+    return LTPostButton(^id{ return feedPost(source); });
+}
+
 static void presentGroup(UIViewController *presenter, NSString *group, NSArray *items, LTCommands *commands, NSDictionary *titles) {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTMenuTitle(group)
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -132,7 +267,7 @@ NSArray<UIAction *> *LTPanelActions(UIViewController *panel, id post) {
     for (NSString *group in LTMenuGroups(YES)) {
         NSArray *items = LTVisibleItems(YES, group, available);
         if (!items.count) continue;
-        BOOL submenu = [NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(YES, [@"sub." stringByAppendingString:group])];
+        BOOL submenu = LTMenuSubmenu(YES, group);
         for (NSString *key in submenu ? @[group] : items) {
             NSString *title = titles[key] ?: LTMenuTitle(key);
             [actions addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
@@ -165,7 +300,7 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
     for (NSString *group in LTMenuGroups(panel)) {
         NSArray *items = LTVisibleItems(panel, group, commands);
         if (!items.count) continue;
-        if (![NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(panel, [@"sub." stringByAppendingString:group])]) {
+        if (!LTMenuSubmenu(panel, group)) {
             addItems(sheet, items, commands, titles);
             continue;
         }
@@ -187,17 +322,11 @@ void LTInstallPost(void) {
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTMenuEditor" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { LTShowMenuEditor([note.object isEqual:@"panel"]); }];
-    __block __weak UIViewController *visibleFeed;
-    LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
-        UIViewController *controller = owner;
-        if (controller.viewIfLoaded.window) visibleFeed = controller;
-    });
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTCurrentPost" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            UIViewController *feed = visibleFeed;
+            UIViewController *feed = LTActiveFeed();
             UIViewController *presenter = LTTopController(feed.viewIfLoaded.window);
-            id post = feed.viewIfLoaded.window && LTFlag(feed, @"isCurrentFeedVCEqualsSelf")
-                ? LTObject(feed, @"currentAweme") : nil;
+            id post = feedPost(feed);
             LTRecord(@"post.read", post ? 1 : 0);
             if (presenter) LTShowPost(presenter, post, [note.object isEqual:@"tap"], NO);
         }];
