@@ -70,15 +70,20 @@ struct LTMenuLabel: View {
     }
 
     var body: some View {
-        let title = Text(ltLabel: route.title, match: match).font(.body.weight(.medium)).foregroundColor(.primary)
+        let title = Text(ltLabel: route.title, match: match).font(.body.weight(shortcut ? .semibold : .regular)).foregroundColor(.primary)
         let value = detail.map { Text($0).font(.subheadline).foregroundColor(.secondary) }
         Group {
             if shortcut {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
                     title
                     Text(detail ?? text("Открыть", "Open"))
                         .font(.subheadline.weight(.semibold)).monospacedDigit()
                         .foregroundStyle(highlighted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background {
+                            if highlighted { Capsule().fill(.tint).opacity(0.10) }
+                            else { Capsule().fill(Color.primary.opacity(0.055)) }
+                        }
                 }
             } else if size >= .xxLarge {
                 VStack(alignment: .leading, spacing: 4) {

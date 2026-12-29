@@ -14,7 +14,7 @@ public func presentLarpTokMenu(_ window: UIWindow) {
     let menu = LarpTokMenuHost(rootView: LarpTokMenu())
     menu.modalPresentationStyle = .pageSheet
     menu.sheetPresentationController?.prefersGrabberVisible = true
-    menu.sheetPresentationController?.preferredCornerRadius = 30
+    menu.sheetPresentationController?.preferredCornerRadius = 22
     presenter.present(menu, animated: true) {
         if menu.viewIfLoaded?.window != nil {
             NotificationCenter.default.post(name: Notification.Name("LTMenuShown"), object: nil)
@@ -70,7 +70,7 @@ private struct LarpTokMenu: View {
         NavigationView {
             VStack(spacing: 0) {
                 header
-                search.padding(.horizontal, 16).padding(.bottom, 12)
+                search.padding(.horizontal, 16).padding(.bottom, 4)
                 GeometryReader { bounds in
                     directory(width: bounds.size.width)
                 }
@@ -82,6 +82,9 @@ private struct LarpTokMenu: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .listStyle(.insetGrouped)
+        .textCase(nil)
+        .font(.body)
         .environment(\.defaultMinListRowHeight, compact ? 44 : 52)
         .tint(LTPalette.color(accent))
         .preferredColorScheme(theme == "system" ? nil : (theme == "dark" ? .dark : .light))
@@ -90,12 +93,12 @@ private struct LarpTokMenu: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text("LarpTok").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text("LarpTok").font(.title.weight(.bold)).tracking(-0.5).accessibilityAddTraits(.isHeader)
             Spacer()
             Button(text("Готово", "Done")) { presentation.wrappedValue.dismiss() }
                 .font(.body.weight(.semibold)).frame(minHeight: 44).contentShape(Rectangle())
         }
-        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 10)
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
     }
 
     private var search: some View {
@@ -210,7 +213,7 @@ private struct LarpTokMenu: View {
                     results(groups, lookup: lookup)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 32)
+            .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 32)
         }
         .id(term)
     }
@@ -253,7 +256,7 @@ private struct LarpTokMenu: View {
             LTSectionHeading(title: group.title).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(group.routes) { route in
-                    if route.id != group.routes.first?.id { Divider().padding(.leading, 16) }
+                    if route.id != group.routes.first?.id { Divider().opacity(0.55).padding(.horizontal, 16) }
                     link(route, lookup: lookup)
                     if !term.isEmpty {
                         ForEach(route.keys, id: \.self) { key in
@@ -277,7 +280,7 @@ private struct LarpTokMenu: View {
                     .background(Color.primary.opacity(0.035))
             }
             ForEach(options) { option in
-                Divider().padding(.leading, 16)
+                Divider().opacity(0.55).padding(.horizontal, 16)
                 LTOptionSwitch(option: option, match: term)
                     .padding(.horizontal, 16).padding(.vertical, 6)
                     .frame(minHeight: 52)
@@ -350,7 +353,6 @@ private struct LTDetail: View {
     var body: some View {
         content
             .textCase(nil)
-            .listStyle(.insetGrouped)
             .navigationBarHidden(false)
             .navigationTitle(route.title)
             .navigationBarTitleDisplayMode(.inline)

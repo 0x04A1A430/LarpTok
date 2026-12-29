@@ -34,7 +34,8 @@ struct LTCountries: View {
         }
 
         return Form {
-            Section(footer: Text(text("Пустой список отключает фильтр. Посты без кода страны остаются.",
+            Section(header: LTSectionHeading(title: text("Режим фильтра", "Filter mode")),
+                    footer: Text(text("Пустой список отключает фильтр. Посты без кода страны остаются.",
                                       "An empty list disables this filter. Posts without a country stay visible."))) {
                 Picker(text("Режим", "Mode"), selection: $onlySelected) {
                     Text(text("Скрывать", "Hide")).tag(false)
@@ -59,13 +60,26 @@ struct LTCountries: View {
                         if !updated.insert(code).inserted { updated.remove(code) }
                         raw = updated.sorted().joined(separator: "\n")
                     } label: {
-                        HStack {
-                            Text(ltLabel: country.name, match: term).foregroundColor(.primary)
-                            Spacer()
-                            Text(ltLabel: code, match: term).font(.footnote.monospaced()).foregroundColor(.secondary)
-                            if codes.contains(code) { Text(text("Выбрано", "Selected")).font(.caption.bold()) }
+                        HStack(spacing: 12) {
+                            Text(ltLabel: code, match: term)
+                                .font(.subheadline.monospaced().weight(.medium))
+                                .foregroundColor(.secondary)
+                                .fixedSize()
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(ltLabel: country.name, match: term)
+                                    .foregroundColor(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if codes.contains(code) {
+                                    Text(text("Выбрано", "Selected")).font(.footnote.weight(.medium))
+                                }
+                            }
                         }
+                        .multilineTextAlignment(.leading)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityAddTraits(codes.contains(code) ? .isSelected : [])
                 }
             }
         }

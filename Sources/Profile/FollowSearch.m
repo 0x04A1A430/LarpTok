@@ -196,8 +196,7 @@ static void updateSearch(UIViewController *page) {
             search.hasDirector = search.director != nil;
             search.account = viewerID();
             search.rows = LTLoadedFollowRows(source);
-            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:search];
-            nav.modalPresentationStyle = UIModalPresentationPageSheet;
+            UINavigationController *nav = LTMenuNavigation(search, NO);
             [source presentViewController:nav animated:YES completion:nil];
             LTRecord(@"profile.followSearch", 1);
         }];

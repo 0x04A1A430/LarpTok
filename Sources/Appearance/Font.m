@@ -97,6 +97,7 @@ static void notice(NSString *text) {
     if (path.section == 0) {
         cell.textLabel.text = self.title;
         UISwitch *toggle = [UISwitch new];
+        toggle.onTintColor = self.navigationController.view.tintColor;
         toggle.on = [NSUserDefaults.standardUserDefaults boolForKey:enabledKey];
         [toggle addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = toggle;
@@ -218,7 +219,7 @@ void LTInstallFont(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTFont" object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) {
             LTFontPicker *picker = [[LTFontPicker alloc] initWithStyle:UITableViewStyleInsetGrouped];
-            [LTTopController(nil) presentViewController:[[UINavigationController alloc] initWithRootViewController:picker]
+            [LTTopController(nil) presentViewController:LTMenuNavigation(picker, NO)
                                               animated:YES completion:nil];
         }];
     NSString *name = [prefs stringForKey:choiceKey];

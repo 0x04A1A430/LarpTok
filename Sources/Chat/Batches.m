@@ -319,6 +319,6 @@ void LTInstallBatches(void) {
             UIViewController *top = LTTopController(nil);
             if (!top.viewIfLoaded.window.isKeyWindow || top.presentedViewController) return;
             LTBatchList *list = [[LTBatchList alloc] initWithStyle:UITableViewStyleInsetGrouped];
-            [top presentViewController:[[UINavigationController alloc] initWithRootViewController:list] animated:YES completion:nil];
+            [top presentViewController:LTMenuNavigation(list, NO) animated:YES completion:nil];
         }];
 }

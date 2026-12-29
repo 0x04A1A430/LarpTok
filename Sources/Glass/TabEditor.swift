@@ -131,7 +131,8 @@ struct LTTabEditor: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                 Spacer()
-                Text(label).monospacedDigit().foregroundColor(.secondary)
+                Text(label).font(.subheadline.weight(.medium)).monospacedDigit()
+                    .foregroundColor(.secondary).fixedSize(horizontal: true, vertical: false)
             }
             .accessibilityHidden(true)
             Slider(value: binding, in: range, step: step)
@@ -284,7 +285,8 @@ private struct LTBarSample: View {
                 Button {
                     withAnimation(reduceMotion || lowPower ? nil : .easeInOut(duration: 0.18)) { selected = index }
                 } label: {
-                    Text(titles[index]).font(.system(size: 12, weight: active == index ? .bold : .medium))
+                    Text(titles[index]).font(.caption.weight(active == index ? .bold : .medium))
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .foregroundColor(.white.opacity(active == index ? 1 : 0.88))
                         .lineLimit(1).minimumScaleFactor(0.72)
                         .frame(maxWidth: 60, maxHeight: .infinity)
@@ -328,7 +330,7 @@ private struct LTBarSample: View {
                     Button(text("Показать все вкладки", "Show all tabs")) {
                         restore(Array(LTTabOrder.types.indices))
                     }
-                    .buttonStyle(.bordered).tint(.white).padding(.bottom, 26)
+                    .buttonStyle(.borderedProminent).padding(.bottom, 26)
                 } else {
                     bar(indices, width: bounds.size.width)
                 }

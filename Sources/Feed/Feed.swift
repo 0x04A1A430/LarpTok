@@ -104,6 +104,7 @@ private struct LTFeedSettings: View {
     @AppStorage("larptok.feed.countries") private var countries = ""
     @AppStorage("larptok.feed.onlySelected") private var onlySelected = false
     @State private var showReset = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var stats = LTFeedStats.shared
 
     private func resetContent() {
@@ -130,9 +131,20 @@ private struct LTFeedSettings: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.subheadline).foregroundColor(.secondary)
             Text(count.formatted()).font(.title2.weight(.semibold)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var sessionMetrics: some View {
+        let checked = metric(text("Проверено", "Checked"), stats.checked)
+        let hidden = metric(text("Скрыто", "Hidden"), stats.hidden)
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 12) { checked; hidden }
+        } else {
+            HStack(spacing: 16) { checked; Divider(); hidden }
+        }
     }
 
     private var summary: some View {
@@ -141,13 +153,8 @@ private struct LTFeedSettings: View {
             Toggle(text("Фильтровать контент", "Filter content"), isOn: $enabled)
             NavigationLink(destination: LTRemovedPosts(text: text)) {
                 if stats.connected {
-                    HStack(spacing: 16) {
-                        metric(text("Проверено", "Checked"), stats.checked)
-                        Divider()
-                        metric(text("Скрыто", "Hidden"), stats.hidden)
-                    }
-                    .padding(.vertical, 6)
-                    .accessibilityHint(text("Статистика за сеанс", "Session statistics"))
+                    sessionMetrics.padding(.vertical, 6)
+                        .accessibilityHint(text("Статистика за сеанс", "Session statistics"))
                 } else {
                     Text(text("Статистика скрытых постов", "Hidden post statistics"))
                 }
@@ -188,7 +195,7 @@ private struct LTFeedSettings: View {
                 NavigationLink(destination: LTCountries(text: text, raw: $countries)) {
                     Text(text("Страны", "Countries"))
                     Spacer()
-                    Text(String(countries.split(separator: "\n").count)).foregroundColor(.secondary)
+                    Text(String(countries.split(separator: "\n").count)).monospacedDigit().foregroundColor(.secondary)
                 }
             }.disabled(!enabled)
             Section(header: LTSectionHeading(title: text("Минимум", "Minimum")),
@@ -253,7 +260,7 @@ private struct LTFeedSettings: View {
                                            soundIDs: soundIDs, raw: list)) {
             Text(title)
             Spacer()
-            Text(String(list.wrappedValue.split(separator: "\n").count)).foregroundColor(.secondary)
+            Text(String(list.wrappedValue.split(separator: "\n").count)).monospacedDigit().foregroundColor(.secondary)
         }
     }
 
@@ -269,6 +276,7 @@ private struct LTFeedSettings: View {
                 }
             ))
             .keyboardType(.numberPad)
+            .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .accessibilityLabel(Text(title))
         }
@@ -330,7 +338,8 @@ private struct LTTerms: View {
 
     var body: some View {
         Form {
-            Section(footer: Text(soundIDs ? text("Числовой ID звука.", "Numeric sound ID.") : authors
+            Section(header: LTSectionHeading(title: editing == nil ? text("Новая запись", "New entry") : text("Изменение записи", "Edit entry")),
+                    footer: Text(soundIDs ? text("Числовой ID звука.", "Numeric sound ID.") : authors
                     ? text("Полное имя или @ник.", "Exact display name or @handle.")
                     : text("Любая часть подписи, без учёта регистра.",
                            "Matches any part of the caption, ignoring case."))) {
@@ -340,6 +349,7 @@ private struct LTTerms: View {
                         .autocapitalization(.none).disableAutocorrection(true)
                         .focused($inputFocused)
                     Button(editing == nil ? text("Добавить", "Add") : text("Сохранить", "Save"), action: add)
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44).layoutPriority(1)
                         .buttonStyle(.borderless).disabled(candidate.isEmpty || error != nil)
                 }
                 if let error = error { Text(error).font(.footnote).foregroundColor(.red) }
@@ -375,9 +385,11 @@ private struct LTTerms: View {
             } label: {
                 HStack {
                     Text(ltLabel: entry, match: term).foregroundColor(.primary)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Text(text("Изменить", "Edit")).font(.footnote)
+                    Text(text("Изменить", "Edit")).font(.footnote.weight(.medium))
                 }
+                .padding(.vertical, 4)
             }
         }
         .onDelete { offsets in

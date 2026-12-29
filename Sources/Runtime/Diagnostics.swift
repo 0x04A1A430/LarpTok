@@ -55,19 +55,67 @@ struct LTDiagnosticView: View {
         }).joined(separator: "\n")
     }
 
+    @State private var query = ""
+    @State private var issuesOnly = false
+    @State private var copied = false
+
+    private func event(_ key: String) -> some View {
+        let count = state.counts[key] ?? 0
+        let label = key.split(separator: " ", maxSplits: 1).last.map(String.init) ?? key
+        let caption: String
+        if count < 0 { caption = text("Недоступно", "Unavailable") }
+        else if key.hasPrefix("[ok]") { caption = text("Успешно", "Success") }
+        else if key.hasPrefix("[error]") { caption = text("Ошибки", "Errors") }
+        else if key.hasPrefix("[cancel]") { caption = text("Отменено", "Cancelled") }
+        else { caption = text("Вызовы", "Calls") }
+        return HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.body).fixedSize(horizontal: false, vertical: true)
+                Text(caption).font(.footnote).foregroundColor(.secondary)
+            }
+            Spacer()
+            if count >= 0 {
+                Text(count.formatted()).monospacedDigit()
+                    .foregroundColor(key.hasPrefix("[error]") && count > 0 ? .red : .secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
     var body: some View {
-        Form {
-            Button(text("Отчёты через API", "API reports")) {
-                NotificationCenter.default.post(name: Notification.Name("LTReportOptions"), object: nil)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keys = state.counts.keys.filter { key in
+            let count = state.counts[key] ?? 0
+            let issue = count < 0 || (key.hasPrefix("[error]") && count > 0)
+            return (!issuesOnly || issue) && (term.isEmpty || key.localizedCaseInsensitiveContains(term))
+        }.sorted()
+        return Form {
+            Section(header: LTSectionHeading(title: text("Отчёт за сеанс", "Session report"))) {
+                Button(text("Отчёты через API", "API reports")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTReportOptions"), object: nil)
+                }
+                Button(copied ? text("Отчёт скопирован", "Report copied") : text("Скопировать отчёт", "Copy report")) {
+                    UIPasteboard.general.string = report
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+                }
             }
-            Button(text("Скопировать отчёт", "Copy report")) { UIPasteboard.general.string = report }
-            Section(header: Text(text("call — вызов · ok — результат · error — ошибка · cancel — отмена",
-                                      "call · ok · error · cancel")),
-                    footer: Text(text("0 — вызовов ещё не было. media.downloaded считает временные файлы, media.photos — сохранённые в Фото.",
-                                      "0 means no calls yet. media.downloaded counts temporary files. media.photos counts saves to Photos."))) {
-                Text(report).font(.system(.footnote, design: .monospaced))
+            Section(header: LTSectionHeading(title: text("События", "Events") + " · " + String(keys.count)),
+                    footer: Text(text("Поиск и фильтр не меняют полный отчёт. Ноль означает, что событие ещё не происходило.",
+                                      "Search and filters leave the full report intact. Zero means no events yet."))) {
+                TextField(text("Найти событие", "Find an event"), text: $query)
+                    .disableAutocorrection(true).textInputAutocapitalization(.never)
+                Toggle(text("Только ошибки и недоступные функции", "Only errors and unavailable features"),
+                       isOn: $issuesOnly)
+                if keys.isEmpty {
+                    Text(text("Нет подходящих событий", "No matching events")).foregroundColor(.secondary)
+                }
+                ForEach(keys, id: \.self) { key in event(key) }
             }
-        }.navigationTitle(text("Диагностика", "Diagnostics"))
+        }
+        .navigationTitle(text("Диагностика", "Diagnostics"))
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { state.setVisible(true) }
         .onDisappear { state.setVisible(false) }
     }

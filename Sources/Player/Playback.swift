@@ -27,24 +27,26 @@ struct LTPlayback: View {
 
     var body: some View {
         Form {
-            Section(header: Text(t("Скорость", "Speed"))) {
+            Section(header: LTSectionHeading(title: t("Скорость", "Speed"))) {
                 Toggle(t("Своя скорость", "Custom playback speed"), isOn: $enabled)
                 Picker(t("Множитель", "Rate"), selection: $rate) {
                     ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3], id: \.self) { value in
-                        Text(String(format: "%g×", value)).tag(value)
+                        Text(String(format: "%g×", value)).monospacedDigit().tag(value)
                     }
                 }.disabled(!enabled)
                 Toggle(t("Запоминать выбор в плеере", "Remember player changes"), isOn: $remember)
                     .disabled(!enabled)
                 Toggle(t("3,0× в меню долгого нажатия", "3.0× in long-press menu"), isOn: $tripleSpeed)
             }
-            Picker(t("После окончания", "At the end"), selection: $end) {
-                Text(t("Как в TikTok", "Use app default")).tag(0)
-                Text(t("Пауза", "Pause")).tag(1)
-                Text(t("Следующий ролик", "Next video")).tag(2)
+            Section(header: LTSectionHeading(title: t("Смена роликов", "Video transitions"))) {
+                Picker(t("После окончания", "At the end"), selection: $end) {
+                    Text(t("Как в TikTok", "Use app default")).tag(0)
+                    Text(t("Пауза", "Pause")).tag(1)
+                    Text(t("Следующий ролик", "Next video")).tag(2)
+                }
+                Toggle(t("Штатная автопрокрутка рекомендаций", "Native For You auto-scroll"), isOn: $nativeScroll)
             }
-            Toggle(t("Штатная автопрокрутка рекомендаций", "Native For You auto-scroll"), isOn: $nativeScroll)
-            Section(header: Text(t("Фоновое воспроизведение", "Background playback")),
+            Section(header: LTSectionHeading(title: t("Фоновое воспроизведение", "Background playback")),
                     footer: Text(t("Автозапуск доступен для поддерживаемых роликов ленты при выключенной блокировке TikTok.",
                                    "Automatic playback requires a supported feed video and TikTok lock turned off."))) {
                 Toggle(t("Сохранять включённый PiP", "Keep picture in picture enabled"), isOn: $alwaysPip)
@@ -54,7 +56,7 @@ struct LTPlayback: View {
                     .disabled(backgroundAudio)
                 Toggle(t("Звук в фоне и при блокировке", "Audio in background and on lock"), isOn: $backgroundAudio)
             }
-            Section(header: Text(t("Жесты", "Gestures"))) {
+            Section(header: LTSectionHeading(title: t("Жесты", "Gestures"))) {
                 Toggle(t("Отключить лайк двойным тапом", "Disable double-tap likes"), isOn: $doubleTap)
                 Toggle(t("Отключить горизонтальные свайпы в ленте", "Disable horizontal feed swipes"), isOn: $swipe)
             }

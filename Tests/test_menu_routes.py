@@ -6,6 +6,28 @@ SOURCES = Path(__file__).resolve().parents[1] / "Sources"
 
 
 class MenuRoutesTests(unittest.TestCase):
+    def test_native_panels_share_local_navigation_style(self):
+        factory = SOURCES / "Menu/Style.m"
+        style = factory.read_text(encoding="utf-8")
+        self.assertIn('@"larptok.theme"', style)
+        self.assertIn('@"LTMenuColors"', style)
+        self.assertNotIn(" appearance]", style)
+        self.assertNotIn("window.tintColor", style)
+        for path in SOURCES.glob("*/*.m"):
+            if path != factory:
+                with self.subTest(path=path.name):
+                    self.assertNotIn("[[UINavigationController alloc] initWithRootViewController:",
+                                     path.read_text(encoding="utf-8"))
+
+    def test_shortcut_defaults_are_available_and_unique(self):
+        routes = (SOURCES / "Menu/Routes.swift").read_text(encoding="utf-8")
+        menu = (SOURCES / "Menu/Menu.swift").read_text(encoding="utf-8")
+        defaults = re.search(r'var shortcuts = "([^"]+)"', menu).group(1).split(",")
+        keys = re.findall(r'keys:\s*\[\s*"([^"]+)"', routes)
+        self.assertEqual(keys[:2], defaults)
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("elements.media", keys[2:])
+
     def test_quick_access_and_category_identifiers(self):
         routes = (SOURCES / "Menu/Routes.swift").read_text(encoding="utf-8")
         groups = routes.split("Self(title:")[1:]

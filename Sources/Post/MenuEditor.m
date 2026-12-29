@@ -59,6 +59,7 @@
         cell.editingAccessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (path.section > 1) {
         UISwitch *toggle = [UISwitch new];
+        toggle.onTintColor = self.navigationController.view.tintColor;
         toggle.accessibilityIdentifier = key;
         toggle.on = path.row ? LTMenuVisible(self.panel, key) : [NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(self.panel, key)];
         [toggle addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
@@ -123,6 +124,6 @@
 void LTShowMenuEditor(BOOL panel) {
     LTPostMenuEditor *editor = [[LTPostMenuEditor alloc] initWithStyle:UITableViewStyleInsetGrouped];
     editor.panel = panel;
-    [LTTopController(nil) presentViewController:[[UINavigationController alloc] initWithRootViewController:editor]
+    [LTTopController(nil) presentViewController:LTMenuNavigation(editor, NO)
                                      animated:YES completion:nil];
 }

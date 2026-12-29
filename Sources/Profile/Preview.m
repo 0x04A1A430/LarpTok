@@ -144,7 +144,6 @@ void LTShowProfilePreview(UIViewController *presenter, id user) {
         if ([value isKindOfClass:NSNumber.class]) snapshot[field] = value;
     }
     editor.original = snapshot;
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:editor];
-    nav.view.tintColor = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
+    UINavigationController *nav = LTMenuNavigation(editor, NO);
     [presenter presentViewController:nav animated:YES completion:nil];
 }

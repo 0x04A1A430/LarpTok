@@ -1,5 +1,12 @@
 import SwiftUI
 
+@objc(LTMenuColors)
+final class LTMenuColors: NSObject {
+    @objc static var accent: UIColor {
+        UIColor(LTPalette.color(UserDefaults.standard.string(forKey: "larptok.accent") ?? "default"))
+    }
+}
+
 enum LTPalette {
     static let brand = rgb(0xFE2C55)
 

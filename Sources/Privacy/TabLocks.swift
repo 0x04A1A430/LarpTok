@@ -22,12 +22,12 @@ struct LTTabLocks: View {
                                       "Only your own profile is affected. Select tabs below."))) {
                 Toggle(text("Защита вкладок", "Protect tabs"), isOn: secured("tabs", $enabled))
             }
-            Section(header: Text(text("Вкладки", "Tabs"))) {
+            Section(header: LTSectionHeading(title: text("Вкладки", "Tabs"))) {
                 Toggle(text("Избранное", "Saved"), isOn: secured("saved", $saved))
                 Toggle(text("Понравившиеся", "Liked"), isOn: secured("liked", $liked))
                 Toggle(text("Только я", "Private"), isOn: secured("private", $personal))
             }.disabled(!enabled)
-            Section(header: Text(text("Повторная блокировка", "Lock again"))) {
+            Section(header: LTSectionHeading(title: text("Повторная блокировка", "Lock again"))) {
                 Picker(text("После выхода", "After leaving"), selection: secured("delay", $delay)) {
                     Text(text("Сразу", "Immediately")).tag(0)
                     Text(text("Через минуту", "After 1 minute")).tag(60)

@@ -67,6 +67,7 @@
     NSString *key = [self key:index];
     if (!index.row) {
         UISwitch *toggle = [UISwitch new];
+        toggle.onTintColor = self.navigationController.view.tintColor;
         toggle.on = [prefs boolForKey:key];
         toggle.accessibilityIdentifier = key;
         [toggle addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
@@ -121,5 +122,5 @@
 void LTShowBudget(UIViewController *presenter) {
     LTFlushUsage();
     LTLimitController *page = [[LTLimitController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    [presenter presentViewController:[[UINavigationController alloc] initWithRootViewController:page] animated:YES completion:nil];
+    [presenter presentViewController:LTMenuNavigation(page, NO) animated:YES completion:nil];
 }

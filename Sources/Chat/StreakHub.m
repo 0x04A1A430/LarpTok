@@ -267,5 +267,5 @@ void LTShowStreakHub(void) {
     UIViewController *top = LTTopController(nil);
     if (!top.viewIfLoaded.window.isKeyWindow || [top isKindOfClass:UIAlertController.class]) return;
     LTStreakHubController *hub = [[LTStreakHubController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    [top presentViewController:[[UINavigationController alloc] initWithRootViewController:hub] animated:YES completion:nil];
+    [top presentViewController:LTMenuNavigation(hub, NO) animated:YES completion:nil];
 }

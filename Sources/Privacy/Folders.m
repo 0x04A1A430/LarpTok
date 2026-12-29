@@ -249,7 +249,7 @@ static void updateFolders(UIViewController *page) {
             LTFolders *list = [[LTFolders alloc] initWithStyle:UITableViewStyleInsetGrouped];
             list.key = key;
             list.source = section;
-            UINavigationController *panel = [[UINavigationController alloc] initWithRootViewController:list];
+            UINavigationController *panel = LTMenuNavigation(list, YES);
             folderPanel = panel;
             [page addChildViewController:panel];
             panel.view.translatesAutoresizingMaskIntoConstraints = NO;

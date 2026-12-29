@@ -96,10 +96,26 @@ static void removeClip(NSURL *url) {
 - (UIButton *)button:(NSString *)title action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
-    button.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    button.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    button.titleLabel.numberOfLines = 0;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    CGFloat height = LTEnabled(@"menu.compact") ? 44 : 52;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:height].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
+}
+
+static UIStackView *voiceCard(NSArray<UIView *> *items, CGFloat spacing) {
+    UIStackView *card = [[UIStackView alloc] initWithArrangedSubviews:items];
+    card.axis = UILayoutConstraintAxisVertical;
+    card.spacing = spacing;
+    card.layoutMarginsRelativeArrangement = YES;
+    card.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(spacing, 16, spacing, 16);
+    card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    NSNumber *radius = [NSUserDefaults.standardUserDefaults objectForKey:@"larptok.menu.radius"];
+    card.layer.cornerRadius = radius ? MIN(24, MAX(0, radius.doubleValue)) : 12;
+    return card;
 }
 
 - (void)pauseForBackground:(NSNotification *)note {
@@ -126,6 +142,8 @@ static void removeClip(NSURL *url) {
     self.share = [self button:LTTitle(@"Экспорт M4A", @"Export M4A") action:@selector(exportFile)];
     UIButton *copy = [self button:LTTitle(@"Скопировать M4A на 2 минуты", @"Copy M4A for 2 minutes") action:@selector(copyAudio)];
     self.status = [UILabel new];
+    self.status.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.status.adjustsFontForContentSizeCategory = YES;
     self.times = [UILabel new];
     self.times.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
     self.times.numberOfLines = self.status.numberOfLines = 0;
@@ -144,11 +162,14 @@ static void removeClip(NSURL *url) {
     self.rate.accessibilityLabel = LTTitle(@"Скорость", @"Speed");
     self.effect.accessibilityLabel = LTTitle(@"Эффект", @"Effect");
     UIButton *reset = [self button:LTTitle(@"Сбросить изменения", @"Reset edits") action:@selector(resetEdits)];
-    self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[
+    UIStackView *trim = voiceCard(@[
         [self.start row:LTTitle(@"Начало", @"Start")], [self.end row:LTTitle(@"Конец", @"End")],
-        self.rate, self.effect, self.times, reset, self.preview, copy, self.share]];
+        self.rate, self.effect, self.times], 14);
+    UIStackView *actions = voiceCard(@[self.preview, self.share, copy, reset], 0);
+    self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[trim, actions]];
     self.controls.hidden = YES;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.record, self.photos, self.selectFile, self.status, self.controls]];
+    UIStackView *sources = voiceCard(@[self.record, self.photos, self.selectFile], 0);
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[sources, self.status, self.controls]];
     stack.axis = self.controls.axis = UILayoutConstraintAxisVertical;
     stack.spacing = self.controls.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -487,7 +508,7 @@ static void openEditor(UIView *source) {
         ([top isKindOfClass:UINavigationController.class] &&
          [((UINavigationController *)top).topViewController isKindOfClass:LTVoiceEditor.class])) return;
     LTVoiceEditor *editor = [LTVoiceEditor new];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:editor];
+    UINavigationController *nav = LTMenuNavigation(editor, NO);
     [top presentViewController:nav animated:YES completion:nil];
 }
 

@@ -28,10 +28,10 @@ struct LTGlassAreas: View {
                                       "Turn off to restore TikTok defaults. Some changes require reopening the app."))) {
                 Toggle(text("Настроить Liquid Glass", "Customize Liquid Glass"), isOn: $enabled)
             }
-            Section {
+            Section(header: LTSectionHeading(title: text("Где применять эффект", "Where to use glass"))) {
                 ForEach(groups) { option in LTOptionSwitch(option: option) }
             }.disabled(!enabled)
-            Section {
+            Section(header: LTSectionHeading(title: text("Все разделы", "All sections"))) {
                 Button(text("Включить всё", "Enable all")) { selectAll(true) }
                 Button(text("Выключить всё", "Disable all")) { selectAll(false) }
             }.disabled(!enabled)

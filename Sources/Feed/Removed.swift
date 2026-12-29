@@ -40,14 +40,15 @@ struct LTRemovedPosts: View {
         let visible = ranked.filter { showAll || counts[$0.key, default: 0] > 0 }
         return List {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(text("Скрыто за всё время", "Hidden all time")).foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(text("Скрыто за всё время", "Hidden all time")).font(.subheadline).foregroundColor(.secondary)
                     Text(total.formatted()).font(.largeTitle.bold()).monospacedDigit()
-                        .foregroundStyle(.tint)
-                    Divider().padding(.vertical, 4)
-                    row(text("Проверено за сеанс", "Checked this session"), stats.checked)
-                    row(text("Скрыто за сеанс", "Hidden this session"), stats.hidden)
-                }.padding(.vertical, 8)
+                        .foregroundStyle(.tint).lineLimit(1).minimumScaleFactor(0.65)
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                row(text("Проверено за сеанс", "Checked this session"), stats.checked)
+                row(text("Скрыто за сеанс", "Hidden this session"), stats.hidden)
             }
             Section(header: LTSectionHeading(title: text("Причины скрытия", "Reasons")),
                     footer: Text(text("Один пост может совпасть с несколькими правилами. В итог он попадает один раз.",
