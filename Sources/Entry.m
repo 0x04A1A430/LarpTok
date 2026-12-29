@@ -1,4 +1,5 @@
 #import "Runtime.h"
+#import "Runtime/Host.h"
 
 extern void LTPresentMenu(UIWindow *window);
 extern void LTInstallAccountRow(void);
@@ -76,6 +77,8 @@ static void LTAttach(UIWindow *window) {
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        NSBundle *bundle = NSBundle.mainBundle;
+        if (!LTIsTikTokHost(bundle.bundlePath, bundle.infoDictionary)) return;
         LTInstallDiagnostics();
         LTInstallAppLock();
         LTInstallFeed();

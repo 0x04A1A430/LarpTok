@@ -1,8 +1,14 @@
 #import "../Sources/Runtime/SelfChecks.h"
+#import "../Sources/Runtime/Host.h"
 #include <assert.h>
 
 int main(void) {
     @autoreleasepool {
+        NSDictionary *host = @{@"CFBundleExecutable": @"TikTok"};
+        assert(LTIsTikTokHost(@"/Payload/TikTok.app", host));
+        assert(!LTIsTikTokHost(@"/Payload/TikTok.app/PlugIns/Widget.appex", host));
+        assert(!LTIsTikTokHost(@"Other.app", @{@"CFBundleExecutable": @"Other"}));
+        assert(!LTIsTikTokHost(@"TikTok.app", @{@"CFBundleExecutable": @"TikTok", @"NSExtension": @{}}));
         NSString *names = @"feed.ads feed.shared feed.words feed.authors feed.countries feed.ranges feed.reposts feed.refresh "
                            @"glass.layout glass.icons glass.switch glass.visibility glass.video "
                            @"chat.lock chat.session chat.receipts chat.streaks privacy.tabs "

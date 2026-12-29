@@ -75,8 +75,7 @@ void LTInstallChatOptions(void) {
     LTRecord(@"chat.fullLastSeen", dates ? 0 : -1);
     NSDictionary *options = @{
         @"chat.pin": @"enableSingleChatPinTop",
-        @"chat.voice": @"isVoiceMessageEntranceEnabled",
-        @"chat.showStreak": @"enableStreak"
+        @"chat.voice": @"isVoiceMessageEntranceEnabled"
     };
     for (NSString *key in options) {
         BOOL installed = LTOverrideFlag(config, options[key], key, YES, prefs);

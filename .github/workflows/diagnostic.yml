@@ -1,0 +1,34 @@
+name: Diagnostic only
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s Tests
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/self_checks.m Sources/Feed/Rules.c -framework Foundation -o /tmp/ltselfchecks && /tmp/ltselfchecks
+      - name: Link isolated diagnostic library
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          mkdir -p build
+          xcrun clang -target arm64-apple-ios15.0 -isysroot "$sdk" -fobjc-arc -fblocks -Os \
+            -dynamiclib -Wl,-install_name,@rpath/LarpTok.dylib -framework UIKit -framework Foundation \
+            Tools/LaunchProbe.m Sources/Runtime/Compatibility.m Sources/Feed/Rules.c -o build/LarpTok.dylib
+          cd build
+          xcrun lipo LarpTok.dylib -verify_arch arm64
+          xcrun nm LarpTok.dylib > symbols.txt
+          grep -q LTLaunchProbeGesture symbols.txt
+          if grep -Eq 'LTInstall|class_replaceMethod|method_setImplementation|imp_implementationWithBlock' symbols.txt; then exit 1; fi
+          shasum -a 256 LarpTok.dylib > LarpTok.dylib.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LarpTok-diagnostic
+          path: |
+            build/LarpTok.dylib
+            build/LarpTok.dylib.sha256
+          if-no-files-found: error

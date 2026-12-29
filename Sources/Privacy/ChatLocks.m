@@ -233,11 +233,20 @@ static BOOL protectScheduledMessages(void) {
     return YES;
 }
 
+static void enableLocalMaskIfNeeded(void) {
+    static BOOL installed;
+    if (installed) return;
+    NSDictionary *locks = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey];
+    if (![locks[@"enabled"] boolValue] || ![locks[@"discreet"] boolValue]) return;
+    installed = protectScheduledMessages();
+    LTRecord(@"chat.localPreview", installed ? 0 : -1);
+}
+
 void LTInstallChatLocks(void) {
     guards = NSHashTable.weakObjectsHashTable;
     departures = [NSMutableDictionary dictionary];
     BOOL rooms = installRoom();
-    LTRecord(@"chat.localPreview", protectScheduledMessages() ? 0 : -1);
+    enableLocalMaskIfNeeded();
     BOOL previews = LTMaskChatPreview(NSClassFromString(@"AWEIMInAppPushMessageModel"), NSUserDefaults.standardUserDefaults);
     BOOL text = LTMaskChatText(NSClassFromString(@"AWEIMChatModel"), NSUserDefaults.standardUserDefaults);
     LTRecord(@"chat.previewText", text ? 0 : -1);
@@ -262,7 +271,7 @@ void LTInstallChatLocks(void) {
         LTShowChatSettings(page, rooms, previews || text);
     }];
     [center addObserverForName:@"LTChatLocksChanged" object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) { resetSessions(); }];
+        usingBlock:^(NSNotification *note) { enableLocalMaskIfNeeded(); resetSessions(); }];
     for (NSString *event in @[UISceneWillDeactivateNotification,
                               UISceneDidEnterBackgroundNotification, UISceneDidActivateNotification]) {
         [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

@@ -4,7 +4,7 @@
 static UIColor *accent, *foreground;
 static NSHashTable *targets;
 static char colorsKey, titleKey;
-static BOOL updatingTitle;
+static BOOL updatingTitle, mappingColor;
 
 static BOOL LTExcluded(id view) {
     if (![view isKindOfClass:UIView.class]) return NO;
@@ -35,7 +35,7 @@ static void LTButtonContrast(UIButton *button, UIColor *fill) {
 
 // Save only original brand assignments. Reuse with a different color drops the
 // saved value, even if the new color happens to match the user's chosen accent.
-static UIColor *LTMap(id view, id key, UIColor *color) {
+static UIColor *LTMapColor(id view, id key, UIColor *color) {
     NSMutableDictionary *saved = objc_getAssociatedObject(view, &colorsKey);
     CGFloat r, g, b, a;
     BOOL brand = [color getRed:&r green:&g blue:&b alpha:&a] && a > 0 &&
@@ -59,6 +59,16 @@ static UIColor *LTMap(id view, id key, UIColor *color) {
     if ([key isEqual:@"setBackgroundColor:"] && [view isKindOfClass:UIButton.class])
         LTButtonContrast((UIButton *)view, mapped);
     return mapped ?: color;
+}
+
+static UIColor *LTMap(id view, id key, UIColor *color) {
+    if (mappingColor || (!accent && !objc_getAssociatedObject(view, &colorsKey))) return color;
+    mappingColor = YES;
+    @try {
+        return LTMapColor(view, key, color);
+    } @finally {
+        mappingColor = NO;
+    }
 }
 
 static void LTColorSetter(Class cls, SEL sel) {
@@ -111,9 +121,9 @@ static void LTReloadAccent(void) {
     }
 }
 
-void LTInstallAccent(void) {
+static void installColorSetters(void) {
+    if (targets || !accent) return;
     targets = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
-    LTReloadAccent();
     LTColorSetter(UIView.class, @selector(setBackgroundColor:));
     LTColorSetter(UIView.class, @selector(setTintColor:));
     LTColorSetter(UILabel.class, @selector(setTextColor:));
@@ -123,12 +133,19 @@ void LTInstallAccent(void) {
     LTColorSetter(UIPageControl.class, @selector(setCurrentPageIndicatorTintColor:));
     LTColorSetter(UITabBarItem.class, @selector(setBadgeColor:));
     LTTitleSetter();
+}
+
+void LTInstallAccent(void) {
+    LTReloadAccent();
+    installColorSetters();
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTAppAccentChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
             static NSUInteger revision;
             NSUInteger ticket = ++revision;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                if (ticket == revision) LTReloadAccent();
+                if (ticket != revision) return;
+                LTReloadAccent();
+                installColorSetters();
             });
         }];
 }
