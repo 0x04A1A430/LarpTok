@@ -22,8 +22,27 @@ static bool matches(const char *list, const char *value, bool exact) {
     return false;
 }
 
+bool LTCommissionDisclosure(const char *label) {
+    return label && (!strcmp(label, "creator earns a commission") ||
+                     !strcmp(label, "автор получает комиссию"));
+}
+
+bool LTMovieRoute(const char *route) {
+    static const char prefix[] = "aweme://topic/movie/";
+    if (!route || strncmp(route, prefix, sizeof(prefix) - 1)) return false;
+    const char *id = route + sizeof(prefix) - 1;
+    if (!strncmp(id, "info/", 5)) id += 5;
+    size_t n = strcspn(id, "/?#");
+    if (!n || (n == 6 && !strncmp(id, "search", n)) || (n == 4 && !strncmp(id, "info", n))) return false;
+    const char *end = id + n;
+    if (*end == '/') ++end;
+    return !*end || *end == '?' || *end == '#';
+}
+
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post) {
     if (rules.keepChatPosts && post.sharedInChat) return false;
+    if (rules.hideCommission && post.commission) return true;
+    if (rules.hideMovieAds && post.advertisement && post.movieLink) return true;
     if (!post.live && !post.photo) {
         if (rules.hideShopAds && post.shopAd) return true;
         if (rules.hideShopVideos && post.shopProducts && !post.advertisement && !post.shopAd) return true;

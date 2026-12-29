@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 
 #import "Menu.h"
+#import "SoundBlock.h"
 #import "PostContext.h"
 #import "../Feed/UploadDate.h"
 extern void LTInstallSharePanel(void);
@@ -49,7 +50,7 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
     id stats = LTObject(post, @"statistics");
     NSString *videoURL = linkValue(post);
     NSString *caption = textValue(post, @"descriptionString");
-    NSString *track = textValue(music, @"musicID");
+    NSString *track = LTSoundID(LTObject(music, @"musicID"));
     NSMutableArray *details = [NSMutableArray array];
     NSString *name = textValue(author, @"nickname");
     if (name) [details addObject:name];
@@ -89,19 +90,12 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
             }]];
         presentSheet(presenter, info);
     };
-    if (track.length && [track rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound) {
-        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-        NSString *key = @"larptok.feed.sounds";
-        NSMutableArray *list = [[[prefs stringForKey:key] componentsSeparatedByString:@"\n"] mutableCopy] ?: [NSMutableArray array];
-        [list removeObject:@""];
-        BOOL blocked = [list containsObject:track];
+    if (track) {
+        BOOL blocked = LTSoundBlocked(track);
         NSString *actionName = blocked ? (en ? @"Unblock sound" : @"Разблокировать звук")
                                        : (en ? @"Add sound to filters" : @"Добавить звук в фильтры");
         titles[@"hideFilter"] = actionName;
-        commands[@"hideFilter"] = ^{
-            if (blocked) [list removeObject:track]; else [list addObject:track];
-            [prefs setObject:[list componentsJoinedByString:@"\n"] forKey:key];
-        };
+        commands[@"hideFilter"] = ^{ LTSetSoundBlocked(track, !blocked); };
     }
     if (videoURL) commands[@"hideShareLink"] = ^{
         UIActivityViewController *share = [[UIActivityViewController alloc]
@@ -136,6 +130,7 @@ void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
 
 void LTInstallPost(void) {
     LTInstallSharePanel();
+    LTInstallSoundBlock();
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTMenuEditor" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { LTShowMenuEditor([note.object isEqual:@"panel"]); }];

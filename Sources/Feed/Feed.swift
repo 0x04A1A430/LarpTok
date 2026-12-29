@@ -57,7 +57,10 @@ private struct LTFeedSettings: View {
         [
             LTOption("display.keepFriends", text("Не фильтровать посты из личных сообщений", "Skip filters for posts shared in chats")),
             LTOption("display.shopAds", text("Скрыть рекламу TikTok Shop", "Hide TikTok Shop ads")),
+            LTOption("display.movieAds", text("Скрыть рекламу фильмов", "Hide movie ads")),
             LTOption("display.shopVideos", text("Скрыть видео TikTok Shop", "Hide TikTok Shop videos")),
+            LTOption("display.commission", text("Скрыть посты с пометкой о комиссии", "Hide posts with a commission disclosure")),
+            LTOption("display.soundBlock", text("Кнопка блокировки на странице звука", "Block button on sound pages")),
             LTOption("display.recommendations", text("Фильтр рекомендаций профилей", "Filter suggested profiles")),
             LTOption("display.rewards", text("Фильтр рекламы с наградами", "Filter reward ads")),
             LTOption("display.poi", text("Фильтр рекламы мест", "Filter location ads")),

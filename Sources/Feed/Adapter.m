@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #import <string.h>
 #import "Rules.h"
+#import "../Post/SoundBlock.h"
 #import "../Runtime.h"
 
 extern void LTFeedReport(NSInteger examined, NSInteger hidden);
@@ -19,6 +20,39 @@ static BOOL sharedInChat(id item) {
     id conversation = LTObject(item, @"awe_conversationID");
     return [conversation isKindOfClass:NSString.class] &&
         [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+}
+
+static BOOL commissionLabel(id value) {
+    NSString *label = [normalized(value) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return LTCommissionDisclosure(label.UTF8String);
+}
+
+static BOOL commissionPost(id item) {
+    // Only platform labels qualify. Captions and product links are not disclosures.
+    id extras = LTObject(item, @"i18nAnchorsExtras");
+    if (commissionLabel(LTObject(LTObject(extras, @"i18nAdLabel"), @"adLabelName")) ||
+        commissionLabel(LTObject(LTObject(extras, @"panelTopDisclosureLabel"), @"displayText")) ||
+        commissionLabel(LTObject(LTObject(extras, @"tips"), @"text"))) return YES;
+    for (NSString *key in @[@"tagLabels", @"topTagLabels", @"hybridLabels"]) {
+        id labels = LTObject(item, key);
+        if (![labels isKindOfClass:NSArray.class]) continue;
+        for (id label in labels) {
+            if (commissionLabel(LTObject(label, @"text"))) return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL movieLink(id item) {
+    id target = LTObject(LTObject(item, @"originAdInfo"), @"openURL");
+    if ([target isKindOfClass:NSString.class] && LTMovieRoute([target UTF8String])) return YES;
+    id anchors = LTObject(item, @"i18nAnchors");
+    if (![anchors isKindOfClass:NSArray.class]) return NO;
+    for (id anchor in anchors) {
+        id schema = LTObject(anchor, @"schema");
+        if ([schema isKindOfClass:NSString.class] && LTMovieRoute([schema UTF8String])) return YES;
+    }
+    return NO;
 }
 
 static BOOL shopAd(id item, BOOL advertised) {
@@ -78,6 +112,8 @@ static NSArray *filtered(NSArray *items) {
         .hidePOI = LTEnabled(@"display.poi"),
         .hideShopAds = LTEnabled(@"display.shopAds"),
         .hideShopVideos = LTEnabled(@"display.shopVideos"),
+        .hideCommission = LTEnabled(@"display.commission"),
+        .hideMovieAds = LTEnabled(@"display.movieAds"),
         .after = day(prefs, @"larptok.feed.from", NO),
         .before = day(prefs, @"larptok.feed.until", YES),
         .minSeconds = [prefs integerForKey:@"larptok.feed.minSeconds"],
@@ -107,8 +143,8 @@ static NSArray *filtered(NSArray *items) {
         NSString *handle = normalized(LTObject(author, @"mentionUniqueID"));
         NSString *name = normalized(LTObject(author, @"nickname"));
         NSString *country = countries.length ? normalized(LTObject(item, @"region")) : nil;
-        NSString *sound = sounds.length ? normalized(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
-        BOOL advertised = (rules.hideAds || rules.hidePOI || checkShop) && LTFlag(item, @"isAds");
+        NSString *sound = sounds.length ? LTSoundID(LTObject(LTObject(item, @"music"), @"musicID")) : nil;
+        BOOL advertised = (rules.hideAds || rules.hidePOI || rules.hideMovieAds || checkShop) && LTFlag(item, @"isAds");
         LTFeedPost post = {
             .sharedInChat = rules.keepChatPosts && sharedInChat(item),
             .soundID = sound.UTF8String,
@@ -118,6 +154,8 @@ static NSArray *filtered(NSArray *items) {
             .advertisement = advertised,
             .shopAd = checkShop && shopAd(item, advertised),
             .shopProducts = rules.hideShopVideos && shopProducts(item),
+            .commission = rules.hideCommission && commissionPost(item),
+            .movieLink = rules.hideMovieAds && advertised && movieLink(item),
             .rewardAd = rules.hideRewards && LTObject(LTObject(item, @"originAdInfo"), @"rewardADData") != nil,
             .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),
             .tcm = rules.hideTCM && countValue(LTObject(item, @"TCMOrderID")) > 0,

@@ -19,6 +19,8 @@ typedef struct {
     bool hideRewards, hideRecommendations, hideTCM, hidePOI;
     bool keepChatPosts;
     bool hideShopAds, hideShopVideos;
+    bool hideCommission;
+    bool hideMovieAds;
 } LTFeedRules;
 
 typedef struct {
@@ -37,6 +39,10 @@ typedef struct {
     bool rewardAd, recommendation, tcm, location;
     bool sharedInChat;
     bool shopAd, shopProducts;
+    bool commission;
+    bool movieLink;
 } LTFeedPost;
 
+bool LTCommissionDisclosure(const char *normalizedLabel);
+bool LTMovieRoute(const char *route);
 bool LTShouldHide(LTFeedRules rules, LTFeedPost post);
