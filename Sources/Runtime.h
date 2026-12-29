@@ -3,6 +3,12 @@
 #import <objc/runtime.h>
 #import <string.h>
 
+extern void LTRecord(NSString *key, NSInteger delta);
+
+static inline BOOL LTEnabled(NSString *key) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:[@"larptok." stringByAppendingString:key]];
+}
+
 // Never replace an inherited implementation on its superclass.
 static inline Method LTMethod(Class cls, SEL selector, const char *encoding) {
     Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;

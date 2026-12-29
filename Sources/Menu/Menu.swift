@@ -32,8 +32,11 @@ private struct LarpTokMenu: View {
         let modules = [
             LTGlass.section(text),
             LTFeed.section(text),
+            LTElements.section(text),
+            LTPlayback.section(text),
             LTPreferences.section(text, language: $language, showAll: $showAll, theme: $theme),
-            LTPalette.section(text, accent: $accent)
+            LTPalette.section(text, accent: $accent),
+            LTDiagnosticView.section(text)
         ]
         return LTSection.filtered(modules, query: query, showAll: showAll)
     }

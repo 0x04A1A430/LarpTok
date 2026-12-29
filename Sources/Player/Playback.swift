@@ -1,0 +1,55 @@
+import SwiftUI
+
+struct LTPlayback: View {
+    let t: LTLabels
+    @AppStorage("larptok.player.enabled") private var enabled = false
+    @AppStorage("larptok.player.rate") private var rate = 1.0
+    @AppStorage("larptok.player.remember") private var remember = false
+    @AppStorage("larptok.player.end") private var end = 0
+    @AppStorage("larptok.player.doubleTap") private var doubleTap = false
+    @AppStorage("larptok.player.swipe") private var swipe = false
+
+    static func section(_ text: LTLabels) -> LTSection {
+        let title = text("Воспроизведение", "Playback")
+        return LTSection("player", text("Плеер", "Player"), "play.circle", rows: [
+            LTRow("speed", title + text(" скорость повтор прокрутка свайп лайк",
+                                        " speed loop auto scroll swipe like")) {
+                NavigationLink(destination: LTPlayback(t: text)) {
+                    Label(title, systemImage: "speedometer")
+                }
+            }
+        ])
+    }
+
+    var body: some View {
+        Form {
+            Section(header: Text(t("Скорость", "Speed"))) {
+                Toggle(t("Своя скорость", "Custom playback speed"), isOn: $enabled)
+                Picker(t("Множитель", "Rate"), selection: $rate) {
+                    ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3], id: \.self) { value in
+                        Text(String(format: "%g×", value)).tag(value)
+                    }
+                }.disabled(!enabled)
+                Toggle(t("Запоминать выбор в плеере", "Remember player changes"), isOn: $remember)
+                    .disabled(!enabled)
+            }
+            Picker(t("После окончания", "At the end"), selection: $end) {
+                Text(t("Как в TikTok", "Use app default")).tag(0)
+                Text(t("Пауза", "Pause")).tag(1)
+                Text(t("Следующий ролик", "Next video")).tag(2)
+            }
+            Section(header: Text(t("Жесты", "Gestures"))) {
+                Toggle(t("Отключить лайк двойным тапом", "Disable double-tap likes"), isOn: $doubleTap)
+                Toggle(t("Отключить свайп к профилю", "Disable swipe to profile"), isOn: $swipe)
+            }
+        }
+        .navigationTitle(t("Воспроизведение", "Playback"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: enabled) { _ in notifyPlayer() }
+        .onChange(of: rate) { _ in notifyPlayer() }
+    }
+
+    private func notifyPlayer() {
+        NotificationCenter.default.post(name: Notification.Name("LTPlayerChanged"), object: nil)
+    }
+}
