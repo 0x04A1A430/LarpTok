@@ -16,7 +16,7 @@ struct LTPlayback: View {
 
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Воспроизведение", "Playback")
-        return LTSection("player", text("Плеер", "Player"), "play.circle", rows: [
+        return LTSection("player", text("Плеер", "Player"), rows: [
             LTRow("speed", title + text(" скорость повтор прокрутка свайп лайк звук блокировка экрана фоновое аудио картинка в картинке PiP",
                                         " speed loop auto scroll swipe like sound lock screen background audio picture in picture PiP")) {
                 LTPlayback(t: text)

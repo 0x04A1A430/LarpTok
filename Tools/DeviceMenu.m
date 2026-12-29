@@ -26,7 +26,8 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 @implementation LTDevicePanel
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationItem.largeTitleDisplayMode = self.groups ? UINavigationItemLargeTitleDisplayModeNever : UINavigationItemLargeTitleDisplayModeAlways;
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.navigationController.view.tintColor = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.tableView.estimatedRowHeight = 56;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
@@ -34,10 +35,11 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePanel)];
     if (self.groups) return;
     self.title = @"LarpTok";
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
     UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 56)];
     search.placeholder = @"Найти настройку";
     search.searchBarStyle = UISearchBarStyleMinimal;
+    search.searchTextField.leftViewMode = UITextFieldViewModeNever;
+    search.searchTextField.clearButtonMode = UITextFieldViewModeNever;
     search.delegate = self;
     self.tableView.tableHeaderView = search;
     self.headings = @[@"Интерфейс", @"Лента", @"Плеер", @"Скрыть", @"Подтверждать", @"Вкладки",
@@ -45,6 +47,9 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     self.groups = @[
         @[@[@"current", @"Текущий пост", @"post"], @[@"profile", @"Информация о профиле", @"profile"],
           @[@"profile.copy", @"Удержать био для копирования"], @[@"profile.save", @"Удержать аватар для сохранения"],
+          @[@"profile.info", @"Кнопка «Инфо» рядом с аватаром"],
+          @[@"appearance.keyboard", @"Тёмная клавиатура в тёмной теме"],
+          @[@"history", @"Автоочистка истории поиска", @"history"],
           @[@"profile.background", @"Скачать фон в просмотре профиля"],
           @[@"privacy.appLock", @"Блокировка TikTok", @"lock"],
           @[@"menuEditor", @"Настроить меню загрузок", @"menuEditor"],
@@ -83,6 +88,18 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
 }
 
 - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar { [searchBar resignFirstResponder]; }
+- (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar {
+    if (!searchBar.text.length) [searchBar setShowsCancelButton:NO animated:YES];
+}
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar {
+    [searchBar setShowsCancelButton:YES animated:YES];
+}
+- (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
+    searchBar.text = @"";
+    [searchBar resignFirstResponder];
+    [searchBar setShowsCancelButton:NO animated:YES];
+    [self searchBar:searchBar textDidChange:@""];
+}
 
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)value {
     NSString *term = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -113,6 +130,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     [self.tableView reloadData];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (self.directory) [self.tableView reloadData];
+}
 - (void)closePanel { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.groups.count; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -152,14 +173,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     cell.textLabel.adjustsFontForContentSizeCategory = YES;
     if (self.directory) {
         NSUInteger index = [self.groups[path.section][path.row] unsignedIntegerValue];
-        NSArray *symbols = @[@"paintpalette.fill", @"slider.horizontal.3", @"play.fill", @"eye.slash",
-            @"checkmark.shield.fill", @"rectangle.split.3x1", @"paperplane.fill", @"text.bubble.fill",
-            @"circle.dashed", @"rectangle.on.rectangle", @"arrow.down.to.line", @"square.stack.3d.up.fill", @"gearshape.fill"];
-        NSArray *colors = @[UIColor.systemIndigoColor, UIColor.systemTealColor, UIColor.systemPinkColor, UIColor.systemBlueColor];
-        cell.imageView.image = [UIImage systemImageNamed:symbols[index]];
-        cell.imageView.tintColor = colors[path.section];
         cell.textLabel.text = self.titles[index];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        if (index == 1) cell.detailTextLabel.text = LTEnabled(@"feed.enabled") ? @"Вкл." : @"Выкл.";
+        if (index == 2) cell.detailTextLabel.text = LTEnabled(@"player.enabled") ?
+            [NSString stringWithFormat:@"%g×", [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.player.rate"] ?: 1.0] : @"Авто";
         cell.contentView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(16, 16, 16, 12);
         return cell;
     }
@@ -167,6 +184,7 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     cell.textLabel.text = row[1];
     if (row.count == 2) {
         UISwitch *toggle = [UISwitch new];
+        toggle.onTintColor = self.navigationController.view.tintColor;
         toggle.accessibilityIdentifier = row[0];
         toggle.on = LTEnabled(row[0]);
         [toggle addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
@@ -183,7 +201,6 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
         cell.detailTextLabel.text = [NSString stringWithFormat:@"%.0f%%", slider.value];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else {
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.detailTextLabel.text = [self display:row];
     }
     return cell;
@@ -221,6 +238,10 @@ void LTFeedReport(NSInteger examined, NSInteger hidden) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     if ([kind isEqual:@"lock"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeLock" object:nil];
+        return;
+    }
+    if ([kind isEqual:@"history"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LTChangeSearchHistory" object:nil];
         return;
     }
     if ([kind isEqual:@"menuEditor"] || [kind isEqual:@"panelEditor"]) {

@@ -3,10 +3,12 @@ import SwiftUI
 struct LTOption: Identifiable {
     let id: String
     let title: String
+    let note: String?
 
-    init(_ key: String, _ title: String) {
+    init(_ key: String, _ title: String, note: String? = nil) {
         self.id = key
         self.title = title
+        self.note = note
     }
 }
 
@@ -20,15 +22,21 @@ struct LTOptionSwitch: View {
     }
 
     var body: some View {
-        Toggle(option.title, isOn: $active)
-            .onChange(of: active) { _ in
-                NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
+        Toggle(isOn: $active) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(option.title)
+                if let note = option.note {
+                    Text(note).font(.footnote).foregroundColor(.secondary)
+                }
             }
+        }.onChange(of: active) { _ in
+            NotificationCenter.default.post(name: Notification.Name("LTOptionChanged"), object: option.id)
+        }
     }
 }
 
 extension LTRow {
-    static func options(_ id: String, _ title: String, _ icon: String, _ choices: [LTOption]) -> LTRow {
+    static func options(_ id: String, _ title: String, _ choices: [LTOption]) -> LTRow {
         let search = ([title] + choices.map(\.title)).joined(separator: " ")
         return LTRow(id, search, options: choices, heading: title)
     }

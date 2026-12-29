@@ -15,12 +15,16 @@ class MenuRoutesTests(unittest.TestCase):
         ids = [key for group in first_keys for key in group]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_device_menu_has_one_link_and_icon_per_category(self):
+    def test_menu_uses_text_instead_of_icon_assets(self):
+        for path in [*SOURCES.glob("*/*.swift"), SOURCES.parent / "Tools/DeviceMenu.m"]:
+            with self.subTest(path=path.name):
+                source = path.read_text(encoding="utf-8")
+                self.assertNotRegex(source, r"\bImage\(systemName:|systemImage:|systemImageNamed:|LTMark\(")
+
+    def test_device_menu_has_one_link_per_category(self):
         menu = (SOURCES.parent / "Tools/DeviceMenu.m").read_text(encoding="utf-8")
         titles = menu.split("self.headings = @[", 1)[1].split("];", 1)[0].count('@"')
-        icons = menu.split("NSArray *symbols = @[", 1)[1].split("];", 1)[0].count('@"')
         order = menu.split("NSArray *order = @[", 1)[1].split(";", 1)[0]
-        self.assertEqual(titles, icons)
         self.assertEqual(list(range(titles)), sorted(map(int, re.findall(r"@(\d+)", order))))
 
     def test_every_module_row_has_one_route(self):

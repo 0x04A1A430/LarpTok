@@ -2,7 +2,6 @@ import SwiftUI
 
 struct LTMenuRoute: Identifiable {
     let title: String
-    let icon: String
     let keys: [String]
     var id: String { keys[0] }
 }
@@ -15,35 +14,35 @@ struct LTMenuGroup: Identifiable {
     static func sections(_ t: LTLabels) -> [Self] {
         [
             Self(title: t("Быстрый доступ", "Quick access"), routes: [
-                LTMenuRoute(title: t("Фильтры ленты", "Feed filters"), icon: "slider.horizontal.3", keys: ["feed.filters"]),
-                LTMenuRoute(title: t("Плеер", "Player"), icon: "play.fill", keys: ["player.speed"])
+                LTMenuRoute(title: t("Фильтры ленты", "Feed filters"), keys: ["feed.filters"]),
+                LTMenuRoute(title: t("Плеер", "Player"), keys: ["player.speed"])
             ]),
             Self(title: t("Видео и лента", "Video and feed"), routes: [
-                LTMenuRoute(title: t("Загрузки и публикации", "Downloads and posts"), icon: "arrow.down.to.line",
+                LTMenuRoute(title: t("Загрузки и публикации", "Downloads and posts"),
                             keys: ["elements.media", "elements.menuEditor", "elements.panelEditor"]),
-                LTMenuRoute(title: t("Интерфейс видео", "Video controls"), icon: "rectangle.on.rectangle",
+                LTMenuRoute(title: t("Интерфейс видео", "Video controls"),
                             keys: ["elements.display", "elements.hide"]),
-                LTMenuRoute(title: t("Истории", "Stories"), icon: "circle.dashed", keys: ["elements.story", "elements.storyRing"]),
-                LTMenuRoute(title: t("Лимит просмотра", "Viewing limit"), icon: "hourglass", keys: ["feed.budget"])
+                LTMenuRoute(title: t("Истории", "Stories"), keys: ["elements.story", "elements.storyRing"]),
+                LTMenuRoute(title: t("Лимит просмотра", "Viewing limit"), keys: ["feed.budget"])
             ]),
             Self(title: t("Общение", "Social"), routes: [
-                LTMenuRoute(title: t("Сообщения", "Messages"), icon: "paperplane.fill", keys: ["elements.chat"]),
-                LTMenuRoute(title: t("Комментарии", "Comments"), icon: "text.bubble.fill",
+                LTMenuRoute(title: t("Сообщения", "Messages"), keys: ["elements.chat"]),
+                LTMenuRoute(title: t("Комментарии", "Comments"),
                             keys: ["elements.comments", "elements.commentMedia", "elements.commentStyle", "elements.transparency"]),
-                LTMenuRoute(title: t("Подтверждения", "Confirmations"), icon: "checkmark.shield.fill", keys: ["elements.confirm"]),
-                LTMenuRoute(title: t("Пост и профиль", "Post and profile"), icon: "person.crop.circle",
+                LTMenuRoute(title: t("Подтверждения", "Confirmations"), keys: ["elements.confirm"]),
+                LTMenuRoute(title: t("Пост и профиль", "Post and profile"),
                             keys: ["feed.post", "feed.profile", "elements.profile"]),
             ]),
             Self(title: t("Приложение", "App"), routes: [
-                LTMenuRoute(title: t("Оформление", "Appearance"), icon: "paintpalette.fill",
-                            keys: ["preferences.theme", "preferences.font", "palette.accent"]),
-                LTMenuRoute(title: t("Liquid Glass и вкладки", "Liquid Glass and tabs"), icon: "square.stack.3d.up.fill",
+                LTMenuRoute(title: t("Оформление", "Appearance"),
+                            keys: ["preferences.theme", "preferences.font", "palette.accent", "preferences.keyboard"]),
+                LTMenuRoute(title: t("Liquid Glass и вкладки", "Liquid Glass and tabs"),
                             keys: ["glass.tabbar", "glass.areas", "glass.tabs"]),
-                LTMenuRoute(title: t("Блокировка", "App and profile locks"), icon: "lock.fill",
+                LTMenuRoute(title: t("Блокировка", "App and profile locks"),
                             keys: ["preferences.appLock", "preferences.tabLocks"]),
-                LTMenuRoute(title: t("Язык и данные", "Language and data"), icon: "gearshape.fill",
+                LTMenuRoute(title: t("Язык и данные", "Language and data"),
                             keys: ["preferences.selected_language", "preferences.show_all_settings",
-                                   "preferences.updates", "diagnostics.report"])
+                                   "preferences.history", "preferences.updates", "diagnostics.report"])
             ])
         ]
     }

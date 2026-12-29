@@ -3,26 +3,26 @@ import SwiftUI
 enum LTFeed {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Фильтры ленты", "Feed filters")
-        return LTSection("feed", text("Лента", "Feed"), "play.rectangle", rows: [
+        return LTSection("feed", text("Лента", "Feed"), rows: [
             LTRow("post", text("Текущий пост статистика ссылка звук описание", "Current post stats link sound caption")) {
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("LTCurrentPost"), object: nil)
                 } label: {
-                    Label(text("Текущий пост", "Current post"), systemImage: "doc.on.doc")
+                    Text(text("Текущий пост", "Current post"))
                 }
             },
             LTRow("profile", text("Профиль автора био аватар", "Creator profile bio avatar")) {
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("LTProfileInfo"), object: nil)
                 } label: {
-                    Label(text("Информация о профиле", "Profile info"), systemImage: "person.crop.circle")
+                    Text(text("Информация о профиле", "Profile info"))
                 }
             },
             LTRow("budget", text("Дневной лимит ленты отсрочка", "Daily feed limit snooze")) {
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("LTLimitSettings"), object: nil)
                 } label: {
-                    Label(text("Дневной лимит", "Daily limit"), systemImage: "hourglass")
+                    Text(text("Дневной лимит", "Daily limit"))
                 }
             },
             LTRow("filters", title + text(" слова авторы страны лайки просмотры фото эфиры дата длительность звук реклама репосты ИИ TikTok Shop сообщения удалённые посты",
@@ -80,7 +80,7 @@ private struct LTFeedSettings: View {
                                       "Rules apply to newly loaded posts."))) {
                 Toggle(text("Включить фильтры", "Enable filters"), isOn: $enabled)
                 NavigationLink(destination: LTRemovedPosts(text: text)) {
-                    Label(text("Удалённые посты", "Removed posts"), systemImage: "chart.bar")
+                    Text(text("Удалённые посты", "Removed posts"))
                 }
             }
             Section(header: Text(text("Где фильтровать", "Apply filters to")),
@@ -227,7 +227,7 @@ private struct LTTerms: View {
                     TextField(soundIDs ? "ID" : authors ? "@username" : text("Слово или фраза", "Word or phrase"),
                               text: $draft, onCommit: add)
                         .autocapitalization(.none).disableAutocorrection(true)
-                    Button(action: add) { Image(systemName: "plus.circle.fill") }
+                    Button(text("Добавить", "Add"), action: add)
                         .buttonStyle(BorderlessButtonStyle()).disabled(!valid)
                         .accessibilityLabel(Text(text("Добавить", "Add")))
                 }

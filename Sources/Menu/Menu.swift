@@ -25,7 +25,7 @@ private struct LarpTokMenu: View {
     @State private var query = ""
     @AppStorage("larptok.selected_language") private var language = "ru"
     @AppStorage("larptok.show_all_settings") private var showAll = false
-    @AppStorage("larptok.accent") private var accent = "blue"
+    @AppStorage("larptok.accent") private var accent = "default"
     @AppStorage("larptok.theme") private var theme = "system"
 
     private var text: LTLabels { LTLabels(russian: language == "ru") }
@@ -56,7 +56,6 @@ private struct LarpTokMenu: View {
     }
 
     @FocusState private var searching: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -72,66 +71,44 @@ private struct LarpTokMenu: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(StackNavigationViewStyle())
-        .accentColor(showAll ? LTPalette.color(accent) : .indigo)
+        .tint(showAll ? LTPalette.color(accent) : LTPalette.brand)
         .preferredColorScheme(theme == "system" ? nil : (theme == "dark" ? .dark : .light))
         .onChange(of: language) { _ in query = "" }
     }
 
     private var header: some View {
-        HStack(spacing: 11) {
-            LTMark().frame(width: 36, height: 36)
-            Text("LarpTok").font(.system(.title, design: .rounded).bold()).accessibilityAddTraits(.isHeader)
+        HStack(spacing: 12) {
+            Text("LarpTok").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             Spacer()
-            Button(action: { presentation.wrappedValue.dismiss() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.secondary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.primary.opacity(0.07), in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(text("Закрыть", "Close")))
+            Button(text("Готово", "Done")) { presentation.wrappedValue.dismiss() }
+                .font(.body.weight(.semibold)).frame(minHeight: 44)
         }
-        .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 12)
+        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
     }
 
     private var search: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+        HStack(spacing: 8) {
             TextField(text("Найти настройку", "Find a setting"), text: $query)
                 .focused($searching).submitLabel(.search)
                 .disableAutocorrection(true).textInputAutocapitalization(.never)
                 .onSubmit { searching = false }
             if searching || !query.isEmpty {
-                Button(action: { query = ""; searching = false }) {
-                    Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                        .frame(width: 44, height: 44)
-                }.accessibilityLabel(Text(text("Очистить", "Clear")))
+                Button(text("Отмена", "Cancel")) { query = ""; searching = false }
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
             }
         }
-        .padding(.leading, 14)
-        .frame(minHeight: 46)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.accentColor.opacity(searching ? 0.6 : 0), lineWidth: 1.5))
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
     }
 
     private var directory: some View {
         let lookup = rows
         let groups = LTMenuGroup.sections(text)
         return ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if term.isEmpty, let quick = groups.first {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                             count: typeSize >= .xxLarge ? 1 : 2), spacing: 12) {
-                        ForEach(quick.routes) { route in
-                            NavigationLink(destination: LTDetail(route: route, rows: lookup)) {
-                                LTQuickCard(route: route, text: text)
-                            }.buttonStyle(LTCardButton())
-                        }
-                    }
-                    ForEach(Array(groups.dropFirst())) { group in
+            VStack(alignment: .leading, spacing: 18) {
+                if term.isEmpty {
+                    ForEach(groups) { group in
                         section(group, lookup: lookup)
                     }
                     Text(footer).font(.footnote).foregroundColor(.secondary)
@@ -155,7 +132,6 @@ private struct LarpTokMenu: View {
         }
         if matches.isEmpty {
             VStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundColor(.secondary)
                 Text(text("Ничего не найдено", "No settings found")).font(.headline)
                 Button(text("Очистить поиск", "Clear search")) { query = ""; searching = false }
             }.frame(maxWidth: .infinity).padding(.top, 42)
@@ -176,11 +152,11 @@ private struct LarpTokMenu: View {
 
     private func section(_ group: LTMenuGroup, lookup: [String: LTRow]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(group.title).font(.system(.headline, design: .rounded))
+            Text(group.title).font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
                 .padding(.leading, 4).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(group.routes) { route in
-                    if route.id != group.routes.first?.id { Divider().padding(.leading, 62) }
+                    if route.id != group.routes.first?.id { Divider().padding(.horizontal, 16) }
                     link(route, lookup: lookup)
                 }
             }.ltSurface()
@@ -192,16 +168,16 @@ private struct LarpTokMenu: View {
             Button {
                 searching = false
                 NotificationCenter.default.post(name: Notification.Name("LTLimitSettings"), object: nil)
-            } label: { LTMenuLabel(route: route, text: text) }.buttonStyle(LTCardButton())
+            } label: { LTMenuLabel(route: route, text: text) }.buttonStyle(LTMenuButton())
         } else {
             NavigationLink(destination: LTDetail(route: route, rows: lookup)) {
                 LTMenuLabel(route: route, text: text)
-            }.buttonStyle(LTCardButton())
+            }.buttonStyle(LTMenuButton())
         }
     }
 }
 
-private struct LTCardButton: ButtonStyle {
+private struct LTMenuButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.65 : 1)
     }

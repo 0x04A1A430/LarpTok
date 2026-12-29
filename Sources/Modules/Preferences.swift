@@ -6,13 +6,13 @@ enum LTPreferences {
         let lang = text("Язык меню", "Menu language")
         let mode = text("Тема меню", "Menu theme")
         let tabs = text("Показать все разделы", "Show all sections")
-        return LTSection("preferences", text("Меню", "Menu"), "slider.horizontal.3", rows: [
+        return LTSection("preferences", text("Меню", "Menu"), rows: [
             LTRow("appLock", text("Блокировка приложения Face ID код-пароль", "App lock Face ID passcode")) {
                 LTLockOption(text: text)
             },
             LTRow("tabLocks", text("Защита вкладок избранное понравившиеся только я", "Profile locks saved liked private")) {
                 NavigationLink(destination: LTTabLocks(text: text)) {
-                    Label(text("Защита вкладок профиля", "Profile tab locks"), systemImage: "lock")
+                    Text(text("Защита вкладок профиля", "Profile tab locks"))
                 }
             },
             LTRow("font", text("Свои шрифты", "Custom fonts")) {
@@ -25,6 +25,14 @@ enum LTPreferences {
                     NotificationCenter.default.post(name: Notification.Name("LTUpdates"), object: nil)
                 }
             },
+            LTRow("history", text("Автоочистка истории поиска", "Clear search history automatically")) {
+                Button(text("Автоочистка истории поиска", "Clear search history automatically")) {
+                    NotificationCenter.default.post(name: Notification.Name("LTChangeSearchHistory"), object: nil)
+                }
+            },
+            .options("keyboard", text("Клавиатура", "Keyboard"), [
+                LTOption("appearance.keyboard", text("Тёмная клавиатура в тёмной теме", "Dark keyboard in dark mode"))
+            ]),
             LTRow("selected_language", lang) {
                 Picker(lang, selection: language) {
                     Text("Русский").tag("ru")

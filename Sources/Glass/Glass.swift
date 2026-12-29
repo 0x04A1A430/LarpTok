@@ -3,20 +3,19 @@ import SwiftUI
 enum LTGlass {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Плавающая панель", "Floating tab bar")
-        return LTSection("glass", "Liquid Glass", "rectangle.roundedbottom", rows: [
+        return LTSection("glass", "Liquid Glass", rows: [
             LTRow("tabbar", title) { LTGlassToggle(title: title) },
             LTRow("areas", text("Liquid Glass кнопки карточки диалоги уведомления истории",
                                 "Liquid Glass buttons cards dialogs notifications stories")) {
                 if #available(iOS 26.0, *) {
                     NavigationLink(destination: LTGlassAreas(text: text)) {
-                        Label("Liquid Glass", systemImage: "square.on.square")
+                        Text("Liquid Glass")
                     }
                 } else {
-                    Label(text("Liquid Glass требует iOS 26", "Liquid Glass requires iOS 26"),
-                          systemImage: "square.on.square").foregroundColor(.secondary)
+                    Text(text("Liquid Glass требует iOS 26", "Liquid Glass requires iOS 26")).foregroundColor(.secondary)
                 }
             },
-            .options("tabs", text("Вкладки", "Tabs"), "rectangle.split.3x1", [
+            .options("tabs", text("Вкладки", "Tabs"), [
                 LTOption("tabs.defer", text("Анимация перед переключением", "Animate before switching")),
                 LTOption("tabs.scale", text("Уменьшать при прокрутке", "Shrink on scroll")),
                 LTOption("tabs.duoGlass", text("Стеклянная панель на складном экране", "Glass on foldable displays")),

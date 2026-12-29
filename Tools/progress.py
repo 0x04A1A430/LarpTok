@@ -8,6 +8,8 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 # A listed feature has an implementation path, not a passed acceptance test.
 IMPLEMENTATIONS = {
     "Privacy/AppLock.m": "APP_LOCK",
+    "Privacy/SearchHistory.m": "AUTO_CLEAR",
+    "Chat/Options.m": "PIN_CHATS",
     "Privacy/ProfileLocks.m": "LOCKED_SAVED_ENABLE LOCKED_TAB_SAVED LOCKED_TAB_PRIVATE LOCKED_TAB_LIKED",
     "Comments/Expand.m": "AUTO_UNFOLD",
     "Player/SpeedPanel.m": "SPEED_3X",
@@ -28,7 +30,7 @@ IMPLEMENTATIONS = {
         HIDE_TAB_BAR_LABELS LIQUID_GLASS_TABBAR_HIDE_TEXT HIDE_FRIENDS_BADGE HIDE_INBOX_BADGE""",
     "Feed/Display.m": """LIKE_COUNT SHOW_USERNAMES SHOW_VIDEO_TIMESTAMP UPLOAD_DATE UPLOAD_REGION PROGRESS_BAR START_FYP_IN_FOLLOWING""",
     "Stories/Stories.m": "DISABLE_STORY_DOUBLE_TAP LOOP_STORY_VIDEOS STOP_STORY_PHOTO_ADVANCE",
-    "Comments/Comments.m": "COPY_WITHOUT_USERNAME ENABLE_COMMENT_FLAGS MULTI_EMOJI TRANSPARENT_COMMENTS ENABLE_STICKER_DOWNLOAD DISABLE_COMMENT_TOOLTIP",
+    "Comments/Comments.m": "COPY_WITHOUT_USERNAME ENABLE_COMMENT_FLAGS MULTI_EMOJI TRANSPARENT_COMMENTS ENABLE_STICKER_DOWNLOAD DISABLE_COMMENT_TOOLTIP ADD_COMMENT_POST ADD_COMMENT_STORY",
     "Post/Quality.m": "UPLOAD_HD",
     "Player/Playback.swift": "PLAYBACK_SPEED_SCREEN",
     "Limits/Usage.m": "FEED_LIMIT_ENABLE FEED_LIMIT_SNOOZE_ENABLE",
@@ -50,6 +52,11 @@ IMPLEMENTATIONS = {
     "Post/Actions.m": "POST_STATS SHOW_POST_INFO SHOW_COPY_DESC SHOW_COPY_MUSIC SHOW_COPY_VIDEO",
 }
 PARTIAL = {
+    "VOICE_MESSAGES": "Chat/Options.m кнопка голосового сообщения. Отправка зависит от аккаунта и разрешений",
+    "ENABLE_STREAKS": "Chat/Options.m штатное отображение серий без изменения серверного статуса",
+    "OLED_KEYBOARD": "Appearance/Keyboard.m тёмный вид системной клавиатуры в поддерживаемых полях. Чистый чёрный цвет не гарантирован",
+    "COMMENT_REDESIGN": "Comments/Comments.m новый шрифт и межабзацные интервалы. Сохранены существующие ячейки",
+    "EXTENDED_COMMENTS": "Comments/Input.h расширение ввода до 2200 символов. Серверный лимит не меняется",
     "DISABLE_AI_REPLIES": "Comments/Comments.m скрывает подсказки Tako и карточки идей в комментариях",
     "INBOX_READ_ALL": "Chat/ReadAll.m чаты и загруженные группы уведомлений, без подтверждения сервера по уведомлениям",
     "LIQUID_GLASS_EXTRAS": "Glass/Areas.m магазин и превью эфиров, без опросов",
@@ -76,7 +83,7 @@ PARTIAL = {
     "SHOW_ALL_TABS": "Только SwiftUI, состав скрытых вкладок отличается",
     "AUDIO_ONLY": "Player/PictureInPicture.m для поддерживаемых роликов ленты при выключенной блокировке приложения",
     "STOP_PLAYBACK": "Пауза по событию повтора, возможен возврат к началу",
-    "PROFILE_INFO_BUTTON": "Информация через меню мода, сохранение историй отсутствует",
+    "PROFILE_INFO_BUTTON": "Profile/Profile.m кнопка рядом с аватаром при наличии места. Сохранение историй отсутствует",
 }
 
 

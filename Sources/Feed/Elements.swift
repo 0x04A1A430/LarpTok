@@ -2,7 +2,7 @@ import SwiftUI
 
 enum LTElements {
     static func section(_ t: LTLabels) -> LTSection {
-        LTSection("elements", t("Действия", "Actions"), "hand.tap", rows: [
+        LTSection("elements", t("Действия", "Actions"), rows: [
             LTRow("menuEditor", t("Настроить меню загрузок", "Customize download menu")) {
                 Button(t("Настроить меню загрузок", "Customize download menu")) {
                     NotificationCenter.default.post(name: Notification.Name("LTMenuEditor"), object: nil)
@@ -13,14 +13,14 @@ enum LTElements {
                     NotificationCenter.default.post(name: Notification.Name("LTMenuEditor"), object: "panel")
                 }
             },
-            .options("media", t("Меню поста и загрузки", "Post menu and downloads"), "square.and.arrow.down", [
+            .options("media", t("Меню поста и загрузки", "Post menu and downloads"), [
                 LTOption("media.externalBrowser", t("Открывать соцпрофили вне TikTok", "Open social profiles outside TikTok")),
                 LTOption("media.panel", t("Действия LarpTok в «Поделиться»", "LarpTok actions in share panel")),
                 LTOption("media.hdPublish", t("Запрашивать HD для публикаций и историй", "Request HD for posts and stories")),
                 LTOption("media.share", t("Открывать «Поделиться» после загрузки", "Share after download")),
                 LTOption("media.author", t("Автор и подпись в имени файла в «Фото»", "Author and caption in Photos filenames"))
             ]),
-            .options("display", t("Оформление ленты", "Feed display"), "rectangle.stack", [
+            .options("display", t("Оформление ленты", "Feed display"), [
                 LTOption("display.eye", t("Кнопка «Скрыть интерфейс»", "Hide interface button")),
                 LTOption("display.pullCamera", t("Открывать камеру свайпом", "Pull to open camera")),
                 LTOption("display.photoPosition", t("Запоминать фото в карусели", "Remember photo position")),
@@ -33,7 +33,10 @@ enum LTElements {
                 LTOption("display.timestamp", t("Дата публикации", "Publication date")),
                 LTOption("display.duration", t("Длительность видео", "Video duration"))
             ]),
-            .options("chat", t("Чаты", "Chats"), "message", [
+            .options("chat", t("Чаты", "Chats"), [
+                LTOption("chat.pin", t("Закрепление личных чатов", "Pin direct chats")),
+                LTOption("chat.voice", t("Кнопка голосовых сообщений", "Voice message button")),
+                LTOption("chat.showStreak", t("Показывать серии с друзьями", "Show streaks with friends")),
                 LTOption("chat.readAll", t("Кнопка «Прочитать всё» во входящих", "Mark all as read button in inbox")),
                 LTOption("chat.smallEmoji", t("Маленькие эмодзи на этом устройстве", "Small emoji on this device")),
                 LTOption("chat.calls", t("Скрыть кнопки звонков", "Hide call buttons")),
@@ -44,21 +47,26 @@ enum LTElements {
                 LTOption("chat.pet", t("Скрыть питомца серии", "Hide streak pet")),
                 LTOption("chat.streak", t("Статистика по нажатию на огонёк", "Streak details on tap"))
             ]),
-            .options("comments", t("Текст и ответы", "Text and replies"), "text.bubble", [
+            .options("comments", t("Текст и ответы", "Text and replies"), [
                 LTOption("comments.expand", t("Разворачивать длинные комментарии", "Expand long comments")),
                 LTOption("comments.expandAll", t("Загружать видимые ветки ответов", "Load visible reply threads")),
+                LTOption("comments.replyPost", t("Публиковать ответ как пост", "Reply as a post")),
+                LTOption("comments.replyStory", t("Публиковать ответ как историю", "Reply as a story")),
+                LTOption("comments.longInput", t("Ввод до 2200 символов в редакторе", "Allow 2,200 characters in the editor"),
+                         note: t("TikTok может отклонить длинный комментарий.", "TikTok may reject longer comments.")),
                 LTOption("comments.translate", t("Кнопка перевода", "Translation button")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.hideAI", t("Скрыть ИИ-подсказки для ответов", "Hide AI reply suggestions")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
             ]),
-            .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), "photo", [
+            .options("commentMedia", t("Фото и стикеры", "Photos and stickers"), [
                 LTOption("comments.photoInput", t("Кнопка добавления фото", "Show photo button")),
                 LTOption("comments.stickerInput", t("Панель стикеров", "Show sticker panel")),
                 LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos")),
                 LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button"))
             ]),
-            .options("commentStyle", t("Оформление", "Appearance"), "paintbrush", [
+            .options("commentStyle", t("Оформление", "Appearance"), [
+                LTOption("comments.typography", t("Новый шрифт и интервалы между абзацами", "New font and paragraph spacing")),
                 LTOption("comments.hideEmoji", t("Скрыть панель эмодзи", "Hide emoji bar")),
                 LTOption("comments.multi", t("Расширенные эмодзи", "Multiple emoji")),
                 LTOption("comments.transparent", t("Полупрозрачный фон", "Translucent background")),
@@ -71,19 +79,20 @@ enum LTElements {
             LTRow("storyRing", t("Цвет непросмотренных историй", "Unseen story color")) {
                 LTStoryRingPicker(t: t)
             },
-            .options("story", t("Истории", "Stories"), "circle.dashed", [
+            .options("story", t("Истории", "Stories"), [
                 LTOption("story.customRing", t("Своё кольцо историй", "Custom story ring")),
                 LTOption("story.doubleTap", t("Отключить двойное касание", "Disable double-tap")),
                 LTOption("story.confirm", t("Подтверждать лайк", "Confirm like")),
                 LTOption("story.freeze", t("Остановить автосмену фото", "Stop auto-advancing photos")),
                 LTOption("story.loop", t("Повторять видео", "Loop videos"))
             ]),
-            .options("profile", t("Действия в профиле", "Profile actions"), "person.crop.circle", [
+            .options("profile", t("Действия в профиле", "Profile actions"), [
+                LTOption("profile.info", t("Кнопка «Инфо» рядом с аватаром", "Info button next to avatar")),
                 LTOption("profile.copy", t("Копировать био", "Copy bio")),
                 LTOption("profile.save", t("Сохранить аватар", "Save avatar")),
                 LTOption("profile.background", t("Скачать фон в просмотре профиля", "Download profile background in preview"))
             ]),
-            .options("hide", t("Скрыть в ленте", "Hide in feed"), "eye.slash", [
+            .options("hide", t("Скрыть в ленте", "Hide in feed"), [
                 LTOption("hide.avatar", t("Аватар и подписку", "Avatar and follow")),
                 LTOption("hide.name", t("Имя автора", "Author name")),
                 LTOption("hide.caption", t("Описание", "Caption")),
@@ -102,7 +111,7 @@ enum LTElements {
                 LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
                 LTOption("hide.visual", t("Визуальный поиск на паузе", "Visual search when paused"))
             ]),
-            .options("confirm", t("Запросить подтверждение", "Ask before"), "checkmark.shield", [
+            .options("confirm", t("Запросить подтверждение", "Ask before"), [
                 LTOption("confirm.refreshFeed", t("Обновление ленты свайпом", "Pull to refresh feed")),
                 LTOption("confirm.refreshInbox", t("Обновление входящих свайпом", "Pull to refresh inbox")),
                 LTOption("confirm.refreshHome", t("Повторное нажатие «Главная»", "Tap Home again")),

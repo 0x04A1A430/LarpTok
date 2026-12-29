@@ -44,7 +44,7 @@ struct LTCountries: View {
                             Text(titles[code] ?? code).foregroundColor(.primary)
                             Spacer()
                             Text(code).foregroundColor(.secondary)
-                            if codes.contains(code) { Image(systemName: "checkmark") }
+                            if codes.contains(code) { Text(text("Выбрано", "Selected")).font(.caption.bold()) }
                         }
                     }
                 }

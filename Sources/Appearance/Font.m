@@ -122,7 +122,6 @@ static void notice(NSString *text) {
     } else {
         cell.textLabel.text = LTTitle(@"Импортировать шрифт", @"Import font");
         cell.textLabel.textColor = self.view.tintColor;
-        cell.imageView.image = [UIImage systemImageNamed:@"folder"];
     }
     return cell;
 }

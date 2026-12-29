@@ -8,15 +8,13 @@ struct LTLabels {
 struct LTSection: Identifiable {
     let id: String
     let title: String
-    let icon: String
     let experimental: Bool
     let rows: [LTRow]
 
-    init(_ id: String, _ title: String, _ icon: String, experimental: Bool = false,
+    init(_ id: String, _ title: String, experimental: Bool = false,
          rows: [LTRow]) {
         self.id = id
         self.title = title
-        self.icon = icon
         self.experimental = experimental
         self.rows = rows
     }

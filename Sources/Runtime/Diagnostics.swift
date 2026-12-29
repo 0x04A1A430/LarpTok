@@ -41,10 +41,10 @@ struct LTDiagnosticView: View {
 
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Диагностика", "Diagnostics")
-        return LTSection("diagnostics", "LarpTok", "gear", rows: [
+        return LTSection("diagnostics", "LarpTok", rows: [
             LTRow("report", title) {
                 NavigationLink(destination: LTDiagnosticView(text: text)) {
-                    Label(title, systemImage: "waveform.path.ecg")
+                    Text(title)
                 }
             }
         ])
