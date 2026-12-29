@@ -20,6 +20,11 @@ int main(void) {
         assert(!LTDraftFile(home, folder, @"clip.mp4"));
         assert(!LTDraftFile(home, nil, file));
         assert(!LTDraftSnapshot(nil));
+        NSURL *original = [NSURL fileURLWithPath:file];
+        assert(LTDraftSingleClip(@{@"clips":@[original]}) == original);
+        assert(!LTDraftSingleClip(@{@"clips":@[original, original]}));
+        assert(!LTDraftSingleClip(@{@"clips":@[original], @"render":original}));
+        assert(!LTDraftSingleClip(@{@"clips":@[[NSURL fileURLWithPath:@"/photo.heic"]]}));
         DraftFixture *draft = [DraftFixture new];
         assert(!LTDraftRemix(draft));
         draft.duetSourceAwemeJSON = [@"{}" dataUsingEncoding:NSUTF8StringEncoding];

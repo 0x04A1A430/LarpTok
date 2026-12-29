@@ -47,6 +47,12 @@ static inline BOOL LTDraftVideo(NSURL *url) {
     return url && [@[@"mp4", @"mov", @"m4v"] containsObject:url.pathExtension.lowercaseString];
 }
 
+static inline NSURL *LTDraftSingleClip(NSDictionary *snapshot) {
+    NSArray<NSURL *> *clips = snapshot[@"clips"];
+    NSURL *url = clips.count == 1 ? clips.firstObject : nil;
+    return url.isFileURL && LTDraftVideo(url) && ![url isEqual:snapshot[@"render"]] ? url : nil;
+}
+
 static inline NSURL *LTDraftLocalFile(id candidate, NSString *task, NSString *directory) {
     NSString *path = LTDraftPath(candidate);
     if (!path) return nil;

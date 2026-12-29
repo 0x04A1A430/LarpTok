@@ -53,6 +53,13 @@ static inline BOOL LTStartPip(id manager, id component, id post) {
         LTPlayerAction(manager, @"startPictureInPicture");
 }
 
+static inline BOOL LTPipIdleForAudio(id managerClass, id manager, id component, id post) {
+    return component && LTObject(manager, @"dataServiceDelegate") == component &&
+        LTPlaybackMatches(LTObject(component, @"currentPlayingAweme"), post) &&
+        LTPlayerFlagOff(managerClass, @"isInPictureInPicture") &&
+        LTPlayerFlagOff(manager, @"isTrulyInPictureinPicture");
+}
+
 static inline BOOL LTWantsBackgroundAudio(BOOL background, BOOL lockOnly, BOOL locked, BOOL pip, BOOL appLock) {
     return !pip && !appLock && (background || (lockOnly && locked));
 }

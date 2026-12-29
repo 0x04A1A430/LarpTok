@@ -4,7 +4,7 @@ enum LTGlass {
     static func section(_ text: LTLabels) -> LTSection {
         let title = text("Плавающая панель", "Floating tab bar")
         return LTSection("glass", "Liquid Glass", rows: [
-            LTRow("tabbar", title) { LTGlassToggle(title: title) },
+            LTRow("tabbar", title) { LTGlassToggle(title: title, text: text) },
             LTRow("areas", text("Liquid Glass кнопки карточки диалоги уведомления истории",
                                 "Liquid Glass buttons cards dialogs notifications stories")) {
                 if #available(iOS 26.0, *) {
@@ -37,11 +37,25 @@ enum LTGlass {
 
 private struct LTGlassToggle: View {
     let title: String
+    let text: LTLabels
     @AppStorage("larptok.glass.enabled") private var enabled = true
     var body: some View {
         Toggle(title, isOn: $enabled)
             .onChange(of: enabled) { _ in
                 NotificationCenter.default.post(name: Notification.Name("LarpTokGlassChanged"), object: nil)
             }
+        Button(text("Показать все вкладки без подписей", "Show all tabs without labels")) {
+            let defaults = UserDefaults.standard
+            for key in ["home", "friends", "create", "inbox", "profile"] {
+                defaults.set(false, forKey: "larptok.tabs." + key)
+            }
+            defaults.set(true, forKey: "larptok.tabs.labels")
+            if enabled {
+                NotificationCenter.default.post(name: Notification.Name("LarpTokGlassChanged"), object: nil)
+            } else {
+                enabled = true
+            }
+        }
+        .buttonStyle(.borderless)
     }
 }

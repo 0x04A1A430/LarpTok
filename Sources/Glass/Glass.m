@@ -97,19 +97,22 @@ static BOOL wantsHidden(NSInteger type) {
         SEL factory = NSSelectorFromString(@"effectWithStyle:");
         Method create = LTMethod(object_getClass(glass), factory, "@24@0:8q16") ?:
                         LTMethod(object_getClass(glass), factory, "@24@0:8Q16");
-        if (create && !UIAccessibilityIsReduceTransparencyEnabled()) {
+        BOOL opaque = UIAccessibilityIsReduceTransparencyEnabled();
+        BOOL contrast = UIAccessibilityDarkerSystemColorsEnabled();
+        if (create && !opaque) {
             id candidate = ((id (*)(id, SEL, NSInteger))method_getImplementation(create))(glass, factory, 0);
             if ([candidate isKindOfClass:UIVisualEffect.class]) effect = candidate;
         }
-        _surface = [[UIVisualEffectView alloc] initWithEffect:effect ?:
-            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        if (!effect && !opaque) effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+        _surface = [[UIVisualEffectView alloc] initWithEffect:effect];
+        _surface.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         _surface.userInteractionEnabled = NO;
         _surface.clipsToBounds = YES;
-        _surface.layer.borderWidth = 0.8;
-        _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.23].CGColor;
-        _surface.contentView.backgroundColor = [UIColor colorWithWhite:0.14 alpha:0.14];
+        _surface.layer.borderWidth = contrast ? 1 : 0.8;
+        _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.55 : 0.23].CGColor;
+        _surface.contentView.backgroundColor = [UIColor colorWithWhite:0.08 alpha:opaque ? 1 : (contrast ? 0.58 : 0.18)];
         _highlight = [UIView new];
-        _highlight.backgroundColor = [UIColor colorWithWhite:1 alpha:0.24];
+        _highlight.backgroundColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.3 : 0.24];
         [_surface.contentView addSubview:_highlight];
     }
     return self;
@@ -590,7 +593,8 @@ void LTInstallGlass(void) {
         UITabBar *bar = LTObject(controller, @"visualTabBar");
         if ([bar isKindOfClass:cls]) layoutGlass(bar);
     });
-    for (NSString *name in @[@"LarpTokGlassChanged", @"LTOptionChanged", UIAccessibilityReduceTransparencyStatusDidChangeNotification]) {
+    for (NSString *name in @[@"LarpTokGlassChanged", @"LTOptionChanged", UIAccessibilityReduceTransparencyStatusDidChangeNotification,
+                             UIAccessibilityDarkerSystemColorsStatusDidChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 if ([name isEqual:@"LTOptionChanged"] && ![note.object hasPrefix:@"tabs."]) return;

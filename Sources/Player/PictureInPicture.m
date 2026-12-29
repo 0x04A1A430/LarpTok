@@ -152,7 +152,8 @@ static void enterBackground(void) {
     intent.deadline = NSProcessInfo.processInfo.systemUptime + timeout;
     // Allow time for the protected-data notification during an active
     // playback transition. Backgrounding alone must never start lock-only audio.
-    if (lockOnly && !intent.locked && UIApplication.sharedApplication.protectedDataAvailable) {
+    if ((lockOnly || (intent.component && intent.player)) && !intent.locked &&
+        UIApplication.sharedApplication.protectedDataAvailable) {
         __weak LTPlaybackExit *weak = intent;
         audioHandoff = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LarpTok.AudioHandoff"
             expirationHandler:^{
@@ -171,6 +172,14 @@ static void enterBackground(void) {
             intent.requestedPip = YES;
             if (LTStartPip(LTObject(cls, @"sharedInstance"), intent.component, intent.post)) {
                 LTRecord(@"player.pipRequested", 1);
+                // Some transitions never deliver either delegate callback.
+                // Leave lock-only playback armed until the actual lock event.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                    if (!intent.requestedPip || !currentExit(intent) || !intent.player ||
+                        !LTPipIdleForAudio(cls, LTObject(cls, @"sharedInstance"), intent.component, intent.post)) return;
+                    intent.requestedPip = NO;
+                    startAudio(intent);
+                });
                 return;
             }
             intent.requestedPip = NO;
@@ -209,7 +218,7 @@ static void observePipResult(Class component) {
             original(owner, failed, service, error);
             if (!intent.requestedPip || intent.component != owner) return;
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!currentExit(intent)) return;
+                if (!intent.requestedPip || !currentExit(intent)) return;
                 intent.requestedPip = NO;
                 LTRecord(@"player.pipFailed", 1);
                 startAudio(intent);

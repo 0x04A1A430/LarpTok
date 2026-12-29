@@ -10,6 +10,10 @@ static inline int LTUsableVoiceDuration(double duration) {
     return isfinite(duration) && duration >= 0.2;
 }
 
+static inline double LTTrimValue(double value, double other, double duration, int start) {
+    return start ? fmax(0, fmin(value, other - 0.15)) : fmin(duration, fmax(value, other + 0.15));
+}
+
 static inline int LTVoiceClipboardSize(unsigned long long bytes) {
     return bytes > 0 && bytes <= 16ULL * 1024 * 1024;
 }

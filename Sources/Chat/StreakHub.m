@@ -28,23 +28,78 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
 
 @interface LTStreakHubController : UITableViewController
 @property(nonatomic, strong) UISegmentedControl *filter;
+@property(nonatomic, strong) UIButton *templateButton;
 @property(nonatomic, copy) NSArray *rows;
 @property(nonatomic, copy) NSDictionary *muted;
 @property(nonatomic, copy) NSString *account;
-@property(nonatomic, copy) NSString *customText;
 @property(nonatomic, strong) NSTimer *timer;
 @end
 
 @implementation LTStreakHubController
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 
+- (NSString *)templateKey {
+    return [@"larptok.streak.template." stringByAppendingString:self.account];
+}
+
+- (NSString *)filterKey {
+    return [@"larptok.streak.filter." stringByAppendingString:self.account];
+}
+
+- (void)changeFilter {
+    if ([self.account isEqual:LTStreakAccount()])
+        [NSUserDefaults.standardUserDefaults setInteger:self.filter.selectedSegmentIndex forKey:self.filterKey];
+    [self refresh];
+}
+
+- (void)editTemplate {
+    NSString *account = self.account;
+    [self refresh];
+    if (![account isEqual:self.account]) return;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSString *key = self.templateKey;
+    NSString *prior = [prefs stringForKey:key];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LTTitle(@"Мой шаблон", @"My template")
+        message:LTTitle(@"Сохранится на устройстве для этого аккаунта. Отправка вручную.",
+                        @"Saved on this device for this account. You send it manually.")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [sheet addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = LTTitle(@"Текст сообщения", @"Message text");
+        field.text = prior;
+    }];
+    __weak UIAlertController *weakSheet = sheet;
+    UIAlertAction *save = [UIAlertAction actionWithTitle:LTTitle(@"Сохранить", @"Save")
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            NSString *value = [weakSheet.textFields.firstObject.text stringByTrimmingCharactersInSet:
+                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (value.length && [account isEqual:LTStreakAccount()]) [prefs setObject:value forKey:key];
+        }];
+    save.enabled = prior.length > 0;
+    [sheet.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action) {
+        save.enabled = [weakSheet.textFields.firstObject.text stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+    }] forControlEvents:UIControlEventEditingChanged];
+    [sheet addAction:save];
+    if (prior.length) {
+        [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Удалить шаблон", @"Delete template")
+            style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+                if ([account isEqual:LTStreakAccount()]) [prefs removeObjectForKey:key];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)refresh {
     NSString *account = LTStreakAccount();
-    if (![self.account isEqual:account]) {
+    if (self.account != account && ![self.account isEqual:account]) {
         self.account = account;
-        self.customText = nil;
+        NSInteger saved = account ? [NSUserDefaults.standardUserDefaults integerForKey:self.filterKey] : 0;
+        self.filter.selectedSegmentIndex = saved >= 0 && saved < 3 ? saved : 0;
         [self.presentedViewController dismissViewControllerAnimated:NO completion:nil];
     }
+    self.templateButton.enabled = account.length > 0;
+    self.filter.enabled = account.length > 0;
     selectAccount(account);
     NSTimeInterval periods[] = {86400, 10800, 3600};
     NSInteger index = self.filter.selectedSegmentIndex;
@@ -93,11 +148,17 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     self.filter = [[UISegmentedControl alloc] initWithItems:@[LTTitle(@"Все", @"All"), LTTitle(@"До 3 ч", @"Within 3h"),
                                                               LTTitle(@"До 1 ч", @"Within 1h")]];
     self.filter.selectedSegmentIndex = 0;
-    [self.filter addTarget:self action:@selector(refresh) forControlEvents:UIControlEventValueChanged];
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 56)];
-    self.filter.frame = CGRectInset(header.bounds, 16, 10);
+    [self.filter addTarget:self action:@selector(changeFilter) forControlEvents:UIControlEventValueChanged];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 94)];
+    self.filter.frame = CGRectMake(16, 10, header.bounds.size.width - 32, 36);
     self.filter.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [header addSubview:self.filter];
+    self.templateButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.templateButton.frame = CGRectMake(16, 48, header.bounds.size.width - 32, 44);
+    self.templateButton.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self.templateButton setTitle:LTTitle(@"Мой шаблон", @"My template") forState:UIControlStateNormal];
+    [self.templateButton addTarget:self action:@selector(editTemplate) forControlEvents:UIControlEventTouchUpInside];
+    [header addSubview:self.templateButton];
     self.tableView.tableHeaderView = header;
     [self refresh];
     __weak LTStreakHubController *weak = self;
@@ -133,7 +194,13 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     NSDate *date = [NSDate dateWithTimeIntervalSince1970:[row[@"end"] doubleValue]];
     NSString *time = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
     cell.detailTextLabel.text = [NSString stringWithFormat:LTTitle(@"До %@", @"Until %@"), time];
-    cell.detailTextLabel.textColor = date.timeIntervalSinceNow <= 3600 ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
+    NSTimeInterval remaining = date.timeIntervalSinceNow;
+    if (remaining <= 3600) {
+        NSInteger minutes = MAX(1, (NSInteger)ceil(remaining / 60));
+        cell.detailTextLabel.text = [cell.detailTextLabel.text stringByAppendingFormat:
+            LTTitle(@" · Осталось %ld мин", @" · %ld min left"), (long)minutes];
+    }
+    cell.detailTextLabel.textColor = remaining <= 3600 ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
     if (self.muted[row[@"chat"]]) {
         cell.detailTextLabel.text = [cell.detailTextLabel.text stringByAppendingString:LTTitle(@" · Без напоминаний", @" · Muted")];
         cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
@@ -145,7 +212,11 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
 - (void)copyText:(NSString *)text entry:(NSDictionary *)entry account:(NSString *)account {
     [self refresh];
     if (![account isEqual:self.account] || ![self.rows containsObject:entry] || !text.length) return;
-    UIPasteboard.generalPasteboard.string = text;
+    [UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text": text}]
+        options:@{UIPasteboardOptionLocalOnly: @YES,
+                  UIPasteboardOptionExpirationDate: [NSDate dateWithTimeIntervalSinceNow:120]}];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
+        LTTitle(@"Скопировано на 2 минуты", @"Copied for 2 minutes"));
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
 }
 
@@ -157,10 +228,11 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
     [self refresh];
     if (![account isEqual:self.account] || ![self.rows containsObject:entry]) return;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:entry[@"title"]
-        message:LTTitle(@"Выберите текст для копирования", @"Choose a message to copy") preferredStyle:UIAlertControllerStyleAlert];
+        message:LTTitle(@"Текст скопируется на 2 минуты. Правки здесь разовые.",
+                        @"Copied for 2 minutes. Edits here apply once.") preferredStyle:UIAlertControllerStyleAlert];
     [sheet addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.placeholder = LTTitle(@"Свой текст", @"Custom message");
-        field.text = self.customText;
+        field.text = [NSUserDefaults.standardUserDefaults stringForKey:self.templateKey];
     }];
     __weak UIAlertController *weakSheet = sheet;
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Скопировать свой текст", @"Copy my message")
@@ -168,7 +240,6 @@ void LTUpdateStreakHub(NSString *account, NSString *chat, NSString *title, NSTim
             NSString *text = [weakSheet.textFields.firstObject.text stringByTrimmingCharactersInSet:
                 NSCharacterSet.whitespaceAndNewlineCharacterSet];
             if (!text.length || ![account isEqual:LTStreakAccount()]) return;
-            self.customText = text;
             [self copyText:text entry:entry account:account];
         }]];
     for (NSString *text in @[LTTitle(@"Привет! Как дела?", @"Hey! How are you?"),

@@ -5,7 +5,7 @@
 @property(nonatomic, strong) id currentPlayingAweme, dataServiceDelegate, model;
 @property(nonatomic, copy) NSString *itemID;
 @property(nonatomic) _Bool isPipSystemVersionSupported, isScreenLocked, ttkFeedPictureInPictureSettings;
-@property(nonatomic) _Bool p_isPipEffectivelyOpen;
+@property(nonatomic) _Bool p_isPipEffectivelyOpen, isInPictureInPicture;
 @property(nonatomic) _Bool isPictureInPictureSupportedPage, isSupportPip, isBanPictureinPictureInCases;
 @property(nonatomic) _Bool isShortDramaPictureInPicturePage, isInsideRecorder, isPrepared;
 @property(nonatomic) _Bool isCurrentStateCanPreparePictureInPicture, isCurrentStateCanStartPictureInPicture;
@@ -51,6 +51,16 @@ int main(void) {
         assert(!LTPlayerFlagOff(component, @"model"));
         component.currentPlayingAweme = post;
         manager.dataServiceDelegate = component;
+        assert(LTPipIdleForAudio(manager, manager, component, post));
+        assert(!LTPipIdleForAudio(manager, manager, component, next));
+        assert(!LTPipIdleForAudio(post, manager, component, post));
+        assert(!LTPipIdleForAudio(manager, manager, nil, post));
+        manager.isInPictureInPicture = 1;
+        assert(!LTPipIdleForAudio(manager, manager, component, post));
+        manager.isInPictureInPicture = 0;
+        manager.isTrulyInPictureinPicture = 1;
+        assert(!LTPipIdleForAudio(manager, manager, component, post));
+        manager.isTrulyInPictureinPicture = 0;
         assert(!LTPreparePip(manager, component, post));
         component.isPictureInPictureSupportedPage = 1;
         component.isSupportPip = 1;

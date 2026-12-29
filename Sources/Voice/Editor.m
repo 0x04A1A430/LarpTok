@@ -6,6 +6,52 @@
 
 typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy } LTVoiceAction;
 
+@interface LTTrimSlider : UISlider
+@property(nonatomic, strong) UILabel *caption;
+@end
+
+@implementation LTTrimSlider
+- (void)step:(float)delta {
+    if (!self.enabled) return;
+    self.value += delta;
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)accessibilityIncrement { [self step:0.1f]; }
+- (void)accessibilityDecrement { [self step:-0.1f]; }
+
+- (UIStackView *)row:(NSString *)title {
+    self.accessibilityLabel = title;
+    self.caption = [UILabel new];
+    self.caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    self.caption.adjustsFontForContentSizeCategory = YES;
+    self.caption.numberOfLines = 0;
+    self.caption.isAccessibilityElement = NO;
+    UIStackView *track = [UIStackView new];
+    track.spacing = 8;
+    for (NSNumber *direction in @[@(-1), @1]) {
+        BOOL forward = direction.intValue > 0;
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:[NSString localizedStringWithFormat:forward ? @"+%.1f" : @"−%.1f", 0.1]
+                forState:UIControlStateNormal];
+        button.isAccessibilityElement = NO; // VoiceOver adjusts the slider by the same step.
+        [button.widthAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [button addTarget:self action:forward ? @selector(accessibilityIncrement) : @selector(accessibilityDecrement)
+            forControlEvents:UIControlEventTouchUpInside];
+        [track addArrangedSubview:button];
+    }
+    [track insertArrangedSubview:self atIndex:1];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[self.caption, track]];
+    row.axis = UILayoutConstraintAxisVertical;
+    return row;
+}
+
+- (void)refreshTime {
+    self.accessibilityValue = [NSString localizedStringWithFormat:LTTitle(@"%.2f с", @"%.2f s"), self.value];
+    self.caption.text = [NSString stringWithFormat:@"%@   %@", self.accessibilityLabel, self.accessibilityValue];
+}
+@end
+
 @interface LTVoiceEditor : UIViewController <UIDocumentPickerDelegate, PHPickerViewControllerDelegate, AVAudioPlayerDelegate>
 @property(nonatomic, strong) AVURLAsset *asset;
 @property(nonatomic, strong) AVURLAsset *loadingAsset;
@@ -14,7 +60,7 @@ typedef enum { LTVoiceListen, LTVoiceShare, LTVoiceCopy } LTVoiceAction;
 @property(nonatomic, strong) AVAudioPlayer *player;
 @property(nonatomic, strong) NSURL *access, *output;
 @property(nonatomic, strong) UILabel *status, *times;
-@property(nonatomic, strong) UISlider *start, *end;
+@property(nonatomic, strong) LTTrimSlider *start, *end;
 @property(nonatomic, strong) UISegmentedControl *rate, *effect;
 @property(nonatomic, strong) UIButton *selectFile, *preview, *share;
 @property(nonatomic, strong) UIButton *record, *photos;
@@ -86,10 +132,8 @@ static void removeClip(NSURL *url) {
     self.status.textColor = UIColor.secondaryLabelColor;
     self.status.text = LTTitle(@"Оригинал останется без изменений. Отправка через меню iOS.",
                                @"The original is unchanged. Share through iOS.");
-    self.start = [UISlider new];
-    self.end = [UISlider new];
-    self.start.accessibilityLabel = LTTitle(@"Начало", @"Start");
-    self.end.accessibilityLabel = LTTitle(@"Конец", @"End");
+    self.start = [LTTrimSlider new];
+    self.end = [LTTrimSlider new];
     self.rate = [[UISegmentedControl alloc] initWithItems:@[@"0.5×", @"0.75×", @"1×", @"1.25×", @"1.5×", @"2×"]];
     self.rate.selectedSegmentIndex = 2;
     self.effect = [[UISegmentedControl alloc] initWithItems:@[LTTitle(@"Обычный", @"Natural"),
@@ -97,7 +141,12 @@ static void removeClip(NSURL *url) {
     self.effect.selectedSegmentIndex = 0;
     for (UIControl *field in @[self.start, self.end, self.rate, self.effect])
         [field addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
-    self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.times, self.start, self.end, self.rate, self.effect, self.preview, copy, self.share]];
+    self.rate.accessibilityLabel = LTTitle(@"Скорость", @"Speed");
+    self.effect.accessibilityLabel = LTTitle(@"Эффект", @"Effect");
+    UIButton *reset = [self button:LTTitle(@"Сбросить изменения", @"Reset edits") action:@selector(resetEdits)];
+    self.controls = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self.start row:LTTitle(@"Начало", @"Start")], [self.end row:LTTitle(@"Конец", @"End")],
+        self.rate, self.effect, self.times, reset, self.preview, copy, self.share]];
     self.controls.hidden = YES;
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.record, self.photos, self.selectFile, self.status, self.controls]];
     stack.axis = self.controls.axis = UILayoutConstraintAxisVertical;
@@ -135,6 +184,7 @@ static void removeClip(NSURL *url) {
 }
 
 - (void)setBusy:(BOOL)busy {
+    self.start.enabled = self.end.enabled = !busy;
     self.record.enabled = !busy || self.capture != nil;
     self.selectFile.enabled = self.photos.enabled = self.controls.userInteractionEnabled = !busy;
 }
@@ -285,10 +335,8 @@ static void removeClip(NSURL *url) {
             editor.track = track;
             editor.duration = duration;
             editor.start.maximumValue = editor.end.maximumValue = (float)duration;
-            editor.start.value = 0;
-            editor.end.value = (float)duration;
             editor.controls.hidden = NO;
-            [editor changed:nil];
+            [editor resetEdits];
         });
     }];
 }
@@ -300,14 +348,25 @@ static void removeClip(NSURL *url) {
                     (int)self.effect.selectedSegmentIndex};
 }
 
+- (void)resetEdits {
+    self.start.value = 0;
+    self.end.value = self.end.maximumValue;
+    self.rate.selectedSegmentIndex = 2;
+    self.effect.selectedSegmentIndex = 0;
+    [self changed:nil];
+}
+
 - (void)changed:(UIControl *)sender {
     [self stop];
     removeClip(self.output);
     self.output = nil;
-    if (sender == self.start) self.start.value = MIN(self.start.value, self.end.value - 0.15);
-    if (sender == self.end) self.end.value = MAX(self.end.value, self.start.value + 0.15);
+    if (sender == self.start) self.start.value = LTTrimValue(self.start.value, self.end.value, self.duration, YES);
+    if (sender == self.end) self.end.value = LTTrimValue(self.end.value, self.start.value, self.duration, NO);
+    [self.start refreshTime];
+    [self.end refreshTime];
     LTClip clip = [self clip];
-    self.times.text = [NSString stringWithFormat:@"%.2f – %.2f   ·   %.2f s", clip.start, clip.end, LTClipDuration(clip, self.duration)];
+    self.times.text = [NSString localizedStringWithFormat:LTTitle(@"Длительность   %.2f с", @"Duration   %.2f s"),
+                       LTClipDuration(clip, self.duration)];
     self.status.text = self.temporaryInput ? LTTitle(@"Звук готов к обработке", @"Audio ready to edit") : self.asset.URL.lastPathComponent;
 }
 

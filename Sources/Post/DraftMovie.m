@@ -122,8 +122,8 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
     }];
 }
 
-- (void)start:(NSDictionary *)snapshot join:(BOOL)join name:(NSString *)name {
-    NSURL *source = snapshot[@"render"];
+- (void)start:(NSDictionary *)snapshot source:(NSURL *)source name:(NSString *)name {
+    BOOL join = source == nil;
     self.directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
         URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
     self.output = [self.directory URLByAppendingPathComponent:
@@ -163,13 +163,13 @@ static AVAssetExportSession *assemble(NSArray<NSURL *> *clips, NSArray *ranges, 
 }
 @end
 
-void LTSaveDraftMovie(UIViewController *presenter, NSDictionary *snapshot, BOOL join,
+void LTSaveDraftMovie(UIViewController *presenter, NSDictionary *snapshot, NSURL *source,
                       NSString *name, BOOL (^valid)(void)) {
     LTDraftMovie *movie = [LTDraftMovie new];
     movie.presenter = presenter;
     movie.valid = valid;
     movie.progress = [UIAlertController alertControllerWithTitle:@"LarpTok"
-        message:join ? LTTitle(@"Собираю клипы…", @"Joining clips…") : LTTitle(@"Готовлю копию…", @"Preparing copy…")
+        message:source ? LTTitle(@"Готовлю копию…", @"Preparing copy…") : LTTitle(@"Собираю клипы…", @"Joining clips…")
         preferredStyle:UIAlertControllerStyleAlert];
     __weak LTDraftMovie *weak = movie;
     [movie.progress addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
@@ -178,6 +178,6 @@ void LTSaveDraftMovie(UIViewController *presenter, NSDictionary *snapshot, BOOL 
             [weak.job cancelExport];
         }]];
     [presenter presentViewController:movie.progress animated:YES completion:^{
-        if (!movie.cancelled) [movie start:snapshot join:join name:name];
+        if (!movie.cancelled) [movie start:snapshot source:source name:name];
     }];
 }

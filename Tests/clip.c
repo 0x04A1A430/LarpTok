@@ -14,6 +14,12 @@ int main(void) {
     assert(!LTUsableVoiceDuration(INFINITY));
     assert(!LTUsableVoiceDuration(0.19));
     assert(LTUsableVoiceDuration(0.2));
+    assert(LTTrimValue(-0.1, 2, 2, 1) == 0);
+    assert(LTTrimValue(2.1, 0, 2, 0) == 2);
+    assert(fabs(LTTrimValue(0.1, 0.2, 0.2, 1) - 0.05) < 1e-6);
+    assert(fabs(LTTrimValue(0, 0.05, 0.2, 0) - 0.2) < 1e-6);
+    assert(LTTrimValue(1.3, 1.8, 2, 1) == 1.3);
+    assert(LTTrimValue(1.8, 1.3, 2, 0) == 1.8);
     assert(LTClipDuration((LTClip){2, 8, 1.5, 0}, 9) == 4);
     assert(LTClipDuration((LTClip){1, 3, 0.5, 1}, 3) == 4);
     assert(fabs(LTClipDuration((LTClip){0, 3, 1, 2}, 3) - 3.18) < 0.0001);
