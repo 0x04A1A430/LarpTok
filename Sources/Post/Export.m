@@ -2,6 +2,7 @@
 #import "Formats.h"
 #import "PhotoSave.h"
 #import "Filenames.h"
+#import "Toast.h"
 #import "VideoSource.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuickLook/QuickLook.h>
@@ -9,7 +10,7 @@
 @interface LTExport : NSObject <NSURLSessionDownloadDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource>
 @property(nonatomic, copy) dispatch_block_t onPreview;
 @property(nonatomic, weak) UIViewController *presenter;
-@property(nonatomic, strong) UIAlertController *progress;
+@property(nonatomic, weak) LTDownloadToast *progress;
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURL *directory;
 @property(nonatomic, copy) NSArray<NSURL *> *urls;
@@ -111,14 +112,14 @@
             return;
         }
         LTRecord(@"media.photosError", 1);
-        if (!self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:failure
-            preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Поделиться", @"Share")
-            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [self share]; }]];
-        [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
-            style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) { [self cleanup]; }]];
-        [self.presenter presentViewController:alert animated:YES completion:nil];
+        UIWindow *window = self.presenter.viewIfLoaded.window;
+        if (!window) { [self cleanup]; return; }
+        LTToastAction *share = [LTToastAction actionWithTitle:LTTitle(@"Поделиться", @"Share")
+            handler:^{ [self share]; }];
+        LTToastAction *cancel = [LTToastAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
+            handler:^{ [self cleanup]; }];
+        [LTDownloadToast showInWindow:window title:LTTitle(@"Не удалось сохранить", @"Couldn't save")
+            message:failure progress:NO actions:@[share, cancel]];
     });
 }
 
@@ -138,20 +139,21 @@
                 if (self.failureCode >= 500 && self.failureCode <= 599) LTRecord(@"media.http5xx", 1);
         }
     }
-    [self.progress dismissViewControllerAnimated:YES completion:^{
-        if (self.cancelled || !self.presenter.viewIfLoaded.window) { [self cleanup]; return; }
-        if (self.files.count == self.urls.count) { [self deliver]; return; }
-        NSString *detail = self.failureReason ?: [NSString stringWithFormat:LTTitle(@"Сохранено во временные файлы %lu из %lu. Ошибка %ld.",
-            @"Downloaded %lu of %lu temporary files. Error %ld."), (unsigned long)self.files.count,
-            (unsigned long)self.urls.count, (long)self.failureCode];
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok" message:detail
-            preferredStyle:UIAlertControllerStyleAlert];
-        if (self.files.count) [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Продолжить", @"Continue")
-            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [self deliver]; }]];
-        [alert addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel
-            handler:^(__unused UIAlertAction *action) { [self cleanup]; }]];
-        [self.presenter presentViewController:alert animated:YES completion:nil];
-    }];
+    [self.progress dismiss];
+    self.progress = nil;
+    UIWindow *window = self.presenter.viewIfLoaded.window;
+    if (self.cancelled || !window) { [self cleanup]; return; }
+    if (self.files.count == self.urls.count) { [self deliver]; return; }
+    NSString *detail = self.failureReason ?: [NSString stringWithFormat:LTTitle(@"Сохранено во временные файлы %lu из %lu. Ошибка %ld.",
+        @"Downloaded %lu of %lu temporary files. Error %ld."), (unsigned long)self.files.count,
+        (unsigned long)self.urls.count, (long)self.failureCode];
+    NSMutableArray<LTToastAction *> *actions = [NSMutableArray array];
+    if (self.files.count) [actions addObject:[LTToastAction actionWithTitle:LTTitle(@"Продолжить", @"Continue")
+        emphasized:YES handler:^{ [self deliver]; }]];
+    [actions addObject:[LTToastAction actionWithTitle:LTTitle(@"Закрыть", @"Close") handler:^{ [self cleanup]; }]];
+    NSString *title = self.files.count ? LTTitle(@"Загрузка не завершена", @"Download incomplete") :
+        LTTitle(@"Не удалось скачать", @"Download failed");
+    [LTDownloadToast showInWindow:window title:title message:detail progress:NO actions:actions];
 }
 
 - (BOOL)tryNextMirror {
@@ -166,7 +168,7 @@
 }
 
 - (void)checkVideo {
-    self.progress.message = LTTitle(@"Проверка разрешения", @"Checking resolution");
+    [self.progress updateMessage:LTTitle(@"Проверка разрешения", @"Checking resolution")];
     NSURL *file = self.files.firstObject;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:nil];
@@ -198,10 +200,11 @@
         if (self.verifyHD && self.files.count) [self checkVideo]; else [self finish];
         return;
     }
-    self.progress.message = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.index + 1,
-                             (unsigned long)self.urls.count];
-    if (self.attempt) self.progress.message = [NSString stringWithFormat:
+    NSString *message = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.index + 1,
+                         (unsigned long)self.urls.count];
+    if (self.attempt) message = [NSString stringWithFormat:
         LTTitle(@"Другой источник · %lu", @"Alternate source · %lu"), (unsigned long)self.attempt + 1];
+    [self.progress updateMessage:message];
     NSURL *url = self.mirrors.count ? self.mirrors[self.attempt] : self.urls[self.index];
     [[self.session downloadTaskWithURL:url] resume];
 }
@@ -217,18 +220,18 @@
     config.HTTPShouldSetCookies = NO;
     config.URLCache = nil;
     self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:NSOperationQueue.mainQueue];
-    self.progress = [UIAlertController alertControllerWithTitle:LTTitle(@"Загрузка", @"Downloading")
-        message:@"…" preferredStyle:UIAlertControllerStyleAlert];
     __weak LTExport *weakSelf = self;
-    [self.progress addAction:[UIAlertAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
-        style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) {
+    LTToastAction *cancel = [LTToastAction actionWithTitle:LTTitle(@"Отмена", @"Cancel")
+        handler:^{
             LTExport *job = weakSelf;
             job.cancelled = YES;
             LTRecord(@"media.cancelled", 1);
             [job.session invalidateAndCancel];
             [job cleanup];
-        }]];
-    [self.presenter presentViewController:self.progress animated:YES completion:^{ [self next]; }];
+        }];
+    self.progress = [LTDownloadToast showInWindow:self.presenter.viewIfLoaded.window
+        title:LTTitle(@"Загрузка", @"Downloading") message:@"…" progress:YES actions:@[cancel]];
+    [self next];
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
