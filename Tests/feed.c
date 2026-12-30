@@ -51,6 +51,8 @@ int main(void) {
     assert(!LTShouldHide(r, post));
     r.hideLive = true;
     assert(LTShouldHide(r, post));
+    assert(!LTShouldHide((LTFeedRules){.hideShopAds = true}, post));
+    assert(!LTShouldHide((LTFeedRules){.hideShopVideos = true}, post));
     assert(!LTShouldHide(r, ((LTFeedPost){.likes = -1, .views = -1})));
     r = (LTFeedRules){.countries = "de\nfr"};
     post = (LTFeedPost){.country = "fr"};

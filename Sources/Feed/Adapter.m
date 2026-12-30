@@ -50,6 +50,18 @@ static double durationSeconds(id video) {
     return m ? ((double (*)(id, SEL))method_getImplementation(m))(video, sel) : 0;
 }
 
+static BOOL livePost(id item) {
+    if (![item isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return NO;
+    if (LTFlag(item, @"isLive") || LTFlag(item, @"isLiveReplay")) return YES;
+    SEL sel = NSSelectorFromString(@"awemeType");
+    Method method = LTMethod(object_getClass(item), sel, "q16@0:8");
+    if (method) return ((long long (*)(id, SEL))method_getImplementation(method))(item, sel) == 101;
+    method = LTMethod(object_getClass(item), sel, "i16@0:8");
+    if (!method) return NO;
+    // TikTok encodes live streams as awemeType 101 even when isLive is unset.
+    return ((int (*)(id, SEL))method_getImplementation(method))(item, sel) == 101;
+}
+
 static int64_t publication(id item) {
     int64_t value = countValue(LTObject(item, @"createTime"));
     if (value >= 1000000000000LL) value /= 1000;
@@ -191,7 +203,7 @@ static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selec
             .likes = rules.minimumLikes ? countValue(LTObject(stats, @"diggCount")) : -1,
             .views = rules.minimumViews ? countValue(LTObject(stats, @"playCount")) : -1,
             .photo = (rules.hidePhotos || checkShop) && LTFlag(item, @"isPhotoClip"),
-            .live = (rules.hideLive || checkShop) && LTFlag(item, @"isLive")
+            .live = rules.hideLive && livePost(item)
         };
         if (report ? LTCountRemoved(removed, rules, post) : LTShouldHide(rules, post)) [hidden addIndex:current];
     }
@@ -348,11 +360,11 @@ static void installChat(NSString *name) {
     }), method_getTypeEncoding(method));
 }
 
-// FeedDataOperator also receives ads after the response has been consumed.
-// Reject them before UIKit sees an insertion, not while reading its backing list.
-static NSString *adLocation(id owner) {
+// FeedDataOperator also receives posts after the response has been consumed.
+// Reject ads and live streams before UIKit sees an insertion, not while reading its backing list.
+static NSString *insertionLocation(id owner) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    if (evaluatingFeed || ![prefs boolForKey:@"larptok.feed.ads"]) return nil;
+    if (evaluatingFeed) return nil;
     id data = LTObject(owner, @"dataController") ?: LTObject(owner, @"feedDataController");
     NSString *location = nil;
     if ([data isKindOfClass:NSClassFromString(@"TTKFriendsFeedDataController")]) location = @"feed.friends";
@@ -377,34 +389,68 @@ static BOOL hiddenPlacement(id item) {
     return LTFeedAdvertisement(item) || LTRewardedPlacement(LTObject(item, @"originAdInfo"));
 }
 
+static BOOL liveHidden(id item, NSString *location) {
+    if (!livePost(item)) return NO;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSUInteger mask = LTFilterLocation(prefs, location);
+    return (mask & LTFilterContent) && [prefs boolForKey:@"larptok.feed.live"];
+}
+
+static NSString *insertionReason(id item, NSString *location, BOOL ads) {
+    if (liveHidden(item, location)) return @"live";
+    if (ads && hiddenPlacement(item)) return @"ads";
+    return nil;
+}
+
+static void countInsertions(NSString *location, NSDictionary<NSString *, NSNumber *> *reasons) {
+    NSInteger total = 0;
+    NSMutableDictionary *removed = [NSMutableDictionary dictionaryWithObject:@0 forKey:@"total"];
+    for (NSString *reason in reasons) {
+        NSInteger count = [reasons[reason] integerValue];
+        if (count <= 0) continue;
+        total += count;
+        removed[reason] = @([removed[reason] integerValue] + count);
+    }
+    if (!total) return;
+    removed[@"total"] = @(total);
+    queueStats(location, total, removed);
+}
+
 static void countAds(NSString *location, NSInteger count) {
-    queueStats(location, count, @{@"total":@(count), @"ads":@(count)});
+    countInsertions(location, @{@"ads": @(count)});
 }
 
 static BOOL skipInsert(id owner, id item) {
-    NSString *location = adLocation(owner);
+    NSString *location = insertionLocation(owner);
     if (!location) return NO;
+    BOOL ads = [NSUserDefaults.standardUserDefaults boolForKey:@"larptok.feed.ads"];
     evaluatingFeed = YES;
     @try {
-        if (!hiddenPlacement(item)) return NO;
-        countAds(location, 1);
+        NSString *reason = insertionReason(item, location, ads);
+        if (!reason) return NO;
+        countInsertions(location, @{reason: @1});
         return YES;
     } @finally {
         evaluatingFeed = NO;
     }
 }
 
-static NSIndexSet *insertionAds(NSArray *items) {
+static NSIndexSet *insertionHidden(NSArray *items, NSString *location, BOOL ads,
+                                   NSMutableDictionary<NSString *, NSNumber *> *reasons) {
     if (![items isKindOfClass:NSArray.class] || !items.count || evaluatingFeed) return nil;
     evaluatingFeed = YES;
     @try {
-        NSMutableIndexSet *ads = [NSMutableIndexSet indexSet];
+        NSMutableIndexSet *hidden = [NSMutableIndexSet indexSet];
         NSUInteger i = 0;
         for (id item in items) {
-            if (hiddenPlacement(item)) [ads addIndex:i];
+            NSString *reason = insertionReason(item, location, ads);
+            if (reason) {
+                [hidden addIndex:i];
+                reasons[reason] = @([reasons[reason] integerValue] + 1);
+            }
             i++;
         }
-        return ads;
+        return hidden;
     } @finally {
         evaluatingFeed = NO;
     }
@@ -445,16 +491,18 @@ static void installInsertions(Class cls) {
     if (method) {
         void (*prior)(id,SEL,id,id,id) = (void *)method_getImplementation(method);
         class_replaceMethod(cls, batch, imp_implementationWithBlock(^(id owner, NSArray *items, NSIndexSet *positions, id param) {
-            NSString *location = adLocation(owner);
+            NSString *location = insertionLocation(owner);
             if (location && [positions isKindOfClass:NSIndexSet.class] && [items isKindOfClass:NSArray.class] &&
                 items.count == positions.count) {
-                NSIndexSet *ads = insertionAds(items);
-                if (ads.count) {
-                    countAds(location, (NSInteger)ads.count);
-                    if (ads.count == items.count) return;
+                BOOL ads = [NSUserDefaults.standardUserDefaults boolForKey:@"larptok.feed.ads"];
+                NSMutableDictionary<NSString *, NSNumber *> *reasons = [NSMutableDictionary dictionary];
+                NSIndexSet *hidden = insertionHidden(items, location, ads, reasons);
+                if (hidden.count) {
+                    countInsertions(location, reasons);
+                    if (hidden.count == items.count) return;
                     NSMutableArray *kept = items.mutableCopy;
-                    [kept removeObjectsAtIndexes:ads];
-                    prior(owner, batch, kept, shiftInsertions(positions, ads), param);
+                    [kept removeObjectsAtIndexes:hidden];
+                    prior(owner, batch, kept, shiftInsertions(positions, hidden), param);
                     return;
                 }
             }
@@ -467,11 +515,20 @@ static void installInsertions(Class cls) {
         _Bool (*prior)(id,SEL,NSRange,id,_Bool,id) = (void *)method_getImplementation(method);
         class_replaceMethod(cls, replace, imp_implementationWithBlock(^_Bool(id owner, NSRange range,
                 NSArray *items, _Bool isAds, id param) {
-            NSString *location = isAds ? adLocation(owner) : nil;
+            NSString *location = insertionLocation(owner);
             if (location && [items isKindOfClass:NSArray.class] && items.count) {
-                // Refuse the ad transaction as a whole; changing range length would shift selection.
-                countAds(location, 1);
-                return 0;
+                BOOL ads = [NSUserDefaults.standardUserDefaults boolForKey:@"larptok.feed.ads"];
+                NSMutableDictionary<NSString *, NSNumber *> *reasons = [NSMutableDictionary dictionary];
+                NSIndexSet *hidden = insertionHidden(items, location, ads, reasons);
+                if (hidden.count) {
+                    countInsertions(location, reasons);
+                    return 0;
+                }
+                if (isAds && ads) {
+                    // Refuse the ad transaction as a whole; changing range length would shift selection.
+                    countInsertions(location, @{@"ads": @1});
+                    return 0;
+                }
             }
             return prior(owner, replace, range, items, isAds, param);
         }), method_getTypeEncoding(method));
