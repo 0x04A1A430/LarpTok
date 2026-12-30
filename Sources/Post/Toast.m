@@ -1,4 +1,5 @@
 #import "Toast.h"
+#import <objc/runtime.h>
 
 static char toastStackKey;
 static char toastBottomKey;
@@ -180,12 +181,12 @@ static UIStackView *stackForWindow(UIWindow *window) {
     button.configuration = config;
     __weak typeof(self) weakSelf = self;
     dispatch_block_t run = action.handler;
-    button.primaryAction = [UIAction actionWithTitle:action.title image:nil identifier:nil
+    [button addAction:[UIAction actionWithTitle:action.title image:nil identifier:nil
         handler:^(__unused UIAction *sender) {
             LTDownloadToast *strong = weakSelf;
             [strong dismiss];
             if (run) run();
-        }];
+        }] forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
