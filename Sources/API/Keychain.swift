@@ -33,26 +33,4 @@ struct LTKeychain {
         guard status == errSecSuccess else { throw Failure(status: status) }
     }
 
-    // Old RXTikTok activations kept the license in a separate keychain item.
-    // Reusing it lets existing keys sign in without retyping or re-activation.
-    static func legacyLicenseKey() -> String? {
-        let services = ["com.rxtiktok.drm.lic", "com.rxtiktox.drm.lic"]
-        for service in services {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrAccount as String: "k",
-                kSecAttrSynchronizable as String: false,
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne
-            ]
-            var item: CFTypeRef?
-            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-                  let data = item as? Data,
-                  let value = String(data: data, encoding: .utf8),
-                  let key = try? LTLicenseContract.key(value) else { continue }
-            return key
-        }
-        return nil
-    }
 }

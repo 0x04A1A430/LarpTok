@@ -284,9 +284,9 @@ static void planLaunch(void) {
     scheduleNext();
 }
 
-extern void LTAuthorize(void (*launch)(void)) __attribute__((weak_import));
+extern void LTLaunchMod(void (*launch)(void));
 
-static void LTLaunchAuthorized(void) {
+static void LTLaunchModAuthorized(void) {
     LTInstallDiagnostics();
     LTInstallAppLock();
     LTInstallFeed();
@@ -332,7 +332,7 @@ __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSBundle *bundle = NSBundle.mainBundle;
-        if (!LTIsTikTokHost(bundle.bundlePath, bundle.infoDictionary) || !LTAuthorize) return;
-        LTAuthorize(LTLaunchAuthorized);
+        if (!LTIsTikTokHost(bundle.bundlePath, bundle.infoDictionary)) return;
+        LTLaunchMod(LTLaunchModAuthorized);
     });
 }

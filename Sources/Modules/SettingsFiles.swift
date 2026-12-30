@@ -61,8 +61,8 @@ struct LTSettingsFiles: View {
             Divider()
             Button(text("Экспорт в JSON", "Export JSON"), action: exportFile)
             Button(text("Импорт из файла", "Import file")) { importing = true }
-            Text(text("Файл содержит фильтры и списки авторов. Лицензия, блокировки, аккаунты и автоотправка в копию не входят.",
-                      "Files include filters and author lists. License, locks, accounts and automatic sending are excluded."))
+            Text(text("Файл содержит фильтры и списки авторов. Блокировки, аккаунты и автоотправка в копию не входят.",
+                      "Files include filters and author lists. Locks, accounts and automatic sending are excluded."))
                 .font(.footnote).foregroundColor(.secondary)
             Divider()
             Button(text("Сбросить настройки", "Reset settings"), role: .destructive) {
@@ -89,8 +89,8 @@ struct LTSettingsFiles: View {
                 }
                 Button(text("Отмена", "Cancel"), role: .cancel) { pending = nil }
             } message: {
-                Text(text("Текущие настройки и их копия в Связке ключей будут заменены. Лицензия и блокировки сохранятся.",
-                          "Current preferences and their Keychain backup will be replaced. License and locks stay unchanged."))
+                Text(text("Текущие настройки и их копия в Связке ключей будут заменены. Блокировки сохранятся.",
+                          "Current preferences and their Keychain backup will be replaced. Locks stay unchanged."))
             }
     }
 }
