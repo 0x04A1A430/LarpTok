@@ -96,6 +96,7 @@ int main(void) {
         second.cropUrl = address(@"https://user@example.invalid/invalid");
         comment.imageList = @[second];
         assert(!LTCommentPhotos(comment).count);
+        second.cropUrl = address(@"https://example.invalid/fallback");
 
         comment.imageList = @[first, second, first];
         assert(!LTCommentPhotoURLsInObject(nil).count);
