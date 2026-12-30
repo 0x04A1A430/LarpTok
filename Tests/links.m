@@ -114,15 +114,15 @@ int main(void) {
         assert(!LTShortLinkEligible(nil));
         assert(!LTShortLinkEligible([@"https://www.tiktok.com/@a/video/1"
             stringByPaddingToLength:4097 withString:@"x" startingAtIndex:0]));
-        NSString *source = @"https://www.tiktok.com/@a.b/video/6718335390845095173?x=1";
-        NSURLRequest *shortRequest = LTShortLinkRequest(source);
+        NSString *shortSource = @"https://www.tiktok.com/@a.b/video/6718335390845095173?x=1";
+        NSURLRequest *shortRequest = LTShortLinkRequest(shortSource);
         assert(shortRequest);
         assert([shortRequest.URL.absoluteString isEqual:@"https://rx.lastly.asia/api/v1/shortlink"]);
         assert([shortRequest.HTTPMethod isEqual:@"POST"]);
         assert([shortRequest.allHTTPHeaderFields[@"Content-Type"] isEqual:@"application/json"]);
         assert([shortRequest.allHTTPHeaderFields[@"Accept"] isEqual:@"application/json"]);
         NSDictionary *shortBody = [NSJSONSerialization JSONObjectWithData:shortRequest.HTTPBody options:0 error:nil];
-        assert([shortBody[@"url"] isEqual:source]);
+        assert([shortBody[@"url"] isEqual:shortSource]);
         assert(!LTShortLinkRequest(@"https://example.com/x"));
         NSString *shortURL = @"https://rx.lastly.asia/v/cswgbda";
         assert(LTShortLinkValid(shortURL));
@@ -152,8 +152,8 @@ int main(void) {
         assert([shortItem[@"public.url"] isEqual:[NSURL URLWithString:shortURL]]);
         assert([shortItem[@"public.utf8-plain-text"] isEqual:shortURL]);
         NSString *shortHtml = [[NSString alloc] initWithData:shortItem[@"public.html"] encoding:NSUTF8StringEncoding];
-        assert([shortHtml containsString:[NSString stringWithFormat:@"<iframe src=\"%@\"", expected]]);
-        assert([shortHtml containsString:[NSString stringWithFormat:@"<a href=\"%@\"", shortURL]]);
+        assert(([shortHtml containsString:[NSString stringWithFormat:@"<iframe src=\"%@\"", expected]]));
+        assert(([shortHtml containsString:[NSString stringWithFormat:@"<a href=\"%@\"", shortURL]]));
         assert(!LTShortLinkPlayerItem(@"https://evil.example/v/x", direct, itemID));
         assert(!LTShortLinkPlayerItem(shortURL, @"https://example.com/a", itemID));
         assert(!LTShortLinkPlayerItem(shortURL, direct, @"123"));
