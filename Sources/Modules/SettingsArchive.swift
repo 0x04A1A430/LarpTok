@@ -108,7 +108,15 @@ enum LTSettingsArchive {
               CFGetTypeID(version) != CFBooleanGetTypeID(), version.doubleValue == 1,
               let settings = object["settings"] as? Values else { throw Failure.incompatible }
         guard settings.allSatisfy({ valid($0.key, $0.value) }) else { throw Failure.invalid }
-        return settings
+        // Preserve the Swift scalar type when bridging JSON through UserDefaults.
+        var typed = settings
+        for (key, value) in settings {
+            guard let number = value as? NSNumber else { continue }
+            if switches.contains(key) { typed[key] = number.boolValue }
+            else if integers[key] != nil { typed[key] = number.intValue }
+            else { typed[key] = number.doubleValue }
+        }
+        return typed
     }
 
     static func replace(_ previous: Values, with next: Values, in defaults: UserDefaults) -> [String] {

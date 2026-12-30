@@ -30,7 +30,14 @@ struct CheckBackupAndLicense {
         precondition(snapshot().isEmpty && defaults.bool(forKey: "larptok.tabs.labels"))
         precondition(excluded.allSatisfy { defaults.bool(forKey: $0) })
         _ = Archive.replace([:], with: copy, in: defaults)
-        precondition(NSDictionary(dictionary: snapshot()).isEqual(to: values))
+        let restored = snapshot()
+        precondition(restored["feed.ads"] as? Bool == true)
+        precondition(restored["glass.width"] as? Double == 0.75)
+        precondition(restored["accent"] as? String == "#AA1709")
+        precondition(restored["media.order.groups"] as? [String] == ["copy", "download"])
+        let bytes = try Archive.encode(restored)
+        let original = try Archive.encode(values)
+        precondition(bytes == original)
         for bad: [String: Any] in [["api.origin": "url"], ["glass.width": 99], ["feed.ads": 1],
                                    ["chat.streakAuto": true], ["media.order.groups": [1]], ["accent": "bad"]] {
             rejects { _ = try Archive.decode(json(["format": "LarpTok", "version": 1, "settings": bad])) }
