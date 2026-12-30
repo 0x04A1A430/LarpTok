@@ -390,11 +390,13 @@ void LTInstallComments(void) {
     BOOL translation = LTInstallCommentTranslation(NSClassFromString(@"AWECommentPanelBaseCell"), NSUserDefaults.standardUserDefaults);
     LTRecord(@"comments.translate", translation ? 0 : -1);
     Class manager = NSClassFromString(@"TTKPlayInteractionVideoTransformManager");
-    BOOL installed = LTInstallVideoPosition(manager, ^BOOL{
-        if (!LTEnabled(@"comments.transparent") || !LTEnabled(@"comments.keepVideo")) return NO;
+    BOOL (^keepVideo)(void) = ^BOOL{
+        if (!LTEnabled(@"comments.keepVideo")) return NO;
         LTRecord(@"comments.keepVideo", 1);
         return YES;
-    });
+    };
+    BOOL installed = LTInstallVideoPosition(manager, keepVideo);
+    LTScanCommentVideoHooks(keepVideo);
     LTRecord(@"comments.keepVideo", installed ? 0 : -1);
     NSDictionary *guides = @{
         @"TTKCommentGuideComponent": @[@"shouldShowDoubleTapGestureGuide", @"p_shouldShowGestureGuide"],
@@ -422,6 +424,11 @@ void LTInstallComments(void) {
     LTAfter(@"TTKCommentPhotoPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
+        static BOOL scanned;
+        if (!scanned) {
+            scanned = YES;
+            LTScanCommentVideoHooks(^BOOL{ return LTEnabled(@"comments.keepVideo"); });
+        }
         background(LTObject(controller, @"viewIfLoaded"));
     });
     LTAfter(@"TTKCommentAdaptiveContainerViewController", @"viewDidLayoutSubviews", ^(id controller) {
