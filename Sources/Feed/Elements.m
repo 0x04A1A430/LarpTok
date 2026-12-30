@@ -4,7 +4,7 @@
 
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *observed;
 static NSMutableSet<NSString *> *enabledKeys;
-static char savedAlpha;
+static char savedAlpha, savedHidden;
 static BOOL collapsed;
 static NSHashTable<UIViewController *> *stripPages;
 static NSArray<Class> *stripHosts;
@@ -14,14 +14,26 @@ extern UIButton *LTFeedPostButton(UIViewController *page);
 
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
+    NSNumber *priorHidden = objc_getAssociatedObject(view, &savedHidden);
     if ([enabledKeys containsObject:key] || (collapsed && [key hasPrefix:@"hide."])) {
+        // Hiding as well as fading lets arranged subviews collapse and lets
+        // elements above move into the freed vertical space.
+        if (!priorHidden)
+            objc_setAssociatedObject(view, &savedHidden, @(view.hidden), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!view.hidden) view.hidden = YES;
         // A reused cell or entrance animation can replace our zero with a new native alpha.
         if (!prior || view.alpha != 0)
             objc_setAssociatedObject(view, &savedAlpha, @(view.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (view.alpha != 0) view.alpha = 0;
-    } else if (prior) {
-        if (view.alpha == 0) view.alpha = prior.doubleValue;
-        objc_setAssociatedObject(view, &savedAlpha, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        if (prior) {
+            if (view.alpha == 0) view.alpha = prior.doubleValue;
+            objc_setAssociatedObject(view, &savedAlpha, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (priorHidden) {
+            if (view.hidden) view.hidden = priorHidden.boolValue;
+            objc_setAssociatedObject(view, &savedHidden, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
     }
 }
 
