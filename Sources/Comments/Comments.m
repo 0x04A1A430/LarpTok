@@ -223,9 +223,9 @@ static void flagForCell(id cell) {
 }
 
 static NSHashTable<UIView *> *panels;
-static void background(UIView *view) {
+
+static void applySurface(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
-    [panels addObject:view];
     UIColor *prior = objc_getAssociatedObject(view, &colorKey);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
     // A renderer or theme change can replace the panel's native color while
@@ -255,6 +255,47 @@ static void background(UIView *view) {
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
     if (![applied isEqual:color])
         objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 10) return;
+    if ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class] ||
+        [view isKindOfClass:UIImageView.class]) return;
+    UIColor *color = view.backgroundColor;
+    CGFloat alpha = color ? CGColorGetAlpha(color.CGColor) : 0;
+    CGRect rect = [view convertRect:view.bounds toView:root];
+    NSString *name = NSStringFromClass(view.class) ?: @"";
+    BOOL keyword = [name containsString:@"Background"] || [name containsString:@"Panel"] ||
+                   [name containsString:@"Container"] || [name containsString:@"Sheet"] ||
+                   [name containsString:@"Blur"] || [name containsString:@"InputBar"];
+    BOOL surface = view == root || keyword ||
+        (alpha >= 0.6 && root.bounds.size.width > 0 && rect.size.width >= root.bounds.size.width * 0.5);
+    if (surface) applySurface(view);
+    if ([view isKindOfClass:UITableView.class]) {
+        UITableView *table = (UITableView *)view;
+        if ([table.backgroundView isKindOfClass:UIView.class]) applySurface(table.backgroundView);
+        for (UITableViewCell *cell in table.visibleCells) {
+            applySurface(cell);
+            applySurface(cell.contentView);
+        }
+        return;
+    }
+    if ([view isKindOfClass:UICollectionView.class]) {
+        UICollectionView *collection = (UICollectionView *)view;
+        if ([collection.backgroundView isKindOfClass:UIView.class]) applySurface(collection.backgroundView);
+        for (UICollectionViewCell *cell in collection.visibleCells) {
+            applySurface(cell);
+            applySurface(cell.contentView);
+        }
+        return;
+    }
+    for (UIView *child in view.subviews) walkBackgrounds(child, root, depth + 1);
+}
+
+static void background(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    [panels addObject:view];
+    walkBackgrounds(view, view, 0);
 }
 
 static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
