@@ -341,7 +341,24 @@ static void installFollowing(void) {
     }), method_getTypeEncoding(method));
 }
 
+// The photo tag is not needed: photo posts are identifiable from the author row.
+static void suppressPhotoBadge(void) {
+    Class cls = NSClassFromString(@"AWEFeedPhotoAlbumTagView");
+    if (![cls isSubclassOfClass:UIView.class]) return;
+    SEL hidden = @selector(setHidden:);
+    Method method = LTMethod(cls, hidden, "v20@0:8B16");
+    if (!method) return;
+    void (*original)(id, SEL, _Bool) = (void *)method_getImplementation(method);
+    class_replaceMethod(cls, hidden, imp_implementationWithBlock(^(UIView *view, __unused _Bool flag) {
+        original(view, hidden, true);
+    }), method_getTypeEncoding(method));
+    LTAfter(@"AWEFeedPhotoAlbumTagView", @"didMoveToWindow", ^(UIView *view) {
+        if (view.window && !view.hidden) view.hidden = YES;
+    });
+}
+
 void LTInstallDisplay(void) {
+    suppressPhotoBadge();
     installFollowing();
     authors = [NSHashTable weakObjectsHashTable];
     thumbnails = [NSHashTable weakObjectsHashTable];
