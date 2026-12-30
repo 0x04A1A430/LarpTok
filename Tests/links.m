@@ -1,5 +1,6 @@
 #import "../Sources/Post/ExternalLinks.h"
 #import "../Sources/Post/Embed.h"
+#import "../Sources/Post/ShortLinks.h"
 #include <assert.h>
 
 int main(void) {
@@ -99,5 +100,62 @@ int main(void) {
             @"https://instagram.com/..", @"https://youtube.com/channel/UC123", @"file:///test"]) {
             assert(!LTExternalProfileURL(value));
         }
+        for (NSString *valid in @[@"https://www.tiktok.com/@a.b/video/6718335390845095173",
+            @"https://tiktok.com/@user", @"http://vm.tiktok.com/ZMabcdef/",
+            @"https://v16.tiktokcdn.com/video/tos/useast2a/video.mp4"]) {
+            assert(LTShortLinkEligible(valid));
+        }
+        for (NSString *invalid in @[@"", @"https://example.com/@a/video/1",
+            @"https://tiktok.com.example/@a/video/1", @"ftp://www.tiktok.com/@a/video/1",
+            @"https://www.tiktok.com/@a/video/1\n", @"https://v16.tiktokcdn.com/other.mp3",
+            @"https://v16.tiktokv.com/other.mp3"]) {
+            assert(!LTShortLinkEligible(invalid));
+        }
+        assert(!LTShortLinkEligible(nil));
+        assert(!LTShortLinkEligible([@"https://www.tiktok.com/@a/video/1"
+            stringByPaddingToLength:4097 withString:@"x" startingAtIndex:0]));
+        NSString *source = @"https://www.tiktok.com/@a.b/video/6718335390845095173?x=1";
+        NSURLRequest *shortRequest = LTShortLinkRequest(source);
+        assert(shortRequest);
+        assert([shortRequest.URL.absoluteString isEqual:@"https://rx.lastly.asia/api/v1/shortlink"]);
+        assert([shortRequest.HTTPMethod isEqual:@"POST"]);
+        assert([shortRequest.allHTTPHeaderFields[@"Content-Type"] isEqual:@"application/json"]);
+        assert([shortRequest.allHTTPHeaderFields[@"Accept"] isEqual:@"application/json"]);
+        NSDictionary *shortBody = [NSJSONSerialization JSONObjectWithData:shortRequest.HTTPBody options:0 error:nil];
+        assert([shortBody[@"url"] isEqual:source]);
+        assert(!LTShortLinkRequest(@"https://example.com/x"));
+        NSString *shortURL = @"https://rx.lastly.asia/v/cswgbda";
+        assert(LTShortLinkValid(shortURL));
+        assert(LTShortLinkValid(@"HTTPS://RX.LASTLY.ASIA/v/a_B-1"));
+        for (NSString *invalid in @[@"http://rx.lastly.asia/v/cswgbda", @"https://rx.lastly.asia/v/",
+            @"https://rx.lastly.asia/v/cswgbda/", @"https://rx.lastly.asia/v/cswgbda?x=1",
+            @"https://rx.lastly.asia/x/cswgbda", @"https://rx.lastly.asia.evil/v/cswgbda",
+            @"https://evil.rx.lastly.asia/v/x", @"https://rx.lastly.asia/v/a b",
+            @"https://rx.lastly.asia/v/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]) {
+            assert(!LTShortLinkValid(invalid));
+        }
+        NSData *goodResponse = [@"{\"ok\":true,\"shortUrl\":\"https://rx.lastly.asia/v/cswgbda\"}"
+            dataUsingEncoding:NSUTF8StringEncoding];
+        assert([LTShortLinkFromResponse(goodResponse, 200) isEqual:shortURL]);
+        NSData *fallbackResponse = [@"{\"ok\":true,\"shortUrl\":\"https://evil.example/v/x\",\"url\":\"https://rx.lastly.asia/v/ok123\"}"
+            dataUsingEncoding:NSUTF8StringEncoding];
+        assert([LTShortLinkFromResponse(fallbackResponse, 200) isEqual:@"https://rx.lastly.asia/v/ok123"]);
+        assert(!LTShortLinkFromResponse(goodResponse, 400));
+        assert(!LTShortLinkFromResponse([@"{\"ok\":false,\"error\":\"unsupported url\"}"
+            dataUsingEncoding:NSUTF8StringEncoding], 200));
+        assert(!LTShortLinkFromResponse([@"{\"ok\":true,\"shortUrl\":\"https://rx.lastly.asia/v/bad/link\"}"
+            dataUsingEncoding:NSUTF8StringEncoding], 200));
+        assert(!LTShortLinkFromResponse([@"not json" dataUsingEncoding:NSUTF8StringEncoding], 200));
+        assert(!LTShortLinkFromResponse(nil, 200));
+        NSDictionary *shortItem = LTShortLinkPlayerItem(shortURL, direct, itemID);
+        assert(shortItem);
+        assert([shortItem[@"public.url"] isEqual:[NSURL URLWithString:shortURL]]);
+        assert([shortItem[@"public.utf8-plain-text"] isEqual:shortURL]);
+        NSString *shortHtml = [[NSString alloc] initWithData:shortItem[@"public.html"] encoding:NSUTF8StringEncoding];
+        assert([shortHtml containsString:[NSString stringWithFormat:@"<iframe src=\"%@\"", expected]]);
+        assert([shortHtml containsString:[NSString stringWithFormat:@"<a href=\"%@\"", shortURL]]);
+        assert(!LTShortLinkPlayerItem(@"https://evil.example/v/x", direct, itemID));
+        assert(!LTShortLinkPlayerItem(shortURL, @"https://example.com/a", itemID));
+        assert(!LTShortLinkPlayerItem(shortURL, direct, @"123"));
     }
 }

@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "Embed.h"
+#import "ShortLinks.h"
 
 static BOOL installChannel(NSString *name) {
     Class cls = NSClassFromString(name);
@@ -9,7 +10,7 @@ static BOOL installChannel(NSString *name) {
     if (!model || !method || !LTMethod(cls, NSSelectorFromString(@"context"), "@16@0:8")) return NO;
     _Bool (*original)(id, SEL) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, share, imp_implementationWithBlock(^_Bool(id channel) {
-        if (!NSThread.isMainThread || !LTEnabled(@"media.embedLinks")) return original(channel, share);
+        if (!NSThread.isMainThread) return original(channel, share);
         id post = LTObject(LTObject(channel, @"context"), @"aweme");
         if (![post isKindOfClass:model]) return original(channel, share);
         NSString *itemID = LTObject(post, @"itemID");
@@ -19,16 +20,13 @@ static BOOL installChannel(NSString *name) {
         _Bool success = original(channel, share);
         // Never observe subsequent clipboard changes. Only inspect the single
         // write made by TikTok's successful, synchronous Copy Link operation.
-        if (!success || board.changeCount == before || !LTEnabled(@"media.embedLinks") ||
+        if (!success || board.changeCount == before ||
             !LTShareWroteLink(before, board.changeCount, board.numberOfItems) ||
             ![itemID isEqual:LTObject(post, @"itemID")]) return success;
         NSString *link = board.string ?: board.URL.absoluteString;
         NSDictionary *item = LTSharedPlayerItem(link, itemID, LTObject(post, @"shareURL"),
                                                 LTObject(LTObject(post, @"shareInfo"), @"shareUrl"));
-        if (item && LTShareWroteLink(before, board.changeCount, board.numberOfItems)) {
-            board.items = @[item];
-            LTRecord(@"media.embedCopied", 1);
-        }
+        if (item) LTShortLinkCopy(link, itemID, LTEnabled(@"media.embedLinks"));
         return success;
     }), method_getTypeEncoding(method));
     return YES;

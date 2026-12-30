@@ -2,6 +2,7 @@
 
 #import "Menu.h"
 #import "Embed.h"
+#import "ShortLinks.h"
 #import "SoundBlock.h"
 #import "PostContext.h"
 #import "../Feed/UploadDate.h"
@@ -73,16 +74,11 @@ static LTCommands *buildActions(UIViewController *presenter, id post, NSMutableD
     LTCommands *commands = [NSMutableDictionary dictionary];
     if (post) LTAddMediaActions(commands, titles, presenter, post, variants);
     copyAction(commands, @"hideCaption", caption);
-    NSDictionary *embed = LTEnabled(@"media.embedLinks") ? LTPlayerItem(videoURL, textValue(post, @"itemID")) : nil;
-    if (embed) {
-        titles[@"hideLink"] = LTTitle(@"Скопировать ссылку на плеер", @"Copy player link");
-        commands[@"hideLink"] = ^{
-            if (LTEnabled(@"media.embedLinks")) {
-                UIPasteboard.generalPasteboard.items = @[embed];
-                LTRecord(@"media.embedCopied", 1);
-            } else UIPasteboard.generalPasteboard.string = videoURL;
-        };
-    } else copyAction(commands, @"hideLink", videoURL);
+    BOOL embed = LTEnabled(@"media.embedLinks") && LTPlayerItem(videoURL, textValue(post, @"itemID")) != nil;
+    if (embed) titles[@"hideLink"] = LTTitle(@"Скопировать ссылку на плеер", @"Copy player link");
+    if (videoURL) commands[@"hideLink"] = ^{
+        LTShortLinkCopy(videoURL, textValue(post, @"itemID"), LTEnabled(@"media.embedLinks"));
+    };
     copyAction(commands, @"hideMusic", linkValue(music));
     copyAction(commands, @"hideTrack", track);
     copyAction(commands, @"hideBio", textValue(author, @"signature"));
@@ -110,10 +106,15 @@ static LTCommands *buildActions(UIViewController *presenter, id post, NSMutableD
         commands[@"hideFilter"] = ^{ LTSetSoundBlocked(track, !blocked); };
     }
     if (videoURL) commands[@"hideShareLink"] = ^{
-        UIActivityViewController *share = [[UIActivityViewController alloc]
-            initWithActivityItems:@[[NSURL URLWithString:videoURL]] applicationActivities:nil];
-        sheetSource(share.popoverPresentationController, presenter.view);
-        [presenter presentViewController:share animated:YES completion:nil];
+        __weak UIViewController *weakPresenter = presenter;
+        LTShortLinkResolve(videoURL, ^(NSString *resolved) {
+            UIViewController *current = weakPresenter;
+            if (!current || !current.viewIfLoaded.window) return;
+            UIActivityViewController *share = [[UIActivityViewController alloc]
+                initWithActivityItems:@[[NSURL URLWithString:resolved ?: videoURL]] applicationActivities:nil];
+            sheetSource(share.popoverPresentationController, current.view);
+            [current presentViewController:share animated:YES completion:nil];
+        });
     };
     return commands;
 }

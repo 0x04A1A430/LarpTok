@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "../Post/ShortLinks.h"
 #import "Stories.h"
 #import "../Stories/Seen.h"
 #import "../Post/Formats.h"
@@ -151,7 +152,7 @@ static void profileInfo(UIViewController *page) {
     NSString *url = stringField(LTObject(user, @"shareInfo"), @"shareURL");
     if ([url hasPrefix:@"https://"]) {
         [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Скопировать ссылку", @"Copy link")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { UIPasteboard.generalPasteboard.string = url; }]];
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { LTShortLinkCopy(url, nil, NO); }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:LTTitle(@"Закрыть", @"Close") style:UIAlertActionStyleCancel handler:nil]];
     [top presentViewController:sheet animated:YES completion:nil];
