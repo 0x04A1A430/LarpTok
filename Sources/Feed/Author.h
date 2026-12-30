@@ -15,6 +15,13 @@ static inline LTAuthorLayout LTAuthorFit(double available, double name, double t
     return (LTAuthorLayout){width, time > 0 && width + ceil(time) + 1 <= available};
 }
 
+// A photo tag can start immediately after a very short native nickname.
+// Prefer a full line above the tag over shrinking the replacement handle.
+static inline BOOL LTPhotoNeedsLine(double available, double fullWidth, double name, double time) {
+    double needed = ceil(name) + 1 + (time > 0 ? ceil(time) + 1 : 0);
+    return available < needed && fullWidth > available && fullWidth >= 48;
+}
+
 static inline double LTAuthorRightEdge(double edge, double left, double center,
                                        double x, double y, double height) {
     if (x > left && y <= center && center <= y + height) return MIN(edge, x - 5);

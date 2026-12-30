@@ -20,6 +20,11 @@ static void checkAuthor(void) {
     assert(row.nameWidth == 170 && !row.showTime);
     assert(!LTAuthorFit(0, 100, 14).nameWidth && !LTAuthorFit(NAN, 1, 1).nameWidth);
     assert(!LTAuthorFit(180, 90, 0).showTime);
+    assert(LTPhotoNeedsLine(38, 300, 128, 34));
+    assert(LTPhotoNeedsLine(160, 300, 128, 34));
+    assert(!LTPhotoNeedsLine(164, 300, 128, 34));
+    assert(!LTPhotoNeedsLine(120, 120, 220, 34));
+    assert(!LTPhotoNeedsLine(150, 300, 128, 0));
     LTTestAuthor *button = [LTTestAuthor new], *container = [LTTestAuthor new];
     button.authorLabel = container;
     assert(LTAuthorTextLabel(button) == container);

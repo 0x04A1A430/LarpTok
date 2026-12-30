@@ -39,7 +39,9 @@ static inline NSUInteger LTFilterLocation(NSUserDefaults *prefs, NSString *locat
     if ([prefs boolForKey:@"larptok.display.rewards"]) mask |= LTFilterRewards;
     if ([prefs boolForKey:@"larptok.display.poi"]) mask |= LTFilterPOI;
     if ([prefs boolForKey:@"larptok.display.tcm"]) mask |= LTFilterApps;
-    if ([prefs boolForKey:@"larptok.display.recommendations"]) mask |= LTFilterSuggestions;
+    if ([prefs boolForKey:@"larptok.display.recommendations"] ||
+        ((LTRepostLocation(location) || [location isEqual:@"feed.forYou"]) &&
+         [prefs boolForKey:@"larptok.hide.userSuggestions"])) mask |= LTFilterSuggestions;
     return mask;
 }
 

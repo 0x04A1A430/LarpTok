@@ -3,7 +3,7 @@
 #import "UploadDate.h"
 #import "Author.h"
 
-static char likesKey, metadataKey, dateKey, dateValueKey;
+static char likesKey, dateKey, dateValueKey;
 static NSHashTable *authors, *thumbnails;
 static BOOL showLikes, showDate;
 static NSTimer *timeUpdate;
@@ -41,7 +41,7 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     }
     if (!label) {
         label = [UILabel new];
-        if (key == &metadataKey || key == &dateKey) {
+        if (key == &dateKey) {
             label.backgroundColor = UIColor.clearColor;
             label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
             label.textColor = [UIColor colorWithWhite:1 alpha:0.92];
@@ -74,10 +74,34 @@ static char rowKey, layoutKey;
 @property(nonatomic, strong) UILabel *name, *time;
 @property(nonatomic, copy) NSString *handle, *flag;
 @property(nonatomic) CGFloat nameAlpha, timeAlpha;
-@property(nonatomic) BOOL placing;
+@property(nonatomic) BOOL placing, photo;
 - (void)restore;
 - (void)place;
 @end
+
+static BOOL photoPost(id post) {
+    if (LTFlag(post, @"isPhotoClip")) return YES;
+    id photos = LTObject(LTObject(post, @"photoAlbum"), @"photos");
+    return [photos isKindOfClass:NSArray.class] && [photos count] > 0;
+}
+
+// A stack may reserve space before its first visible child. Count the tag
+// or the actual text/image, never the stack's empty leading margin.
+static CGFloat photoEdge(UIView *view, UIView *host, UILabel *ignored, CGFloat edge,
+                         CGFloat left, CGFloat center, unsigned depth) {
+    if (view == ignored || view.hidden || view.alpha <= 0.01 || CGRectIsEmpty(view.bounds)) return edge;
+    CGRect frame = [view convertRect:view.bounds toView:host];
+    if (CGRectGetMaxX(frame) <= left || CGRectGetMinX(frame) >= edge + 5 ||
+        center < CGRectGetMinY(frame) || center > CGRectGetMaxY(frame)) return edge;
+    if ([view isKindOfClass:NSClassFromString(@"AWEFeedPhotoAlbumTagView")] ||
+        ([view isKindOfClass:UILabel.class] && ((UILabel *)view).text.length) ||
+        ([view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image)) {
+        return LTAuthorRightEdge(edge, left, center, CGRectGetMinX(frame), CGRectGetMinY(frame), frame.size.height);
+    }
+    if (depth) for (UIView *child in view.subviews)
+        edge = photoEdge(child, host, ignored, edge, left, center, depth - 1);
+    return edge;
+}
 
 @implementation LTAuthorRow
 - (instancetype)init {
@@ -119,12 +143,22 @@ static char rowKey, layoutKey;
     UILabel *label = _nativeName;
     if (!host.window || !label || ![label isDescendantOfView:host] || label.hidden ||
         (label.alpha == 0 && !_nameAlpha)) { [self restore]; return; }
+    if (_photo) {
+        // Keep the labels inside the feed item but outside narrow clipping stacks.
+        for (int i = 0; i < 6 && host.superview && ![host.superview isKindOfClass:UIScrollView.class] &&
+             ![host.superview isKindOfClass:UIWindow.class] && ![host isKindOfClass:UICollectionViewCell.class]; ++i) {
+            if (CGRectGetWidth(host.bounds) >= CGRectGetWidth(host.window.bounds) - 90 &&
+                (!host.clipsToBounds || CGRectGetHeight(host.bounds) > 60)) break;
+            host = host.superview;
+        }
+    }
     NSString *base = _handle ?: label.text;
     if (!base.length) { [self restore]; return; }
     CGRect anchor = [label convertRect:label.bounds toView:host];
     CGRect safe = [host.window convertRect:host.window.safeAreaLayoutGuide.layoutFrame toView:host];
     CGFloat left = CGRectGetMinX(anchor), center = CGRectGetMidY(anchor);
     CGFloat edge = CGRectGetMaxX(safe) - 74; // Keep clear of the right-hand actions.
+    CGFloat fullEdge = edge;
     // Include native verification, streak and Photo views, even in nested stack views.
     for (UIView *part = label; part && part != host; part = part.superview) {
         UIView *parent = part.superview;
@@ -133,12 +167,19 @@ static char rowKey, layoutKey;
             if (sibling == part || sibling == _name || sibling == _time || sibling.hidden ||
                 sibling.alpha <= 0.01 || CGRectIsEmpty(sibling.bounds) ||
                 (sibling == _nativeTime && _time.text.length)) continue;
+            if (_photo) {
+                edge = photoEdge(sibling, host, _time.text.length ? _nativeTime : nil, edge, left, center, 4);
+                continue;
+            }
             CGRect frame = [sibling convertRect:sibling.bounds toView:host];
             edge = LTAuthorRightEdge(edge, left, center, CGRectGetMinX(frame), CGRectGetMinY(frame), frame.size.height);
         }
     }
-    if (host.clipsToBounds) edge = MIN(edge, CGRectGetMaxX(host.bounds));
-    if (edge - left < 24 || CGRectGetHeight(anchor) < 1) { [self restore]; return; }
+    if (host.clipsToBounds) {
+        fullEdge = MIN(fullEdge, CGRectGetMaxX(host.bounds));
+        edge = MIN(edge, fullEdge);
+    }
+    if (fullEdge - left < 24 || CGRectGetHeight(anchor) < 1) { [self restore]; return; }
     UIFont *font = label.font ?: [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
     if (![_name.font isEqual:font]) _name.font = font;
     UIColor *color = label.textColor ?: UIColor.whiteColor;
@@ -150,12 +191,25 @@ static char rowKey, layoutKey;
     NSString *text = base;
     if (_flag.length && ![base hasSuffix:_flag]) {
         NSString *flagged = [base stringByAppendingFormat:@" %@", _flag];
-        if (ceil([flagged sizeWithAttributes:@{NSFontAttributeName:font}].width) + 1 <= available) text = flagged;
+        if (_photo || ceil([flagged sizeWithAttributes:@{NSFontAttributeName:font}].width) + 1 <= available) text = flagged;
     }
     if (![_name.text isEqual:text]) _name.text = text;
     CGSize size = _name.intrinsicContentSize;
     CGSize stamp = _time.intrinsicContentSize;
-    LTAuthorLayout fit = LTAuthorFit(available, size.width, _time.text.length ? stamp.width : 0);
+    CGFloat timeWidth = _time.text.length ? stamp.width : 0;
+    if (_photo && LTPhotoNeedsLine(available, fullEdge - left, size.width, timeWidth)) {
+        CGFloat above = CGRectGetMinY(anchor) - 3 - ceil(size.height) / 2;
+        if (!host.clipsToBounds || above - size.height / 2 >= CGRectGetMinY(host.bounds)) {
+            center = above;
+            available = fullEdge - left;
+        }
+    }
+    if (available < 24) { [self restore]; return; }
+    LTAuthorLayout fit = LTAuthorFit(available, size.width, timeWidth);
+    if (_photo && timeWidth > 0 && !fit.showTime && available > ceil(timeWidth) + 50) {
+        fit.nameWidth = floor(available) - ceil(timeWidth) - 1;
+        fit.showTime = YES;
+    }
     if (!fit.nameWidth) { [self restore]; return; }
     if (_name.superview != host) [host addSubview:_name];
     if (_time.superview != host) [host addSubview:_time];
@@ -192,7 +246,7 @@ static void displayName(id owner, id post) {
     NSTimeInterval delay = 0;
     NSString *stamp = showDate ? LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
                                                  NSTimeZone.localTimeZone, &delay) : nil;
-    if (!handle && !flag && !stamp) { clearRow(owner); return; }
+    if (!handle && !flag && !stamp && !LTEnabled(@"display.duration")) { clearRow(owner); return; }
     UIView *layout = LTObject(owner, @"authorView") ?: host;
     UILabel *nativeTime = stamp ? LTObject(owner, @"timeStampLabel") : nil;
     if (![nativeTime isKindOfClass:UILabel.class]) nativeTime = nil;
@@ -207,11 +261,25 @@ static void displayName(id owner, id post) {
         objc_setAssociatedObject(owner, &rowKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(layout, &layoutKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    row.photo = photoPost(post);
     NSString *username = handle ? [@"@" stringByAppendingString:handle] : nil;
     if (username && ![username isEqual:row.handle]) LTRecord(@"display.handle", 1);
     row.handle = username;
     row.flag = flag;
-    row.time.text = stamp ? [@" · " stringByAppendingString:stamp] : nil;
+    NSString *suffix = stamp ? [@" · " stringByAppendingString:stamp] : @"";
+    if (!row.photo && LTEnabled(@"display.duration")) {
+        id video = LTObject(post, @"video");
+        SEL sel = NSSelectorFromString(@"durationS");
+        Method method = LTMethod(object_getClass(video), sel, "d16@0:8");
+        double seconds = method ? ((double(*)(id,SEL))method_getImplementation(method))(video, sel) : 0;
+        if (seconds > 0 && seconds < 86400) {
+            int rounded = (int)ceil(seconds);
+            NSString *duration = [NSString stringWithFormat:@"  ▶︎ %d:%02d", rounded / 60, rounded % 60];
+            suffix = [suffix stringByAppendingString:duration];
+        }
+    }
+    if (!handle && !flag && !suffix.length) { clearRow(owner); return; }
+    row.time.text = suffix;
     [row place];
     scheduleTimeUpdate(delay);
 }
@@ -222,22 +290,6 @@ static void metadata(id owner) {
     [authors addObject:owner];
     id post = LTObject(owner, @"model");
     displayName(owner, post);
-    NSString *duration = nil;
-    if (LTEnabled(@"display.duration")) {
-        id video = LTObject(post, @"video");
-        SEL sel = NSSelectorFromString(@"durationS");
-        Method method = LTMethod(object_getClass(video), sel, "d16@0:8");
-        double seconds = method ? ((double(*)(id,SEL))method_getImplementation(method))(video, sel) : 0;
-        if (seconds > 0 && seconds < 86400) {
-            int rounded = (int)ceil(seconds);
-            duration = [NSString stringWithFormat:@"%d:%02d", rounded / 60, rounded % 60];
-        }
-    }
-    UILabel *label = overlay(view, &metadataKey, duration);
-    if (label) {
-        label.frame = CGRectMake(0, -19, ceil(label.intrinsicContentSize.width), 17);
-        LTRecord(@"display.metadata", 1);
-    }
 }
 
 static void thumbnail(UIView *cell) {
@@ -334,6 +386,12 @@ void LTInstallDisplay(void) {
             clearRow(owner);
             [authors removeObject:owner];
         });
+    for (NSString *event in @[@"updateGenreTagView", @"layoutTimeStampLabel", @"updateAuthorlabelLengthIfNeeded"]) {
+        LTAfter(@"AWEPlayInteractionAuthorElement", event, ^(id owner) {
+            LTAuthorRow *row = objc_getAssociatedObject(owner, &rowKey);
+            if (row.photo) [row place];
+        });
+    }
     LTAfter(@"AWEPlayInteractionAuthorElement", @"containerWillDisplay", ^(id owner) { metadata(owner); });
     LTAfter(@"AWEPlayInteractionAuthorElement", @"updateAuthorLabel", ^(id owner) { metadata(owner); });
 }

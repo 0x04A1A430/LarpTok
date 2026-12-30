@@ -7,6 +7,11 @@ int main(void) {
         LTRegisterFeedLocations(prefs);
         assert(LTFilterLocation(prefs, @"feed.forYou") == LTFilterAds);
         assert(LTFilterLocation(prefs, @"feed.profiles") == LTFilterAds);
+        [prefs setBool:YES forKey:@"larptok.hide.userSuggestions"];
+        assert(LTFilterLocation(prefs, @"feed.forYou") == (LTFilterAds | LTFilterSuggestions));
+        assert(LTFilterLocation(prefs, @"feed.friends") == (LTFilterAds | LTFilterSuggestions));
+        assert(LTFilterLocation(prefs, @"feed.profiles") == LTFilterAds);
+        [prefs setBool:NO forKey:@"larptok.hide.userSuggestions"];
         [prefs setBool:NO forKey:@"larptok.feed.profiles"];
         [prefs setBool:NO forKey:@"larptok.feed.ads"];
         LTRegisterFeedLocations(prefs);

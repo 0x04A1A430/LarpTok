@@ -27,7 +27,7 @@ enum LTSettingsArchive {
         glass.area.notifications glass.area.stories glass.area.surfaces glass.border glass.compact glass.enabled
         glass.light glass.overrideAreas hide.avatar hide.caption hide.comment hide.communityTab hide.disc
         hide.favorite hide.feedWarnings hide.followingTab hide.forYouTab hide.gestureHints hide.giftBanners
-        hide.homeGuide hide.like hide.live hide.name hide.pause hide.pendant hide.productTiles hide.referral
+        hide.homeGuide hide.interestFeedback hide.like hide.live hide.name hide.pause hide.pendant hide.productTiles hide.referral
         hide.search hide.searchSuggestions hide.sensitiveNotice hide.share hide.stuntNotice hide.survey
         hide.tabs hide.track hide.userSuggestions hide.visual limit.enabled limit.snooze media.author
         media.draftSource media.embedLinks media.externalBrowser media.hdPublish media.original media.panel

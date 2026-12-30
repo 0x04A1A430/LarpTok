@@ -294,7 +294,8 @@ static void LTLaunchAuthorized(void) {
     if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
         [NSUserDefaults.standardUserDefaults registerDefaults:@{
             @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
-            @"larptok.tabs.inboxDot": @YES,
+            @"larptok.tabs.inboxDot": @YES, @"larptok.hide.userSuggestions": @YES,
+            @"larptok.hide.interestFeedback": @YES,
             @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
         }];
         LTInstallRegion();

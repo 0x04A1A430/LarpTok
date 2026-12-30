@@ -71,6 +71,7 @@ static void bindFeedExtras(void) {
         @"TTKFeedSearchRSBannerElement": @"hide.searchSuggestions",
         @"TTKFeedVideoGiftBannerElement": @"hide.giftBanners",
         @"TTKFeedVideoGiftBagBannerElement": @"hide.giftBanners",
+        @"TTKFeedInterestFeedbackLeftButtonElement": @"hide.interestFeedback",
         @"TTKFeedDualButtonsUserSuggestionElement": @"hide.userSuggestions",
         @"TTKFeedInteractionCardInsertUserRecommendElement": @"hide.userSuggestions",
         @"TTKFeedInteractionCardInsertHomeScreenIconGuideElement": @"hide.homeGuide",
@@ -80,6 +81,22 @@ static void bindFeedExtras(void) {
         bind(name, @"componentViewDidLoad", @"viewIfLoaded", components[name]);
         bind(name, @"containerWillDisplay", @"viewIfLoaded", components[name]);
     }
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSString *interest = @"TTKFeedInterestFeedbackLeftButtonElement";
+    NSString *social = @"AWEPlayInteractionSocialMaFTagElement";
+    for (NSString *name in @[social, @"TTKFeedDualButtonsUserSuggestionElement", interest]) {
+        NSString *key = [name isEqual:interest] ? @"hide.interestFeedback" : @"hide.userSuggestions";
+        LTOverrideFlag(NSClassFromString(name), @"requestMountView", key, NO, prefs);
+        bind(name, @"mountStateDidUpdate", @"viewIfLoaded", key);
+    }
+    LTOverrideFlag(NSClassFromString(@"TTKFeedUserRecommendCardComponent"), @"shouldRegister",
+                   @"hide.userSuggestions", NO, prefs);
+    for (NSString *event in @[@"updateTagView", @"candidateElementDidAddToDisplaySlot"]) {
+        for (NSString *getter in @[@"tagView", @"hybridTagView", @"standardTagContainer"])
+            bind(social, event, getter, @"hide.userSuggestions");
+    }
+    for (NSString *event in @[@"_refreshUI", @"p_refreshStandardButtonUI"])
+        bind(interest, event, @"viewIfLoaded", @"hide.interestFeedback");
     for (NSString *name in @[@"TTKPlayInteractionProductTileLynxView", @"TTKPlayInteractionProductTileNativeView"])
         bind(name, @"onShowing", nil, @"hide.productTiles");
     for (NSString *name in @[@"TTKFeedContainerLeftPanGuideView", @"TTKFeedPinchToClearModeGuideView",

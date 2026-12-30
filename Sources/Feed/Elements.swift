@@ -48,7 +48,7 @@ enum LTElements {
                 LTOption("display.region", t("Флаг региона публикации рядом с именем", "Upload region flag next to username")),
                 LTOption("display.spinDisc", t("Вращение музыкального диска", "Spin the music disc")),
                 LTOption("display.timestamp", t("Время публикации рядом с именем", "Post time next to the name")),
-                LTOption("display.duration", t("Длительность видео", "Video duration"))
+                LTOption("display.duration", t("Длительность рядом со временем публикации", "Video length beside post time"))
             ]),
             LTRow("voiceEditor", t("Редактор голоса", "Voice editor")) {
                 Button(t("Редактор голоса", "Voice editor")) {
@@ -201,7 +201,8 @@ enum LTElements {
             .options("suggestions", t("Скрыть предложения", "Hide suggestions"), [
                 LTOption("hide.pendant", t("Баннер в углу", "Corner banner")),
                 LTOption("hide.productTiles", t("Карточки товаров", "Product cards")),
-                LTOption("hide.userSuggestions", t("Карточки с людьми, которых вы можете знать", "People you may know")),
+                LTOption("hide.userSuggestions", t("«Возможно, вы знакомы» и карточки людей", "People you may know and suggested accounts")),
+                LTOption("hide.interestFeedback", t("Кнопки «Интересно» и «Не интересно»", "Interested and Not interested buttons")),
                 LTOption("hide.giftBanners", t("Баннеры подарков", "Gift banners")),
                 LTOption("hide.searchSuggestions", t("Похожие поисковые запросы", "Related searches")),
                 LTOption("hide.referral", t("Приглашения друзей за награды", "Referral banners"))
