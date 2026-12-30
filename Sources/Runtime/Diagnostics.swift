@@ -59,6 +59,32 @@ struct LTDiagnosticView: View {
     @State private var running = false
     @State private var file: LTLogFile?
     @State private var shareError = false
+    @State private var reapplied = -1
+
+    private func enabledOptions() -> [String] {
+        let prefs = UserDefaults.standard
+        let defaults: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
+        let extra: Set<String> = ["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
+            "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"]
+        let keys = Set(options).union(defaults).union(extra)
+        return keys.filter { key in
+            (prefs.object(forKey: "larptok." + key) as? Bool) ?? defaults.contains(key)
+        }.sorted()
+    }
+
+    private func reapplyEnabled() {
+        let keys = enabledOptions()
+        let center = NotificationCenter.default
+        for key in keys {
+            center.post(name: Notification.Name("LTOptionChanged"), object: key)
+        }
+        for event in ["LTFeedRulesChanged", "LTAppAccentChanged", "LarpTokGlassChanged",
+                      "LarpTokGlassStyleChanged", "LTPlayerChanged", "LTPlayerEndChanged",
+                      "LTRegionChanged", "LTLimitChanged"] {
+            center.post(name: Notification.Name(event), object: nil)
+        }
+        reapplied = keys.count
+    }
 
     private func run() {
         guard !running else { return }
@@ -120,6 +146,12 @@ struct LTDiagnosticView: View {
                 Text(running ? text("Проверяю…", "Checking…") : text("Проверить всё", "Run all checks"))
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 36)
             }.buttonStyle(.borderedProminent).disabled(running)
+            Divider()
+            Button(text("Переприменить включённые настройки", "Reapply enabled settings"), action: reapplyEnabled)
+            if reapplied >= 0 {
+                Text(text("Применено настроек: ", "Settings reapplied: ") + "\(reapplied)")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
         }
         if let result = result {
             Section(header: LTSectionHeading(title: text("Результат", "Results")),
