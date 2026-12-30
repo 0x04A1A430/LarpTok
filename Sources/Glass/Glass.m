@@ -88,25 +88,65 @@ static NSInteger positionRank(UIButton *button) {
 + (Class)layerClass { return CAGradientLayer.class; }
 @end
 
+static UIColor *nativeGlassTint(void) {
+    if (style.tint <= 0.001) return nil;
+    // UIGlassEffect applies tint inside the material instead of a flat overlay.
+    return [UIColor colorWithWhite:0 alpha:style.tint];
+}
+
 static UIVisualEffect *nativeGlass(void) {
     if (@available(iOS 26.0, *)) {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
         UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
         glass.interactive = NO;
+        glass.tintColor = nativeGlassTint();
         return glass;
 #else
         Class cls = NSClassFromString(@"UIGlassEffect");
         SEL factory = NSSelectorFromString(@"effectWithStyle:");
         Method create = LTMethod(object_getClass(cls), factory, "@24@0:8q16") ?:
                         LTMethod(object_getClass(cls), factory, "@24@0:8Q16");
-        if (create) return ((id (*)(id, SEL, NSInteger))method_getImplementation(create))(cls, factory, 0);
+        if (!create) return nil;
+        id glass = ((id (*)(id, SEL, NSInteger))method_getImplementation(create))(cls, factory, 0);
+        if (![glass isKindOfClass:UIVisualEffect.class]) return nil;
+        UIColor *tint = nativeGlassTint();
+        if (tint) {
+            SEL setter = NSSelectorFromString(@"setTintColor:");
+            Method set = LTMethod(object_getClass(glass), setter, "v24@0:8@16");
+            if (set) ((void (*)(id, SEL, UIColor *))method_getImplementation(set))(glass, setter, tint);
+        }
+        return glass;
 #endif
     }
     return nil;
 }
 
+static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
+    if (@available(iOS 26.0, *)) {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+        if ([view respondsToSelector:@selector(setCornerConfiguration:)]) {
+            view.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+            return YES;
+        }
+#else
+        Class cls = NSClassFromString(@"UICornerConfiguration");
+        SEL factory = NSSelectorFromString(@"capsuleConfiguration");
+        Method create = LTMethod(cls, factory, "@16@0:8");
+        if (!create) return NO;
+        id value = ((id (*)(id, SEL))method_getImplementation(create))(cls, factory);
+        SEL setter = NSSelectorFromString(@"setCornerConfiguration:");
+        Method set = LTMethod(object_getClass(view), setter, "v24@0:8@16");
+        if (!value || !set) return NO;
+        ((void (*)(id, SEL, id))method_getImplementation(set))(view, setter, value);
+        return YES;
+#endif
+    }
+    return NO;
+}
+
 @interface LTGlassState : NSObject
 @property(nonatomic) BOOL native;
+@property(nonatomic) BOOL capsuleCorners;
 @property(nonatomic, strong) UIVisualEffectView *fade;
 @property(nonatomic) CGFloat fadeStrength;
 @property(nonatomic, strong) UIVisualEffectView *surface;
@@ -179,9 +219,10 @@ static UIVisualEffect *nativeGlass(void) {
         LTRecord(opaque ? @"glass.reduced" : (_native ? @"glass.native" : @"glass.fallback"), 1);
         if (!effect && !opaque) effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
         _surface = [[UIVisualEffectView alloc] initWithEffect:effect];
-        _surface.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        _surface.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
         _surface.userInteractionEnabled = NO;
-        _surface.clipsToBounds = YES;
+        _capsuleCorners = _native && configureCapsuleCorners(_surface);
+        _surface.clipsToBounds = !_capsuleCorners;
         _highlight = [UIView new];
         _highlight.accessibilityIdentifier = @"LarpTok.GlassHighlight";
         [self updateColors];
@@ -193,10 +234,11 @@ static UIVisualEffect *nativeGlass(void) {
 - (void)updateColors {
     BOOL contrast = UIAccessibilityDarkerSystemColorsEnabled();
     BOOL opaque = style.light || UIAccessibilityIsReduceTransparencyEnabled();
-    _surface.layer.borderWidth = contrast ? 1 : (style.border ? 0.8 : 0);
+    if (self.native) _surface.effect = nativeGlass();
+    _surface.layer.borderWidth = contrast ? 1 : ((!_native && style.border) ? 0.8 : 0);
     _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.55 : (_native ? 0.08 : 0.23)].CGColor;
-    _surface.contentView.backgroundColor = [UIColor colorWithWhite:0.08
-        alpha:opaque ? 1 : (contrast ? MAX(0.58, style.tint) : (_native ? style.tint * 0.35 : style.tint))];
+    _surface.contentView.backgroundColor = _native ? UIColor.clearColor :
+        [UIColor colorWithWhite:0.08 alpha:opaque ? 1 : (contrast ? MAX(0.58, style.tint) : style.tint)];
     NSUInteger rgb = style.color;
     _highlight.backgroundColor = [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0
         green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0
@@ -204,7 +246,7 @@ static UIVisualEffect *nativeGlass(void) {
 }
 
 - (void)layoutFade:(UITabBar *)bar {
-    if (style.light || style.fade <= 0 || UIAccessibilityIsReduceTransparencyEnabled()) {
+    if (self.native || style.light || style.fade <= 0 || UIAccessibilityIsReduceTransparencyEnabled()) {
         [_fade removeFromSuperview];
         _fade = nil;
         return;
@@ -436,7 +478,11 @@ static void layoutGlass(UITabBar *bar) {
     [state layoutFade:bar];
     CGRect capsule = CGRectMake(g.left, g.top, g.width, g.height);
     if (needsFrame(state.surface, capsule)) state.surface.frame = capsule;
-    if (state.surface.layer.cornerRadius != g.height / 2) state.surface.layer.cornerRadius = g.height / 2;
+    if (state.capsuleCorners) {
+        if (state.surface.layer.cornerRadius != 0) state.surface.layer.cornerRadius = 0;
+    } else if (state.surface.layer.cornerRadius != g.height / 2) {
+        state.surface.layer.cornerRadius = g.height / 2;
+    }
     BOOL rtl = bar.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     NSInteger selected = -1;
     for (NSUInteger i = 0; i < buttons.count; i++) {

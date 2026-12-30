@@ -269,14 +269,41 @@ private struct LTBarSample: View {
             process.thermalState == .serious || process.thermalState == .critical
     }
 
+    private var usesNativeGlass: Bool {
+        if lowPower || reduceTransparency { return false }
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { return true }
+        #endif
+        return false
+    }
+
+    private var legacyBackdrop: some View {
+        let opacity = contrast == .increased ? max(0.58, style.tint) : style.tint
+        return Capsule().fill(.ultraThinMaterial)
+            .environment(\.colorScheme, .dark)
+            .overlay(Capsule().fill(Color(white: 0.08).opacity(opacity)))
+    }
+
+    @ViewBuilder private var glassBackdrop: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let effect: Glass = style.tint > 0.001 ? .regular.tint(Color.black.opacity(style.tint)) : .regular
+            Color.clear.glassEffect(effect, in: Capsule())
+        } else {
+            legacyBackdrop
+        }
+        #else
+        legacyBackdrop
+        #endif
+    }
+
     @ViewBuilder private var backdrop: some View {
-        if lowPower || reduceTransparency {
+        if usesNativeGlass {
+            glassBackdrop
+        } else if lowPower || reduceTransparency {
             Capsule().fill(Color(white: 0.08))
         } else {
-            let opacity = contrast == .increased ? max(0.58, style.tint) : style.tint
-            Capsule().fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-                .overlay(Capsule().fill(Color(white: 0.08).opacity(opacity)))
+            legacyBackdrop
         }
     }
 
@@ -310,7 +337,7 @@ private struct LTBarSample: View {
         .frame(width: style.capsuleWidth(width, count: indices.count), height: CGFloat(style.height))
         .background(backdrop)
         .overlay {
-            if style.border || contrast == .increased {
+            if (style.border && !usesNativeGlass) || contrast == .increased {
                 Capsule().strokeBorder(Color.white.opacity(contrast == .increased ? 0.55 : 0.23),
                                        lineWidth: contrast == .increased ? 1 : 0.8)
             }
@@ -329,7 +356,7 @@ private struct LTBarSample: View {
                                startPoint: .leading, endPoint: .trailing)
                 LinearGradient(colors: [.black.opacity(0.48), .clear, .black.opacity(0.25)],
                                startPoint: .top, endPoint: .bottom)
-                if !light && !reduceTransparency && style.fade > 0 && !indices.isEmpty {
+                if !lowPower && !reduceTransparency && !usesNativeGlass && style.fade > 0 && !indices.isEmpty {
                     Rectangle().fill(.ultraThinMaterial)
                         .mask(LinearGradient(colors: [.clear, .black.opacity(style.fade)],
                                              startPoint: .top, endPoint: .bottom))
