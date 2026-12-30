@@ -419,5 +419,13 @@ void LTInstallElements(void) {
             refreshElement(key);
             if (strip) for (UIViewController *page in stripPages.allObjects) configureStrip(page);
             for (UIView *view in observed[key].allObjects) apply(view, key);
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                    UIView *root = window.rootViewController.viewIfLoaded;
+                    [root setNeedsLayout];
+                    [root layoutIfNeeded];
+                }
+            }
         }];
 }

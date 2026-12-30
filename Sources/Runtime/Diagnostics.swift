@@ -73,7 +73,11 @@ struct LTDiagnosticView: View {
     }
 
     private func reapplyEnabled() {
-        let keys = enabledOptions()
+        let prefs = UserDefaults.standard
+        let defaults: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
+        let extra: Set<String> = ["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
+            "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"]
+        let keys = Set(options).union(defaults).union(extra).sorted()
         let center = NotificationCenter.default
         for key in keys {
             center.post(name: Notification.Name("LTOptionChanged"), object: key)

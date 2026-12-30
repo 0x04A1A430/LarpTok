@@ -236,15 +236,9 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 - (void)updateColors {
     BOOL contrast = UIAccessibilityDarkerSystemColorsEnabled();
     BOOL opaque = style.light || UIAccessibilityIsReduceTransparencyEnabled();
-    if (self.native && fabs(_appliedTint - style.tint) > 0.001) {
-        // Clear the old glass material before reapplying; a direct replace leaves stale render state.
-        UIVisualEffect *glass = nativeGlass();
-        if (glass) {
-            _appliedTint = style.tint;
-            _surface.effect = [UIVisualEffect new];
-            _surface.effect = glass;
-        }
-    }
+    // Reassigning UIVisualEffect after installation can destabilize UIKit's
+    // glass render view. Style changes restore and recreate the state instead.
+    _appliedTint = style.tint;
     _surface.layer.borderWidth = contrast ? 1 : ((!_native && style.border) ? 0.8 : 0);
     _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.55 : (_native ? 0.08 : 0.23)].CGColor;
     _surface.contentView.backgroundColor = _native ? UIColor.clearColor :
@@ -1054,6 +1048,15 @@ static void forceInitialLayout(Class cls) {
     dispatch_async(dispatch_get_main_queue(), relayout);
 }
 
+static void refreshBarTree(UIView *view, Class cls) {
+    if ([view isKindOfClass:cls]) {
+        [bars addObject:(UITabBar *)view];
+        [view setNeedsLayout];
+        [view layoutIfNeeded];
+    }
+    for (UIView *child in view.subviews) refreshBarTree(child, cls);
+}
+
 void LTInstallGlass(void) {
     Class cls = NSClassFromString(@"TTKTabBar");
     BOOL available = [cls isSubclassOfClass:UITabBar.class];
@@ -1125,8 +1128,9 @@ void LTInstallGlass(void) {
                              UIAccessibilityDarkerSystemColorsStatusDidChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                if ([name isEqual:@"LTOptionChanged"] && ![note.object hasPrefix:@"tabs."] &&
-                    ![note.object isEqual:@"glass.light"]) return;
+                if ([name isEqual:@"LTOptionChanged"] &&
+                    !([note.object isKindOfClass:NSString.class] &&
+                      ([note.object hasPrefix:@"glass."] || [note.object hasPrefix:@"tabs."]))) return;
                 BOOL light = style.light;
                 readStyle();
                 if (light == style.light && ([name isEqual:NSProcessInfoThermalStateDidChangeNotification] ||
@@ -1146,6 +1150,11 @@ void LTInstallGlass(void) {
                     }
                     [state restore:bar];
                     [bar setNeedsLayout];
+                }
+                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                    if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                    for (UIWindow *window in ((UIWindowScene *)scene).windows)
+                        refreshBarTree(window, cls);
                 }
             }];
     }

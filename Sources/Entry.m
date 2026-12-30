@@ -160,12 +160,15 @@ static BOOL appActive(void) {
 }
 
 static void scheduleNext(void) {
-    if (!LTArm(&launch, appActive())) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        int next = LTNext(&launch, appActive());
-        if (next < 0) return;
-        startModule((BootModule)next);
-        scheduleNext();
+    if (!appActive()) return;
+    // Drain pending modules on the next main-queue turn. Do not depend on
+    // an extra armed flag or a delayed block that can be missed during launch.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (int i = 0; i < 64; i++) {
+            int next = LTNext(&launch, appActive());
+            if (next < 0) return;
+            startModule((BootModule)next);
+        }
     });
 }
 
@@ -213,7 +216,8 @@ static void updateOptions(NSString *changed) {
             if (LTEnabled(key)) { wanted = YES; break; }
         }
         // Register these callbacks before the first post, media viewer or user interaction.
-        if (wanted && (module == BootConfirmations || module == BootRefresh ||
+        // A direct option change or reapply must install the module immediately.
+        if (wanted && (changed || module == BootConfirmations || module == BootRefresh ||
                        (module == BootChatOptions && LTEnabled(@"chat.noTyping")) ||
                        module == BootDisplay || module == BootChatMedia || (module == BootComments && changed) ||
                        (module == BootStreak && LTEnabled(@"chat.streakAuto")))) {
@@ -279,6 +283,16 @@ static void planLaunch(void) {
                 updateOptions(@"glass.overrideAreas");
             }
             scheduleNext();
+            if ([note.name isEqual:@"LTOptionChanged"] || [note.name isEqual:@"LarpTokGlassChanged"]) {
+                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                    if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                    for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                        UIView *root = window.rootViewController.viewIfLoaded;
+                        [root setNeedsLayout];
+                        [root layoutIfNeeded];
+                    }
+                }
+            }
         }];
     }
     scheduleNext();

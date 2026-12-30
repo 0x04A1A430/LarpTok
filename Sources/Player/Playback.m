@@ -135,7 +135,6 @@ static void installPlayer(Class cls) {
 }
 
 static NSMutableSet<NSString *> *slideHooks;
-static BOOL scannedSlideClasses;
 
 static BOOL ownsMethod(Class cls, SEL sel) {
     unsigned int count = 0;
@@ -199,27 +198,18 @@ static BOOL hookProfileSlide(Class cls) {
     return YES;
 }
 
-// TikTok renamed and extended the swipe controllers between versions. Hook
-// every loaded class that owns one of the slide selectors instead of relying
-// on a fixed pair of class names and on strict method encodings.
+// Hook only known feed controllers. Scanning every loaded class is unsafe:
+// unrelated TikTok classes can share selector names with different ABI details.
 static void scanSlideHooks(void) {
-    NSString *transitions[] = {
-        @"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:",
-        @"transition_customActionShouldBeginForSlideDirection:gestureRecognizer:"
-    };
-    int count = objc_getClassList(NULL, 0);
-    if (count <= 0) return;
-    Class *classes = (__unsafe_unretained Class *)calloc((size_t)count, sizeof(Class));
-    if (!classes) return;
-    count = objc_getClassList(classes, count);
-    for (int i = 0; i < count; i++) {
-        Class cls = classes[i];
-        if (class_isMetaClass(cls)) continue;
-        for (int j = 0; j < 2; j++) hookSlideTransition(cls, transitions[j]);
+    for (NSString *name in @[@"AWEFeedContainerViewController", @"AWENewFeedTableViewController",
+                             @"TTKFeedTransitionService", @"TTKFeedTransitionManager",
+                             @"TTKFeedTransitionController"]) {
+        Class cls = NSClassFromString(name);
+        hookSlideTransition(cls, @"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:");
+        hookSlideTransition(cls, @"transition_customActionShouldBeginForSlideDirection:gestureRecognizer:");
         hookTabSlide(cls);
         hookProfileSlide(cls);
     }
-    free(classes);
 }
 
 static void installGestures(void) {
@@ -257,10 +247,6 @@ void LTInstallPlayer(void) {
     }
     LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
-        if (!scannedSlideClasses) {
-            scannedSlideClasses = YES;
-            scanSlideHooks();
-        }
         UIViewController *controller = owner;
         if (!controller.viewIfLoaded.window || (feed != controller && feed.viewIfLoaded.window &&
             !LTFlag(controller, @"isCurrentFeedVCEqualsSelf"))) return;
