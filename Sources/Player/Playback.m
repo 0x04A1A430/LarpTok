@@ -134,49 +134,107 @@ static void installPlayer(Class cls) {
     }
 }
 
-static BOOL horizontalGesture(id gesture) {
-    if ([gesture isKindOfClass:UISwipeGestureRecognizer.class]) {
-        UISwipeGestureRecognizerDirection direction = [(UISwipeGestureRecognizer *)gesture direction];
-        return direction && !(direction & ~(UISwipeGestureRecognizerDirectionLeft | UISwipeGestureRecognizerDirectionRight));
+static NSMutableSet<NSString *> *slideHooks;
+static BOOL scannedSlideClasses;
+
+static BOOL ownsMethod(Class cls, SEL sel) {
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    BOOL found = NO;
+    for (unsigned int i = 0; i < count; i++) {
+        if (sel_isEqual(method_getName(methods[i]), sel)) {
+            found = YES;
+            break;
+        }
     }
-    if (![gesture isKindOfClass:UIPanGestureRecognizer.class]) return NO;
-    UIPanGestureRecognizer *pan = gesture;
-    CGPoint motion = [pan velocityInView:pan.view];
-    if (CGPointEqualToPoint(motion, CGPointZero)) motion = [pan translationInView:pan.view];
-    return LTHorizontalMotion(motion.x, motion.y);
+    free(methods);
+    return found;
 }
 
-static void installFeedSlide(Class cls, NSString *name) {
+static BOOL claimSlideHook(Class cls, SEL sel) {
+    if (!cls || class_isMetaClass(cls) || !ownsMethod(cls, sel)) return NO;
+    NSString *key = [NSString stringWithFormat:@"%s|%@", class_getName(cls), NSStringFromSelector(sel)];
+    if ([slideHooks containsObject:key]) return NO;
+    [slideHooks addObject:key];
+    return YES;
+}
+
+static BOOL hookSlideTransition(Class cls, NSString *name) {
     SEL sel = NSSelectorFromString(name);
-    Method method = LTMethod(cls, sel, "B32@0:8Q16@24");
-    if (!method) return;
+    Method method = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, NSUInteger direction, id gesture) {
-        if (LTEnabled(@"player.swipe") && horizontalGesture(gesture)) {
+        if (LTEnabled(@"player.swipe")) {
             LTRecord(@"player.horizontalSwipe", 1);
             return NO;
         }
         return ((BOOL(*)(id, SEL, NSUInteger, id))prior)(owner, sel, direction, gesture);
     }), method_getTypeEncoding(method));
+    return YES;
+}
+
+static BOOL hookTabSlide(Class cls) {
+    SEL sel = NSSelectorFromString(@"isTabSlideEnable");
+    Method method = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    if (!method || !claimSlideHook(cls, sel)) return method != NULL;
+    IMP native = method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
+        return !LTEnabled(@"player.swipe") && !LTEnabled(@"display.lockFeedSwipe") &&
+            ((BOOL(*)(id,SEL))native)(owner, sel);
+    }), method_getTypeEncoding(method));
+    return YES;
+}
+
+static BOOL hookProfileSlide(Class cls) {
+    SEL sel = NSSelectorFromString(@"p_shouldSlideToUserProfileWithGesture:direction:model:");
+    Method method = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    if (!method || !claimSlideHook(cls, sel)) return method != NULL;
+    IMP prior = method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id object, id gesture, NSUInteger direction, id model) {
+        LTRecord(@"player.swipe", 1);
+        return !LTEnabled(@"player.swipe") &&
+            ((BOOL(*)(id, SEL, id, NSUInteger, id))prior)(object, sel, gesture, direction, model);
+    }), method_getTypeEncoding(method));
+    return YES;
+}
+
+// TikTok renamed and extended the swipe controllers between versions. Hook
+// every loaded class that owns one of the slide selectors instead of relying
+// on a fixed pair of class names and on strict method encodings.
+static void scanSlideHooks(void) {
+    NSString *transitions[] = {
+        @"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:",
+        @"transition_customActionShouldBeginForSlideDirection:gestureRecognizer:"
+    };
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return;
+    Class *classes = calloc((size_t)count, sizeof(Class));
+    if (!classes) return;
+    count = objc_getClassList(classes, count);
+    for (int i = 0; i < count; i++) {
+        Class cls = classes[i];
+        if (class_isMetaClass(cls)) continue;
+        for (int j = 0; j < 2; j++) hookSlideTransition(cls, transitions[j]);
+        hookTabSlide(cls);
+        hookProfileSlide(cls);
+    }
+    free(classes);
 }
 
 static void installGestures(void) {
+    slideHooks = [NSMutableSet set];
     for (NSString *name in @[@"AWEFeedContainerViewController", @"AWENewFeedTableViewController"]) {
         Class controller = NSClassFromString(name);
-        installFeedSlide(controller, @"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:");
-        installFeedSlide(controller, @"transition_customActionShouldBeginForSlideDirection:gestureRecognizer:");
+        for (NSString *sel in @[@"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:",
+                                @"transition_customActionShouldBeginForSlideDirection:gestureRecognizer:"])
+            hookSlideTransition(controller, sel);
     }
-    Class container = NSClassFromString(@"AWEFeedContainerViewController");
-    SEL slide = NSSelectorFromString(@"isTabSlideEnable");
-    Method tabSlide = LTMethod(container, slide, "B16@0:8");
-    LTRecord(@"player.horizontalSwipe", tabSlide ? 0 : -1);
-    if (tabSlide) {
-        IMP native = method_getImplementation(tabSlide);
-        class_replaceMethod(container, slide, imp_implementationWithBlock(^BOOL(id owner) {
-            return !LTEnabled(@"player.swipe") && !LTEnabled(@"display.lockFeedSwipe") &&
-                ((BOOL(*)(id,SEL))native)(owner, slide);
-        }), method_getTypeEncoding(tabSlide));
-    }
+    BOOL tab = hookTabSlide(NSClassFromString(@"AWEFeedContainerViewController"));
+    LTRecord(@"player.horizontalSwipe", tab ? 0 : -1);
+    BOOL profile = hookProfileSlide(NSClassFromString(@"TTKFeedTransitionService"));
+    LTRecord(@"player.swipe", profile ? 0 : -1);
+    scanSlideHooks();
     Class cls = NSClassFromString(@"TTKFeedInteractionPlayerContainerElement");
     SEL tap = NSSelectorFromString(@"p_shouldDisableDoubleTapLike");
     Method m = LTMethod(cls, tap, "B16@0:8");
@@ -189,19 +247,6 @@ static void installGestures(void) {
         });
         class_replaceMethod(cls, tap, replacement, method_getTypeEncoding(m));
     }
-    cls = NSClassFromString(@"TTKFeedTransitionService");
-    SEL swipe = NSSelectorFromString(@"p_shouldSlideToUserProfileWithGesture:direction:model:");
-    m = LTMethod(cls, swipe, "B40@0:8@16Q24@32");
-    LTRecord(@"player.swipe", m ? 0 : -1);
-    if (m) {
-        IMP prior = method_getImplementation(m);
-        IMP replacement = imp_implementationWithBlock(^BOOL(id object, id gesture, NSUInteger direction, id model) {
-            LTRecord(@"player.swipe", 1);
-            return !LTEnabled(@"player.swipe") &&
-                ((BOOL(*)(id, SEL, id, NSUInteger, id))prior)(object, swipe, gesture, direction, model);
-        });
-        class_replaceMethod(cls, swipe, replacement, method_getTypeEncoding(m));
-    }
 }
 
 void LTInstallPlayer(void) {
@@ -212,6 +257,10 @@ void LTInstallPlayer(void) {
     }
     LTInstallPictureInPicture();
     LTAfter(@"AWENewFeedTableViewController", @"viewDidLayoutSubviews", ^(id owner) {
+        if (!scannedSlideClasses) {
+            scannedSlideClasses = YES;
+            scanSlideHooks();
+        }
         UIViewController *controller = owner;
         if (!controller.viewIfLoaded.window || (feed != controller && feed.viewIfLoaded.window &&
             !LTFlag(controller, @"isCurrentFeedVCEqualsSelf"))) return;

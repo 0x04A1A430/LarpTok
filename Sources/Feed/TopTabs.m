@@ -61,8 +61,8 @@ static void installTabSize(Class cls) {
 static void installPagerPan(void) {
     Class cls = NSClassFromString(@"AWESlidingScrollView");
     SEL sel = @selector(gestureRecognizerShouldBegin:);
-    Method method = LTMethod(cls, sel, "B24@0:8@16");
-    BOOL valid = method && [cls isSubclassOfClass:UIScrollView.class];
+    Method method = cls && [cls isSubclassOfClass:UIScrollView.class] ? class_getInstanceMethod(cls, sel) : NULL;
+    BOOL valid = method != NULL;
     LTRecord(@"display.lockFeedSwipe", valid ? 0 : -1);
     if (!valid) return;
     _Bool (*original)(id, SEL, id) = (void *)method_getImplementation(method);
