@@ -6,6 +6,7 @@
 #import "Input.h"
 #import "CommentPhotos.h"
 #import "Style.h"
+#import "../Feed/Author.h"
 #import "../Post/Formats.h"
 
 extern NSURL *LTStickerURL(id comment);
@@ -130,7 +131,65 @@ static void resetMedia(UIView *cell) {
     resetButton(objc_getAssociatedObject(cell, &photoKey));
 }
 
-static char flagKey, colorKey, appliedColorKey;
+static char flagKey, colorKey, appliedColorKey, nameHandleKey, originalNameKey;
+
+static UILabel *commentNameLabel(id cell) {
+    UIView *name = LTObject(cell, @"nameLabel");
+    if ([name isKindOfClass:UILabel.class]) return (UILabel *)name;
+    if (![name isKindOfClass:UIView.class]) return nil;
+    NSMutableArray<UIView *> *pending = name.subviews.mutableCopy;
+    while (pending.count) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        if ([view isKindOfClass:UILabel.class]) return (UILabel *)view;
+        [pending addObjectsFromArray:view.subviews];
+    }
+    return nil;
+}
+
+static void resetCommentHandle(id cell) {
+    UILabel *label = commentNameLabel(cell);
+    NSString *applied = objc_getAssociatedObject(cell, &nameHandleKey);
+    NSString *original = objc_getAssociatedObject(cell, &originalNameKey);
+    if (label && applied && original && [label.text isEqual:applied]) {
+        label.text = original.length ? original : nil;
+        [label invalidateIntrinsicContentSize];
+    }
+    objc_setAssociatedObject(cell, &nameHandleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(cell, &originalNameKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void commentHandleForCell(id cell) {
+    UILabel *label = commentNameLabel(cell);
+    if (!label) return;
+    id comment = LTCellComment(cell);
+    NSString *handle = LTAuthorHandle(LTObject(comment, @"author"));
+    NSString *applied = objc_getAssociatedObject(cell, &nameHandleKey);
+    if (!handle.length) {
+        NSString *original = objc_getAssociatedObject(cell, &originalNameKey);
+        if (applied && original && [label.text isEqual:applied]) {
+            label.text = original.length ? original : nil;
+            [label invalidateIntrinsicContentSize];
+        }
+        objc_setAssociatedObject(cell, &nameHandleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(cell, &originalNameKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    NSString *text = [@"@" stringByAppendingString:handle];
+    if (!applied) {
+        objc_setAssociatedObject(cell, &originalNameKey, label.text ?: @"",
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    BOOL changed = ![label.text isEqual:text];
+    if (changed) {
+        label.text = text;
+        [label invalidateIntrinsicContentSize];
+    }
+    if (![text isEqual:applied]) {
+        objc_setAssociatedObject(cell, &nameHandleKey, text, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (changed) [cell setNeedsLayout];
+    }
+}
 
 static NSString *countryFlag(id author) {
     for (NSString *name in @[@"region", @"countryCode", @"accountRegion", @"country"]) {
@@ -144,7 +203,7 @@ static void flagForCell(id cell) {
     UILabel *label = objc_getAssociatedObject(cell, &flagKey);
     if (!showFlags) { label.hidden = YES; return; }
     UIView *name = LTObject(cell, @"nameLabel");
-    NSString *flag = countryFlag(LTObject(LTObject(cell, @"commentModel"), @"author"));
+    NSString *flag = countryFlag(LTObject(LTCellComment(cell), @"author"));
     if (!flag || ![name isKindOfClass:UIView.class] || !name.superview || name.hidden) {
         label.hidden = YES;
         return;
@@ -211,6 +270,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         if (!cell.window) return;
         [commentCells addObject:cell];
         if (!mediaOnly) {
+            commentHandleForCell(cell);
             styleCell(cell, styleEnabled);
             flagForCell(cell);
         }
@@ -229,6 +289,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         LTClearCellComment(cell);
         resetMedia(cell);
         if (!mediaOnly) {
+            resetCommentHandle(cell);
             styleCell(cell, NO);
             [(UIView *)objc_getAssociatedObject(cell, &flagKey) setHidden:YES];
         }
