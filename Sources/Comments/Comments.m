@@ -29,8 +29,9 @@ static CGRect mediaRect(UIView *cell, NSString *getter) {
     return CGRectIntersection(cell.bounds, [view convertRect:view.bounds toView:cell]);
 }
 
-static char photoKey;
+static char detailButtonKey, detailPhotosKey;
 static NSHashTable<UIView *> *commentCells;
+static NSHashTable<UIViewController *> *detailControllers;
 
 static char styleKey;
 
@@ -71,53 +72,40 @@ static void styleCell(UIView *cell, BOOL enabled) {
     if (reply) rail.frame = CGRectMake(rtl ? card.bounds.size.width - 6 : 4, 8, 2, card.bounds.size.height - 16);
 }
 
-static NSArray<NSURL *> *commentMedia(id model, BOOL sticker) {
-    if (!sticker) return LTCommentPhotos(model);
+static void stickerButton(UIView *cell, id model) {
+    UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
+    if (!model || !showStickers) { button.hidden = YES; return; }
     NSURL *url = LTStickerURL(model);
-    return url ? @[url] : @[];
-}
-
-static void mediaButton(UIView *cell, id model, BOOL sticker) {
-    const void *key = sticker ? &stickerKey : &photoKey;
-    UIButton *button = objc_getAssociatedObject(cell, key);
-    if (!model || !(sticker ? showStickers : showPhotos)) { button.hidden = YES; return; }
-    NSArray *urls = commentMedia(model, sticker);
-    if (!urls.count) { button.hidden = YES; return; }
-    CGRect preview = mediaRect(cell, sticker ? @"stickerPreview" : @"multiPhotoPanelView");
-    if (!sticker && (CGRectGetWidth(preview) < 32 || CGRectGetHeight(preview) < 32))
-        preview = mediaRect(cell, @"photoPreview");
+    if (!url) { button.hidden = YES; return; }
+    CGRect preview = mediaRect(cell, @"stickerPreview");
     if (CGRectIsNull(preview) || CGRectGetWidth(preview) < 32 || CGRectGetHeight(preview) < 32) {
         button.hidden = YES;
         return;
     }
     if (!button) {
         __weak UIView *weakCell = cell;
-        NSString *option = sticker ? @"comments.sticker" : @"comments.photo";
         UIAction *save = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"arrow.down.to.line"]
             identifier:nil handler:^(UIAction *action) {
                 UIView *source = weakCell;
                 UIButton *sender = action.sender;
-                if (!source.window.isKeyWindow || sender.hidden || sender.superview != source || !LTEnabled(option)) return;
-                NSArray *current = commentMedia(LTCellComment(source), sticker);
-                if (!current.count) { [source setNeedsLayout]; return; }
-                LTRecord(option, current.count);
-                LTExportFiles(LTTopController(source.window), current, sticker ? @"Sticker" : @"Comment", LTImage);
+                if (!source.window.isKeyWindow || sender.hidden || sender.superview != source || !LTEnabled(@"comments.sticker")) return;
+                NSURL *current = LTStickerURL(LTCellComment(source));
+                if (!current) { [source setNeedsLayout]; return; }
+                LTRecord(@"comments.sticker", 1);
+                LTExportFiles(LTTopController(source.window), @[current], @"Sticker", LTImage);
             }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
         LTStyleDownloadButton(button);
-        objc_setAssociatedObject(cell, key, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(cell, &stickerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (button.superview != cell) [cell addSubview:button];
-    NSString *label = sticker ? LTTitle(@"Сохранить стикер", @"Save sticker") :
-        urls.count == 1 ? LTTitle(@"Сохранить фото", @"Save photo") :
-        [NSString stringWithFormat:LTTitle(@"Сохранить все фото (%lu)", @"Save all photos (%lu)"), (unsigned long)urls.count];
+    NSString *label = LTTitle(@"Сохранить стикер", @"Save sticker");
     if (![button.accessibilityLabel isEqual:label]) button.accessibilityLabel = label;
     CGFloat size = MIN(44, MIN(CGRectGetWidth(preview), CGRectGetHeight(preview)));
     CGRect frame = CGRectMake(CGRectGetMaxX(preview) - size, CGRectGetMinY(preview), size, size);
     if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
     UIView *front = cell.subviews.lastObject;
-    if (front != button && front != objc_getAssociatedObject(cell, sticker ? &photoKey : &stickerKey))
-        [cell bringSubviewToFront:button];
+    if (front != button && front != objc_getAssociatedObject(cell, &stickerKey)) [cell bringSubviewToFront:button];
     if (button.hidden) button.hidden = NO;
 }
 
@@ -128,7 +116,69 @@ static void resetButton(UIButton *button) {
 
 static void resetMedia(UIView *cell) {
     resetButton(objc_getAssociatedObject(cell, &stickerKey));
-    resetButton(objc_getAssociatedObject(cell, &photoKey));
+}
+
+static void updateDetailButton(UIViewController *controller, BOOL rescan) {
+    if (![controller isKindOfClass:UIViewController.class] || !NSThread.isMainThread) return;
+    UIView *view = controller.viewIfLoaded;
+    if (![view isKindOfClass:UIView.class]) return;
+    [detailControllers addObject:controller];
+    NSArray<NSURL *> *urls = objc_getAssociatedObject(view, &detailPhotosKey);
+    if (rescan || !urls.count) {
+        urls = LTCommentPhotoURLsInObject(controller);
+        if (urls.count) objc_setAssociatedObject(view, &detailPhotosKey, urls, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIButton *button = objc_getAssociatedObject(view, &detailButtonKey);
+    CGRect safe = view.safeAreaLayoutGuide.layoutFrame;
+    if (!showPhotos || !urls.count || !view.window || CGRectGetWidth(safe) < 56 || CGRectGetHeight(safe) < 120) {
+        resetButton(button);
+        return;
+    }
+    if (!button) {
+        __weak UIViewController *weakOwner = controller;
+        UIAction *save = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"arrow.down.to.line"]
+            identifier:nil handler:^(UIAction *action) {
+                UIViewController *owner = weakOwner;
+                UIView *host = owner.viewIfLoaded;
+                UIButton *sender = action.sender;
+                if (!host || !host.window.isKeyWindow || sender.hidden || sender.superview != host ||
+                    !LTEnabled(@"comments.photo")) return;
+                NSArray<NSURL *> *current = LTCommentPhotoURLsInObject(owner);
+                if (!current.count) current = objc_getAssociatedObject(host, &detailPhotosKey);
+                if (!current.count) { [host setNeedsLayout]; return; }
+                LTRecord(@"comments.photo", current.count);
+                LTExportFiles(LTTopController(host.window), current, @"Comment", LTImage);
+            }];
+        button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
+        LTStyleDownloadButton(button);
+        objc_setAssociatedObject(view, &detailButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (button.superview != view) [view addSubview:button];
+    NSString *label = urls.count == 1 ? LTTitle(@"Сохранить фото", @"Save photo") :
+        [NSString stringWithFormat:LTTitle(@"Сохранить все фото (%lu)", @"Save all photos (%lu)"), (unsigned long)urls.count];
+    if (![button.accessibilityLabel isEqual:label]) button.accessibilityLabel = label;
+    CGRect frame = CGRectMake(CGRectGetMaxX(safe) - 56, CGRectGetMinY(safe) + 54, 44, 44);
+    if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
+    if (view.subviews.lastObject != button) [view bringSubviewToFront:button];
+    if (button.hidden) button.hidden = NO;
+}
+
+static void installDetailPhotoButton(void) {
+    NSString *name = @"TTKCommentPhotoDetailContainerViewController";
+    Class cls = NSClassFromString(name);
+    if (![cls isSubclassOfClass:UIViewController.class]) return;
+    LTAfter(name, @"viewDidLayoutSubviews", ^(UIViewController *controller) {
+        updateDetailButton(controller, NO);
+    });
+    SEL appear = @selector(viewDidAppear:);
+    Method method = LTMethod(cls, appear, "v20@0:8B16");
+    if (method) {
+        void (*original)(id, SEL, BOOL) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, appear, imp_implementationWithBlock(^(UIViewController *controller, BOOL animated) {
+            original(controller, appear, animated);
+            updateDetailButton(controller, YES);
+        }), method_getTypeEncoding(method));
+    }
 }
 
 static char flagKey, colorKey, appliedColorKey, nameHandleKey, originalNameKey;
@@ -304,7 +354,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         !LTMethod(cls, @selector(prepareForReuse), "v16@0:8")) return NO;
     BOOL binding = LTWatchCommentBinding(cls, NSClassFromString(@"AWECommentModel"), ^(UIView *cell) {
         resetMedia(cell);
-        if (showPhotos || showStickers) [cell setNeedsLayout];
+        if (showStickers) [cell setNeedsLayout];
     });
     if (!binding && !LTMethod(cls, NSSelectorFromString(@"commentModel"), "@16@0:8")) return NO;
     LTAfter(name, @"layoutSubviews", ^(UIView *cell) {
@@ -315,9 +365,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
             styleCell(cell, styleEnabled);
             flagForCell(cell);
         }
-        id model = (showPhotos || showStickers) ? LTCellComment(cell) : nil;
-        mediaButton(cell, model, YES);
-        mediaButton(cell, model, NO);
+        stickerButton(cell, showStickers ? LTCellComment(cell) : nil);
     });
     LTAfter(name, @"didMoveToWindow", ^(UIView *cell) {
         if (cell.window) [cell setNeedsLayout];
@@ -339,7 +387,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
 }
 
 static void refreshPreview(UIView *view) {
-    if ((!showPhotos && !showStickers) || !view.window) return;
+    if (!showStickers || !view.window) return;
     for (UIView *parent = view.superview; parent; parent = parent.superview) {
         if ([commentCells containsObject:parent]) { [parent setNeedsLayout]; break; }
     }
@@ -391,6 +439,7 @@ void LTInstallComments(void) {
     LTOverrideFlag(object_getClass(NSClassFromString(@"TTKCommentStickerConfig")), @"enableStickerBoard", @"comments.stickerInput", YES, prefs);
     panels = NSHashTable.weakObjectsHashTable;
     commentCells = NSHashTable.weakObjectsHashTable;
+    detailControllers = NSHashTable.weakObjectsHashTable;
     readCellOptions();
     NSHashTable<UIView *> *inputBars = NSHashTable.weakObjectsHashTable;
     LTAfter(@"TTKCommentPanelFakeInputBarView", @"didMoveToWindow", ^(UIView *bar) {
@@ -420,9 +469,10 @@ void LTInstallComments(void) {
                 for (UIView *cell in commentCells.allObjects) {
                     if (!styleEnabled) styleCell(cell, NO);
                     if (!showStickers) resetButton(objc_getAssociatedObject(cell, &stickerKey));
-                    if (!showPhotos) resetButton(objc_getAssociatedObject(cell, &photoKey));
                     [cell setNeedsLayout];
                 }
+                for (UIViewController *controller in detailControllers.allObjects)
+                    updateDetailButton(controller, NO);
                 return;
             }
             if (![note.object isEqual:@"comments.transparent"] && ![note.object isEqual:@"comments.transparency"]) return;
@@ -462,7 +512,7 @@ void LTInstallComments(void) {
     BOOL collection = installCommentCell(@"_TtC17TikTokCommentImpl28TTKCommentCollectionViewCell", YES);
     LTRecord(@"comments.tableMedia", table ? 0 : -1);
     LTRecord(@"comments.collectionMedia", collection ? 0 : -1);
-    LTAfter(@"TTKCommentPhotoPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
+    installDetailPhotoButton();
     LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
         static BOOL scanned;

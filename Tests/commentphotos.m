@@ -28,6 +28,29 @@ static CommentPhotoFixture *address(NSString *url) {
 - (void)configWithComment:(id)model { self.commentModel = model; }
 @end
 
+@interface DetailFixture : NSObject
+@property(nonatomic, strong) id commentModel;
+@end
+@implementation DetailFixture
+@end
+
+@interface DetailContainerFixture : NSObject {
+    id _nested;
+}
+@property(nonatomic, strong) id nested;
+@end
+@implementation DetailContainerFixture
+@end
+
+@interface DetailIvarFixture : NSObject {
+    id _commentModel;
+}
+- (void)storeComment:(id)comment;
+@end
+@implementation DetailIvarFixture
+- (void)storeComment:(id)comment { _commentModel = comment; }
+@end
+
 static void checkReuse(void) {
     CommentCollectionFixture *collection = [CommentCollectionFixture new];
     CommentTableFixture *table = [CommentTableFixture new];
@@ -73,5 +96,24 @@ int main(void) {
         second.cropUrl = address(@"https://user@example.invalid/invalid");
         comment.imageList = @[second];
         assert(!LTCommentPhotos(comment).count);
+
+        comment.imageList = @[first, second, first];
+        assert(!LTCommentPhotoURLsInObject(nil).count);
+        assert(!LTCommentPhotoURLsInObject(NSObject.new).count);
+        DetailFixture *detail = [DetailFixture new];
+        assert(!LTCommentPhotoURLsInObject(detail).count);
+        detail.commentModel = comment;
+        NSArray<NSURL *> *expanded = LTCommentPhotoURLsInObject(detail);
+        assert(expanded.count == 2);
+        assert([expanded[0].absoluteString isEqual:@"https://example.invalid/original"]);
+        assert([expanded[1].absoluteString isEqual:@"https://example.invalid/fallback"]);
+        DetailContainerFixture *container = [DetailContainerFixture new];
+        DetailFixture *nested = [DetailFixture new];
+        nested.commentModel = comment;
+        container.nested = @[nested];
+        assert(LTCommentPhotoURLsInObject(container).count == 2);
+        DetailIvarFixture *ivarDetail = [DetailIvarFixture new];
+        [ivarDetail storeComment:comment];
+        assert(LTCommentPhotoURLsInObject(ivarDetail).count == 2);
     }
 }
