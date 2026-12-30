@@ -131,7 +131,7 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 #else
         Class cls = NSClassFromString(@"UICornerConfiguration");
         SEL factory = NSSelectorFromString(@"capsuleConfiguration");
-        Method create = LTMethod(cls, factory, "@16@0:8");
+        Method create = cls ? LTMethod(object_getClass(cls), factory, "@16@0:8") : NULL;
         if (!create) return NO;
         id value = ((id (*)(id, SEL))method_getImplementation(create))(cls, factory);
         SEL setter = NSSelectorFromString(@"setCornerConfiguration:");
@@ -147,6 +147,7 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @interface LTGlassState : NSObject
 @property(nonatomic) BOOL native;
 @property(nonatomic) BOOL capsuleCorners;
+@property(nonatomic) CGFloat appliedTint;
 @property(nonatomic, strong) UIVisualEffectView *fade;
 @property(nonatomic) CGFloat fadeStrength;
 @property(nonatomic, strong) UIVisualEffectView *surface;
@@ -225,6 +226,7 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
         _surface.clipsToBounds = !_capsuleCorners;
         _highlight = [UIView new];
         _highlight.accessibilityIdentifier = @"LarpTok.GlassHighlight";
+        _appliedTint = style.tint;
         [self updateColors];
         [_surface.contentView addSubview:_highlight];
     }
@@ -234,7 +236,15 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 - (void)updateColors {
     BOOL contrast = UIAccessibilityDarkerSystemColorsEnabled();
     BOOL opaque = style.light || UIAccessibilityIsReduceTransparencyEnabled();
-    if (self.native) _surface.effect = nativeGlass();
+    if (self.native && fabs(_appliedTint - style.tint) > 0.001) {
+        // Clear the old glass material before reapplying; a direct replace leaves stale render state.
+        UIVisualEffect *glass = nativeGlass();
+        if (glass) {
+            _appliedTint = style.tint;
+            _surface.effect = [UIVisualEffect new];
+            _surface.effect = glass;
+        }
+    }
     _surface.layer.borderWidth = contrast ? 1 : ((!_native && style.border) ? 0.8 : 0);
     _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:contrast ? 0.55 : (_native ? 0.08 : 0.23)].CGColor;
     _surface.contentView.backgroundColor = _native ? UIColor.clearColor :

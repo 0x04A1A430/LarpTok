@@ -161,7 +161,7 @@ static BOOL claimSlideHook(Class cls, SEL sel) {
 
 static BOOL hookSlideTransition(Class cls, NSString *name) {
     SEL sel = NSSelectorFromString(name);
-    Method method = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    Method method = LTMethod(cls, sel, "B32@0:8Q16@24") ?: LTMethod(cls, sel, "B32@0:8q16@24");
     if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, NSUInteger direction, id gesture) {
@@ -176,7 +176,7 @@ static BOOL hookSlideTransition(Class cls, NSString *name) {
 
 static BOOL hookTabSlide(Class cls) {
     SEL sel = NSSelectorFromString(@"isTabSlideEnable");
-    Method method = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    Method method = LTMethod(cls, sel, "B16@0:8");
     if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP native = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
@@ -188,7 +188,7 @@ static BOOL hookTabSlide(Class cls) {
 
 static BOOL hookProfileSlide(Class cls) {
     SEL sel = NSSelectorFromString(@"p_shouldSlideToUserProfileWithGesture:direction:model:");
-    Method method = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    Method method = LTMethod(cls, sel, "B40@0:8@16Q24@32") ?: LTMethod(cls, sel, "B40@0:8@16q24@32");
     if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id object, id gesture, NSUInteger direction, id model) {

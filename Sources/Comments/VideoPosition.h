@@ -19,7 +19,7 @@ static inline BOOL LTTakeVideoHook(Class cls, SEL sel) {
 
 static inline BOOL LTGateCommentShrink(Class cls, NSString *name, BOOL (^keepVideo)(void)) {
     SEL selector = NSSelectorFromString(name);
-    Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
+    Method method = LTMethod(cls, selector, "B16@0:8");
     if (!method || !keepVideo) return NO;
     if (LTTakeVideoHook(cls, selector)) {
         IMP original = method_getImplementation(method);
@@ -36,7 +36,7 @@ static inline BOOL LTInstallCommentMotion(Class cls, BOOL (^keepVideo)(void)) {
     // Both misspellings are part of TikTok's 48.3.0 selector. This moves the
     // video separately from the interactive sheet and its completion blocks.
     SEL move = NSSelectorFromString(@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:");
-    Method method = cls ? class_getInstanceMethod(cls, move) : NULL;
+    Method method = LTMethod(cls, move, "v40@0:8d16d24d32");
     if (!method || !keepVideo) return NO;
     if (LTTakeVideoHook(cls, move)) {
         void (*original)(id, SEL, double, double, double) = (void *)method_getImplementation(method);
