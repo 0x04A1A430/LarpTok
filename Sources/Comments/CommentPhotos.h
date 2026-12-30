@@ -3,7 +3,7 @@
 #import "../Post/VideoSource.h"
 
 static inline NSArray<NSURL *> *LTPhotoURLsFromList(id images) {
-    if (![images isKindOfClass:NSArray.class] || !images.count) return @[];
+    if (![images isKindOfClass:NSArray.class] || !((NSArray *)images).count) return @[];
     NSMutableOrderedSet<NSURL *> *photos = [NSMutableOrderedSet orderedSet];
     for (id image in images) {
         if ([image isKindOfClass:NSNull.class]) continue;
