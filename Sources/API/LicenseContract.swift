@@ -20,6 +20,7 @@ enum LTLicenseContract {
         let nonce: String?
         let exp: Int64?
         let error: String?
+        let code: String?
         let session: Session?
         let payload: String?
         struct License: Decodable { let a: String; let d: String; let e: Int64 }
@@ -64,7 +65,7 @@ enum LTLicenseContract {
     }
     static func activation(_ data: Data, device: String, now: Int64) throws -> Session {
         let reply = try JSONDecoder().decode(Reply.self, from: data)
-        guard reply.ok else { throw denied(reply.error) }
+        guard reply.ok else { throw denied(reply.error ?? reply.code) }
         guard let session = reply.session, session.deviceHash == device, !device.isEmpty,
               session.keyId.count == 32, session.keyId.allSatisfy(\.isHexDigit),
               !session.token.isEmpty, session.token.utf8.count <= 1024 else { throw Failure.malformed }

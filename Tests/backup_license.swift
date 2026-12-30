@@ -60,6 +60,8 @@ struct CheckBackupAndLicense {
         for code in ["disabled", "device_limit", "expired", "invalid_license"] {
             rejects { _ = try Contract.activation(json(["ok": false, "error": code]), device: "device", now: 100) }
         }
+        rejects { _ = try Contract.activation(json(["ok": false, "code": "device_limit"]), device: "device", now: 100) }
+        rejects { _ = try Contract.activation(json(["ok": false, "code": "invalid_key"]), device: "device", now: 100) }
         func verify(_ ok: Bool, _ nonceValue: String, _ id: String, _ now: Int64) throws {
             let payload = try json(["ok": ok, "verify": true, "expiresAt": 500, "nonce": nonceValue, "code": "expired"])
             let lic: [String: Any] = ["a": id, "d": "device", "e": 500]
