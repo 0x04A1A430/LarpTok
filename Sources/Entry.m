@@ -284,7 +284,7 @@ static void planLaunch(void) {
     scheduleNext();
 }
 
-extern void LTLaunchMod(void (*launch)(void));
+extern void LTStartVault(void);
 
 static void LTLaunchModAuthorized(void) {
     LTInstallDiagnostics();
@@ -328,11 +328,39 @@ static void LTLaunchModAuthorized(void) {
     }
 }
 
+static void LTBootWhenActive(void) {
+    static BOOL started, waiting;
+    if (started || waiting) return;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        waiting = YES;
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                waiting = NO;
+                LTBootWhenActive();
+            }];
+        return;
+    }
+    started = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        LTLaunchModAuthorized();
+        for (int i = 0; i < 3; i++) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (1 + i) * 1000 * NSEC_PER_MSEC),
+                dispatch_get_main_queue(), ^{
+                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                    if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                    for (UIWindow *window in ((UIWindowScene *)scene).windows) LTAttach(window);
+                }
+            });
+        }
+    });
+}
+
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSBundle *bundle = NSBundle.mainBundle;
         if (!LTIsTikTokHost(bundle.bundlePath, bundle.infoDictionary)) return;
-        LTLaunchMod(LTLaunchModAuthorized);
+        LTBootWhenActive();
+        LTStartVault();
     });
 }
