@@ -209,7 +209,7 @@ static void scanSlideHooks(void) {
     };
     int count = objc_getClassList(NULL, 0);
     if (count <= 0) return;
-    Class *classes = calloc((size_t)count, sizeof(Class));
+    Class *classes = (__unsafe_unretained Class *)calloc((size_t)count, sizeof(Class));
     if (!classes) return;
     count = objc_getClassList(classes, count);
     for (int i = 0; i < count; i++) {
