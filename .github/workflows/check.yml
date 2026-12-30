@@ -72,8 +72,12 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/events.m -framework Foundation -o /tmp/ltevents && /tmp/ltevents
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/self_checks.m Sources/Feed/Rules.c -framework Foundation -o /tmp/ltselfchecks && /tmp/ltselfchecks
       - run: swiftc Sources/Runtime/DeviceReport.swift Tests/device_report.swift -o /tmp/ltdiagnostics && /tmp/ltdiagnostics
+      - run: swiftc Sources/Modules/SettingsArchive.swift Sources/API/LicenseContract.swift Tests/backup_license.swift -o /tmp/ltbackup && /tmp/ltbackup
       - name: Compile and link for iPhone
+        env:
+          LICENSE_ORIGIN: ${{ secrets.LARPTOK_LICENSE_ORIGIN }}
         run: |
+          [[ "$LICENSE_ORIGIN" =~ ^https://[a-zA-Z0-9.-]+$ ]] || { echo "Missing or invalid license origin"; exit 1; }
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           target=arm64-apple-ios15.0
           export SDKROOT="$sdk"
@@ -84,10 +88,11 @@ jobs:
           done
           printf 'let ltRunNumber = "%s"\n' "$GITHUB_RUN_NUMBER" > build/RunNumber.swift
           printf 'let ltRevision = "%s"\n' "$(git rev-parse --short HEAD)" >> build/RunNumber.swift
+          printf 'let ltLicenseOrigin = "%s"\n' "$LICENSE_ORIGIN" >> build/RunNumber.swift
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 -D LT_CI build/RunNumber.swift \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit -framework CoreMedia \
-            -framework CoreGraphics -framework CoreText -framework Photos -framework PhotosUI -framework LocalAuthentication -framework UniformTypeIdentifiers -framework QuickLook -framework QuartzCore Sources/*/*.swift build/*.o
+            -framework Security -framework CoreGraphics -framework CoreText -framework Photos -framework PhotosUI -framework LocalAuthentication -framework UniformTypeIdentifiers -framework QuickLook -framework QuartzCore Sources/*/*.swift build/*.o
           xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib
           cd build

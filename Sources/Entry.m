@@ -283,47 +283,53 @@ static void planLaunch(void) {
     scheduleNext();
 }
 
+extern void LTAuthorize(void (*launch)(void)) __attribute__((weak_import));
+
+static void LTLaunchAuthorized(void) {
+    LTInstallDiagnostics();
+    LTInstallAppLock();
+    LTInstallFeed();
+    LTInstallUpdates();
+    LTInstallDeveloperMenu();
+    if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
+        [NSUserDefaults.standardUserDefaults registerDefaults:@{
+            @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
+            @"larptok.tabs.inboxDot": @YES,
+            @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
+        }];
+        LTInstallRegion();
+        LTInstallTako();
+        LTInstallTopTabs();
+        LTInstallInboxDot();
+        LTInstallLimit();
+        LTInstallProfileLocks();
+        LTInstallStories();
+        LTInstallChatLocks();
+        LTInstallReceipts();
+        LTInstallAccountRow();
+        planLaunch();
+    }
+    [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            LTAttach(note.object);
+        }];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.isKeyWindow) LTAttach(window);
+        }
+    }
+    id<UIApplicationDelegate> delegate = UIApplication.sharedApplication.delegate;
+    if ([delegate respondsToSelector:@selector(window)] && delegate.window.isKeyWindow) {
+        LTAttach(delegate.window);
+    }
+}
+
 __attribute__((constructor))
 static void LTStart(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSBundle *bundle = NSBundle.mainBundle;
-        if (!LTIsTikTokHost(bundle.bundlePath, bundle.infoDictionary)) return;
-        LTInstallDiagnostics();
-        LTInstallAppLock();
-        LTInstallFeed();
-        LTInstallUpdates();
-        LTInstallDeveloperMenu();
-        if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
-            [NSUserDefaults.standardUserDefaults registerDefaults:@{
-                @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
-                @"larptok.tabs.inboxDot": @YES,
-                @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
-            }];
-            LTInstallRegion();
-            LTInstallTako();
-            LTInstallTopTabs();
-            LTInstallInboxDot();
-            LTInstallLimit();
-            LTInstallProfileLocks();
-            LTInstallStories();
-            LTInstallChatLocks();
-            LTInstallReceipts();
-            LTInstallAccountRow();
-            planLaunch();
-        }
-        [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                LTAttach(note.object);
-            }];
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:UIWindowScene.class]) continue;
-            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                if (window.isKeyWindow) LTAttach(window);
-            }
-        }
-        id<UIApplicationDelegate> delegate = UIApplication.sharedApplication.delegate;
-        if ([delegate respondsToSelector:@selector(window)] && delegate.window.isKeyWindow) {
-            LTAttach(delegate.window);
-        }
+        if (!LTIsTikTokHost(bundle.bundlePath, bundle.infoDictionary) || !LTAuthorize) return;
+        LTAuthorize(LTLaunchAuthorized);
     });
 }

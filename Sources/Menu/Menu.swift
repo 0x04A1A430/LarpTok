@@ -26,6 +26,7 @@ private final class LarpTokMenuHost: UIHostingController<LarpTokMenu> {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if isBeingDismissed || presentingViewController == nil {
+            LTSettingsVault.shared.save()
             NotificationCenter.default.post(name: Notification.Name("LTStreakHubClosed"), object: nil)
         }
     }

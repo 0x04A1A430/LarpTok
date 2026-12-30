@@ -59,6 +59,7 @@ struct LTMenuGroup: Identifiable {
                 LTMenuRoute(title: t("Язык и данные", "Language and data"),
                             keys: ["preferences.selected_language", "preferences.show_all_settings",
                                    "preferences.history", "preferences.updates", "palette.flex"]),
+                LTMenuRoute(title: t("Настройки и копии", "Settings and backups"), keys: ["preferences.backup"]),
                 LTMenuRoute(title: t("Для разработчика", "Developer"), keys: ["diagnostics.report"])
             ])
         ]

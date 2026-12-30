@@ -7,6 +7,9 @@ enum LTPreferences {
         let mode = text("Тема меню", "Menu theme")
         let tabs = text("Показать все разделы", "Show all sections")
         return LTSection("preferences", text("Меню", "Menu"), rows: [
+            LTRow("backup", text("Настройки и копии, экспорт, импорт, сброс", "Settings, backup, export, import, reset")) {
+                LTSettingsFiles(text: text)
+            },
             LTRow("appLock", text("Блокировка приложения Face ID код-пароль", "App lock Face ID passcode")) {
                 LTLockOption(text: text)
             },
