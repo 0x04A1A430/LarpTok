@@ -1,6 +1,10 @@
 #pragma once
 #include <math.h>
 
+static inline int LTDisplayUnread(int show, int type, int numbered, int hideDot) {
+    return show && !(type == 3 && !numbered && hideDot);
+}
+
 // UIKit may return a pixel-rounded frame after applying fractional slot widths.
 // Reapplying that same frame can invalidate layout on every pass.
 static inline int LTTabNeedsMove(double current, double target, double scale) {

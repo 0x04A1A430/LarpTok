@@ -61,6 +61,7 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/read_all.m -framework Foundation -o /tmp/ltreadall && /tmp/ltreadall
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/read_state.c -o /tmp/ltreadstate && /tmp/ltreadstate
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/warnings.m -framework Foundation -o /tmp/ltwarnings && /tmp/ltwarnings
+      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/top_tabs.m -framework Foundation -o /tmp/lttoptabs && /tmp/lttoptabs
       - run: clang -std=c11 -Wall -Wextra -Werror Tests/tab_motion.c -o /tmp/lttabmotion && /tmp/lttabmotion
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/batches.m -framework Foundation -o /tmp/ltbatches && /tmp/ltbatches
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/end.m -framework Foundation -o /tmp/ltend && /tmp/ltend
@@ -86,7 +87,7 @@ jobs:
           xcrun swiftc -target "$target" -sdk "$sdk" -swift-version 5 -D LT_CI build/RunNumber.swift \
             -O -emit-library -module-name LarpTok -o build/LarpTok.dylib \
             -Xlinker -install_name -Xlinker @rpath/LarpTok.dylib -framework AVFoundation -framework AVKit -framework CoreMedia \
-            -framework CoreText -framework Photos -framework PhotosUI -framework LocalAuthentication -framework UniformTypeIdentifiers -framework QuickLook -framework QuartzCore Sources/*/*.swift build/*.o
+            -framework CoreGraphics -framework CoreText -framework Photos -framework PhotosUI -framework LocalAuthentication -framework UniformTypeIdentifiers -framework QuickLook -framework QuartzCore Sources/*/*.swift build/*.o
           xcrun lipo build/LarpTok.dylib -verify_arch arm64
           xcrun otool -L build/LarpTok.dylib
           cd build

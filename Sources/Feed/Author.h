@@ -1,5 +1,25 @@
 #pragma once
 #import "../ModelAccess.h"
+#include <math.h>
+
+typedef struct {
+    double nameWidth;
+    BOOL showTime;
+} LTAuthorLayout;
+
+// The native label's width is based on the nickname, not the replacement handle.
+static inline LTAuthorLayout LTAuthorFit(double available, double name, double time) {
+    if (!isfinite(available) || !isfinite(name) || available <= 0 || name <= 0)
+        return (LTAuthorLayout){0, NO};
+    double width = MIN(floor(available), ceil(name) + 1);
+    return (LTAuthorLayout){width, time > 0 && width + ceil(time) + 1 <= available};
+}
+
+static inline double LTAuthorRightEdge(double edge, double left, double center,
+                                       double x, double y, double height) {
+    if (x > left && y <= center && center <= y + height) return MIN(edge, x - 5);
+    return edge;
+}
 
 static inline id LTAuthorTextLabel(id button) {
     // On 48.3.0 authorLabel is a composite AWEUserNameLabel with separate badges.

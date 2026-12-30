@@ -120,8 +120,8 @@ enum LTElements {
                 LTOption("comments.longInput", t("Ввод до 2200 символов в редакторе", "Allow 2,200 characters in the editor"),
                          note: t("TikTok может отклонить длинный комментарий.", "TikTok may reject longer comments.")),
                 LTOption("comments.translate", t("Кнопка перевода", "Translation button"),
-                         note: t("Перевод текста и расшифровок. На iOS 17.4 и новее, если кнопке нет места, коснитесь строки двумя пальцами.",
-                                 "Translate text and transcripts. On iOS 17.4 or later, tap the row with two fingers if there’s no room for a button.")),
+                         note: t("Рядом с «Ответить». Если места мало, коснитесь комментария двумя пальцами. Резервный перевод Apple доступен с iOS 17.4.",
+                                 "Next to Reply. If space is tight, tap the comment with two fingers. Apple translation fallback requires iOS 17.4.")),
                 LTOption("comments.copy", t("Копировать без имени", "Copy without username")),
                 LTOption("comments.tooltip", t("Скрыть подсказки в комментариях", "Hide comment tips"))
             ]),
@@ -219,10 +219,16 @@ enum LTElements {
                 LTOption("hide.favorite", t("Избранное", "Favorites")),
                 LTOption("hide.share", t("Поделиться", "Share"))
             ]),
+            .options("topTabs", t("Верхние вкладки", "Top tabs"), [
+                LTOption("hide.tabs", t("Скрыть всю строку", "Hide the entire row")),
+                LTOption("hide.communityTab", t("Скрыть «Сообщество»", "Hide Community")),
+                LTOption("hide.followingTab", t("Скрыть «Подписки»", "Hide Following")),
+                LTOption("hide.forYouTab", t("Скрыть «Рекомендации»", "Hide For You")),
+                LTOption("display.lockFeedSwipe", t("Отключить свайп между лентами", "Disable swiping between feeds"))
+            ]),
             .options("chrome", t("Навигация и плеер", "Navigation and player"), [
                 LTOption("hide.live", t("Кнопка LIVE", "Live button")),
                 LTOption("hide.search", t("Поиск", "Search")),
-                LTOption("hide.tabs", t("Верхние вкладки", "Top tabs")),
                 LTOption("hide.pause", t("Значок паузы", "Pause icon"))
             ]),
             .options("notices", t("Подписи под видео", "Video notices"), [

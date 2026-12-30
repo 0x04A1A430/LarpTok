@@ -25,8 +25,6 @@ static void updateStoryButton(UIViewController *controller) {
             return LTCurrentPublicStory(page);
         });
         button.tintColor = UIColor.whiteColor;
-        button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
-        button.layer.cornerRadius = 22;
         [button setImage:[UIImage systemImageNamed:@"arrow.down"] forState:UIControlStateNormal];
         button.accessibilityLabel = LTTitle(@"Скачать историю", @"Download story");
         objc_setAssociatedObject(view, &buttonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

@@ -9,8 +9,7 @@ NSString *LTMenuPreference(BOOL panel, NSString *key);
 BOOL LTMenuVisible(BOOL panel, NSString *key);
 NSArray *LTVisibleItems(BOOL panel, NSString *group, NSDictionary *available);
 BOOL LTMenuSubmenu(BOOL panel, NSString *group);
-NSString *LTQuickPreference(void);
-NSString *LTQuickItem(NSDictionary *available);
+NSString *LTArrowGroupTitle(NSString *group);
 void LTShowMenuEditor(BOOL panel);
 
 typedef void (^LTPostCommand)(void);

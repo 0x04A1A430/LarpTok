@@ -60,9 +60,7 @@ void LTInstallChatMedia(void) {
             button = [LTMediaSaveButton new];
             [button setTitle:save.title forState:UIControlStateNormal];
             [button addAction:save forControlEvents:UIControlEventPrimaryActionTriggered];
-            button.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.65];
-            button.tintColor = UIColor.whiteColor;
-            button.layer.cornerRadius = 22;
+            LTStyleDownloadButton(button);
             objc_setAssociatedObject(view, &buttonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         // The native viewer can rebuild its controls without replacing the root view.

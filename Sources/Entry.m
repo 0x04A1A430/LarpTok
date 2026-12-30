@@ -13,6 +13,8 @@ extern void LTInstallGlass(void);
 extern void LTInstallGlassAreas(void);
 extern void LTInstallElements(void);
 extern void LTInstallTako(void);
+extern void LTInstallTopTabs(void);
+extern void LTInstallInboxDot(void);
 extern void LTInstallFeedNotices(void);
 extern void LTInstallConfirmations(void);
 extern void LTInstallRefresh(void);
@@ -294,10 +296,13 @@ static void LTStart(void) {
         if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
             [NSUserDefaults.standardUserDefaults registerDefaults:@{
                 @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
+                @"larptok.tabs.inboxDot": @YES,
                 @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
             }];
             LTInstallRegion();
             LTInstallTako();
+            LTInstallTopTabs();
+            LTInstallInboxDot();
             LTInstallLimit();
             LTInstallProfileLocks();
             LTInstallStories();

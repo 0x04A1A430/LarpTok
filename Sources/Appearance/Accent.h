@@ -26,3 +26,9 @@ static inline bool LTAccentHex(const char *text, unsigned *rgb) {
     *rgb = value;
     return true;
 }
+
+// Premultiplied sRGB samples from a known like icon, including antialiased edges.
+static inline bool LTHeartPixel(unsigned r, unsigned g, unsigned b, unsigned a) {
+    return a >= 96 && r * 100 >= 85 * a && g * 100 <= 38 * a &&
+           b * 100 <= 55 * a && b * 100 >= g * 100 + 6 * a;
+}

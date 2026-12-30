@@ -2,6 +2,12 @@
 #include <assert.h>
 
 int main(void) {
+    assert(LTHeartPixel(254, 44, 85, 255));
+    assert(LTHeartPixel(128, 30, 46, 128));
+    assert(!LTHeartPixel(0, 0, 0, 0));
+    assert(!LTHeartPixel(255, 255, 255, 255));
+    assert(!LTHeartPixel(255, 59, 48, 255));
+    assert(!LTHeartPixel(32, 213, 236, 255));
     unsigned rgb = 0;
     assert(LTAccentHex("#a903F0", &rgb) && rgb == 0xa903f0);
     assert(LTAccentHex("#000000", &rgb) && rgb == 0);

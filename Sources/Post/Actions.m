@@ -162,7 +162,6 @@ static NSArray<UIMenuElement *> *feedItems(LTDownloadButton *button) {
     __weak id weakPost = post;
     for (NSString *group in LTMenuGroups(NO)) {
         NSArray *items = LTVisibleItems(NO, group, commands);
-        if (!items.count) continue;
         NSMutableArray *actions = [NSMutableArray array];
         for (NSString *key in items) {
             NSArray *choices = variants[key];
@@ -184,50 +183,29 @@ static NSArray<UIMenuElement *> *feedItems(LTDownloadButton *button) {
             }
             if (choices.count) [actions addObject:[UIMenu menuWithTitle:titles[key] ?: LTMenuTitle(key) children:children]];
         }
-        BOOL submenu = LTMenuSubmenu(NO, group);
-        [sections addObject:[UIMenu menuWithTitle:submenu ? LTMenuTitle(group) : @"" image:nil identifier:nil
-            options:submenu ? 0 : UIMenuOptionsDisplayInline children:actions]];
-    }
-    if (!sections.count) {
-        NSString *title = post ? LTTitle(@"Нет доступных действий", @"No available actions")
-                               : LTTitle(@"Медиа недоступно или уже сменилось", @"Media unavailable or changed");
-        UIAction *empty = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {}];
-        empty.attributes = UIMenuElementAttributesDisabled;
-        [sections addObject:empty];
+        if (!actions.count) {
+            NSString *title = post ? LTTitle(@"Нет доступных действий", @"No available actions")
+                                   : LTTitle(@"Медиа недоступно или уже сменилось", @"Media unavailable or changed");
+            UIAction *empty = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {}];
+            empty.attributes = UIMenuElementAttributesDisabled;
+            [actions addObject:empty];
+        }
+        [sections addObject:[UIMenu menuWithTitle:LTArrowGroupTitle(group) children:actions]];
     }
     return sections;
 }
 
 @implementation LTDownloadButton
-- (void)prepareTap {
-    // UIKit decides between tap and hold on touch-down. Check availability here,
-    // never on feed layout or scrolling. A photo post may lack a video shortcut.
-    id post = self.resolve();
-    self.pressed = post;
-    UIViewController *top = post && LTQuickPreference() ? LTTopController(self.window) : nil;
-    BOOL show = !top || !LTQuickItem(postActions(top, post, [NSMutableDictionary dictionary]));
-    if (self.showsMenuAsPrimaryAction != show) self.showsMenuAsPrimaryAction = show;
-}
-
+// A story can advance between the touch and the deferred menu request.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
-    if (hit == self && event.type == UIEventTypeTouches) [self prepareTap];
+    if (hit == self && event.type == UIEventTypeTouches) self.pressed = self.resolve();
     return hit;
 }
 
 - (BOOL)accessibilityActivate {
-    [self prepareTap];
+    self.pressed = self.resolve();
     return [super accessibilityActivate];
-}
-
-- (void)runQuick {
-    id post = self.pressed;
-    if (self.showsMenuAsPrimaryAction || !self.window.isKeyWindow || !post || post != self.resolve()) return;
-    UIViewController *top = LTTopController(self.window);
-    if (!top || top.isBeingDismissed) return;
-    LTCommands *commands = postActions(top, post, [NSMutableDictionary dictionary]);
-    NSString *key = LTQuickItem(commands);
-    if (key) commands[key]();
 }
 @end
 
@@ -241,8 +219,8 @@ UIButton *LTPostButton(id (^resolve)(void)) {
         }];
     button.menu = [UIMenu menuWithChildren:@[items]];
     button.showsMenuAsPrimaryAction = YES;
-    button.accessibilityHint = LTTitle(@"Удерживайте для полного меню", @"Hold for the full menu");
-    [button addTarget:button action:@selector(runQuick) forControlEvents:UIControlEventPrimaryActionTriggered];
+    LTStyleDownloadButton(button);
+    button.accessibilityHint = LTTitle(@"Открыть меню действий", @"Open actions menu");
     return button;
 }
 
@@ -290,11 +268,9 @@ NSArray<UIAction *> *LTPanelActions(UIViewController *panel, id post) {
     return actions;
 }
 
-void LTShowPost(UIViewController *presenter, id post, BOOL tap, BOOL panel) {
+void LTShowPost(UIViewController *presenter, id post, BOOL panel) {
     NSMutableDictionary *titles = [NSMutableDictionary dictionary];
     LTCommands *commands = postActions(presenter, post, titles);
-    NSString *quick = tap ? LTQuickItem(commands) : nil;
-    if (quick) { commands[quick](); return; }
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:panel ? @"LarpTok" : LTTitle(@"Текущий пост", @"Current post")
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSString *group in LTMenuGroups(panel)) {
@@ -328,6 +304,6 @@ void LTInstallPost(void) {
             UIViewController *presenter = LTTopController(feed.viewIfLoaded.window);
             id post = feedPost(feed);
             LTRecord(@"post.read", post ? 1 : 0);
-            if (presenter) LTShowPost(presenter, post, [note.object isEqual:@"tap"], NO);
+            if (presenter) LTShowPost(presenter, post, NO);
         }];
 }

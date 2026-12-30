@@ -173,7 +173,8 @@ static void installGestures(void) {
     if (tabSlide) {
         IMP native = method_getImplementation(tabSlide);
         class_replaceMethod(container, slide, imp_implementationWithBlock(^BOOL(id owner) {
-            return !LTEnabled(@"player.swipe") && ((BOOL(*)(id,SEL))native)(owner, slide);
+            return !LTEnabled(@"player.swipe") && !LTEnabled(@"display.lockFeedSwipe") &&
+                ((BOOL(*)(id,SEL))native)(owner, slide);
         }), method_getTypeEncoding(tabSlide));
     }
     Class cls = NSClassFromString(@"TTKFeedInteractionPlayerContainerElement");

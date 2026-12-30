@@ -1,5 +1,4 @@
 #pragma once
-#pragma once
 #import <Foundation/Foundation.h>
 #include <math.h>
 

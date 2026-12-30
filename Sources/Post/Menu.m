@@ -18,14 +18,14 @@ void LTSetOrder(BOOL panel, NSString *group, NSArray *items) {
 }
 
 NSArray *LTMenuGroups(BOOL panel) {
-    return order(panel, @"groups", panel ? @[@"download", @"copy", @"other"] : @[@"download", @"copy", @"bulk", @"other"]);
+    // Filtering the stored order drops legacy "bulk" while preserving the other positions.
+    return order(panel, @"groups", @[@"download", @"copy", @"other"]);
 }
 
 NSArray *LTMenuItems(BOOL panel, NSString *group) {
     NSDictionary *items = @{
-        @"download": @[@"hideSave", @"hideHD", @"hideSound", @"hidePick"],
+        @"download": @[@"hideSave", @"hideHD", @"hideSound", @"hidePick", @"hidePhotos"],
         @"copy": @[@"hideLink", @"hideMusic", @"hideCaption", @"hideTrack", @"hideBio"],
-        @"bulk": @[@"hidePhotos"],
         @"other": @[@"hideInfo", @"hidePlayer", @"hideReason", @"hideFilter", @"hideShareLink"]
     };
     if (panel) {
@@ -51,17 +51,12 @@ NSArray *LTVisibleItems(BOOL panel, NSString *group, NSDictionary *available) {
 }
 
 BOOL LTMenuSubmenu(BOOL panel, NSString *group) {
+    if (!panel) return YES;
     return [NSUserDefaults.standardUserDefaults boolForKey:LTMenuPreference(panel, [@"sub." stringByAppendingString:group])];
 }
 
-NSString *LTQuickPreference(void) {
-    NSString *key = [NSUserDefaults.standardUserDefaults stringForKey:LTMenuPreference(NO, @"quick")];
-    return key.length && LTMenuVisible(NO, key) ? key : nil;
-}
-
-NSString *LTQuickItem(NSDictionary *available) {
-    NSString *key = LTQuickPreference();
-    return key && available[key] ? key : nil;
+NSString *LTArrowGroupTitle(NSString *group) {
+    return [group capitalizedStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]];
 }
 
 NSString *LTMenuTitle(NSString *key) {
@@ -69,7 +64,7 @@ NSString *LTMenuTitle(NSString *key) {
     NSDictionary *titles = @{
         @"groups": @[@"Порядок разделов", @"Section order"],
         @"download": @[@"Загрузка", @"Download"], @"copy": @[@"Копирование", @"Copy"],
-        @"bulk": @[@"Пакетная загрузка", @"Bulk download"], @"other": @[@"Другие действия", @"Other actions"],
+        @"other": @[@"Другие действия", @"Other actions"],
         @"hideSave": @[@"Сохранить видео", @"Save video"], @"hideSound": @[@"Сохранить звук", @"Save sound"],
         @"hideHD": @[@"Сохранить видео в HD", @"Save HD video"],
         @"hideReason": @[@"Почему рекомендовано", @"Why recommended"],
@@ -80,7 +75,6 @@ NSString *LTMenuTitle(NSString *key) {
         @"hideBio": @[@"Скопировать био", @"Copy bio"], @"hideInfo": @[@"Информация о посте", @"Post information"],
         @"hidePlayer": @[@"Открыть в плеере iOS", @"Open in iOS player"],
         @"hideFilter": @[@"Фильтр звука", @"Sound filter"], @"hideShareLink": @[@"Поделиться ссылкой", @"Share link"],
-        @"": @[@"Открыть меню", @"Open menu"]
     };
     return titles[key][en ? 1 : 0] ?: key;
 }

@@ -144,8 +144,8 @@ struct LTPaletteEditor: View {
     private var colors: some View {
         let value = LTPalette.components(LTPalette.color(accent)) ?? 0xFE2C55
         return Section(header: LTSectionHeading(title: text("Цвет акцента", "Accent color")),
-                       footer: Text(text("Цвет применяется во всём TikTok и в меню LarpTok. Красные элементы внутри готовых изображений сохраняют исходный цвет.",
-                                         "Applies across TikTok and the LarpTok menu. Red details in image assets keep their original color."))) {
+                       footer: Text(text("Меняет цвет лайков, кнопок и переключателей в TikTok и LarpTok.",
+                                         "Changes the color of likes, buttons and switches in TikTok and LarpTok."))) {
             ColorPicker(selection: custom, supportsOpacity: false) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(text("Цвет интерфейса TikTok", "TikTok interface color"))

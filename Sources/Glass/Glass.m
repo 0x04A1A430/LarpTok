@@ -841,6 +841,68 @@ static void installChromeUpdates(Class cls) {
     }
 }
 
+// These overloads forward to one another. Keep the outer request so changing
+// the preference can restore a pending dot without modifying unread state.
+static __weak UIButton *pendingDot;
+static BOOL applyingDot;
+
+static void presentUnread(UIButton *button, BOOL show, id count, void (^apply)(BOOL)) {
+    if (!NSThread.isMainThread || applyingDot || tabType(button) != 3) {
+        apply(show);
+        return;
+    }
+    BOOL numbered = [count respondsToSelector:@selector(integerValue)] && [count integerValue] > 0;
+    pendingDot = show && !numbered ? button : nil;
+    BOOL visible = LTDisplayUnread(show, 3, numbered, LTEnabled(@"tabs.inboxDot"));
+    applyingDot = YES;
+    @try {
+        apply(visible);
+    } @finally {
+        applyingDot = NO;
+    }
+}
+
+void LTInstallInboxDot(void) {
+    Class cls = NSClassFromString(@"TTKTabBarButton");
+    NSArray *suffixes = @[@"", @"appearAnimationBlock:", @"maxShowCount:", @"maxShowCount:appearAnimationBlock:"];
+    const char *types[] = {"v28@0:8B16@20", "v36@0:8B16@20@?28", "v36@0:8B16@20@28", "v44@0:8B16@20@28@?36"};
+    BOOL installed = NO;
+    for (NSUInteger i = 0; i < suffixes.count; ++i) {
+        SEL sel = NSSelectorFromString([@"setShowsUnreadDot:withCount:" stringByAppendingString:suffixes[i]]);
+        Method m = LTMethod(cls, sel, types[i]);
+        if (!m) continue;
+        IMP prior = method_getImplementation(m);
+        IMP replacement;
+        if (i == 0) {
+            replacement = imp_implementationWithBlock(^(UIButton *b, BOOL show, id count) {
+                presentUnread(b, show, count, ^(BOOL v) { ((void(*)(id,SEL,BOOL,id))prior)(b,sel,v,count); });
+            });
+        } else if (i == 3) {
+            replacement = imp_implementationWithBlock(^(UIButton *b, BOOL show, id count, id max, id animation) {
+                presentUnread(b, show, count, ^(BOOL v) {
+                    ((void(*)(id,SEL,BOOL,id,id,id))prior)(b,sel,v,count,max,animation);
+                });
+            });
+        } else {
+            replacement = imp_implementationWithBlock(^(UIButton *b, BOOL show, id count, id extra) {
+                presentUnread(b, show, count, ^(BOOL v) { ((void(*)(id,SEL,BOOL,id,id))prior)(b,sel,v,count,extra); });
+            });
+        }
+        class_replaceMethod(cls, sel, replacement, method_getTypeEncoding(m));
+        installed = YES;
+    }
+    LTRecord(@"tabs.inboxDot", installed ? 0 : -1);
+    [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if (![note.object isEqual:@"tabs.inboxDot"]) return;
+            UIButton *button = pendingDot;
+            SEL sel = NSSelectorFromString(@"setShowsUnreadDot:withCount:");
+            Method m = LTMethod(button.class, sel, "v28@0:8B16@20");
+            if (m && tabType(button) == 3)
+                ((void(*)(id,SEL,BOOL,id))method_getImplementation(m))(button, sel, YES, nil);
+        }];
+}
+
 static void installBadges(void) {
     Class inbox = NSClassFromString(@"TTKTabBarInboxItem");
     SEL show = NSSelectorFromString(@"p_tryShowBadge:");

@@ -103,8 +103,7 @@ static void mediaButton(UIView *cell, id model, BOOL sticker) {
                 LTExportFiles(LTTopController(source.window), current, sticker ? @"Sticker" : @"Comment", LTImage);
             }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
-        button.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.5];
-        button.tintColor = UIColor.whiteColor;
+        LTStyleDownloadButton(button);
         objc_setAssociatedObject(cell, key, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (button.superview != cell) [cell addSubview:button];
@@ -115,7 +114,6 @@ static void mediaButton(UIView *cell, id model, BOOL sticker) {
     CGFloat size = MIN(44, MIN(CGRectGetWidth(preview), CGRectGetHeight(preview)));
     CGRect frame = CGRectMake(CGRectGetMaxX(preview) - size, CGRectGetMinY(preview), size, size);
     if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
-    if (button.layer.cornerRadius != size / 2) button.layer.cornerRadius = size / 2;
     UIView *front = cell.subviews.lastObject;
     if (front != button && front != objc_getAssociatedObject(cell, sticker ? &photoKey : &stickerKey))
         [cell bringSubviewToFront:button];

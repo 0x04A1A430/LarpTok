@@ -21,7 +21,8 @@ struct LTMenuGroup: Identifiable {
                 LTMenuRoute(title: t("Цвет акцента и стиль", "Accent color and style"), keys: ["palette.accent"]),
                 LTMenuRoute(title: t("Тема и шрифт", "Theme and font"),
                             keys: ["preferences.theme", "preferences.font"]),
-                LTMenuRoute(title: t("Liquid Glass и вкладки", "Liquid Glass and tabs"),
+                LTMenuRoute(title: t("Верхние вкладки и свайпы", "Top tabs and swipes"), keys: ["elements.topTabs"]),
+                LTMenuRoute(title: t("Liquid Glass и нижние вкладки", "Liquid Glass and bottom tabs"),
                             keys: ["glass.tabbar", "glass.items", "glass.tabs", "glass.areas"])
             ]),
             Self(title: t("Чистая лента", "Clean feed"), routes: [

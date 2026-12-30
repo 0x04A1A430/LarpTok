@@ -1,7 +1,7 @@
 #import "../Runtime.h"
 #import "PostContext.h"
 
-extern void LTShowPost(UIViewController *, id, BOOL, BOOL);
+extern void LTShowPost(UIViewController *, id, BOOL);
 extern NSArray<UIAction *> *LTPanelActions(UIViewController *panel, id post);
 
 static char panelButton;
@@ -63,7 +63,7 @@ static void attach(UIViewController *panel) {
             id post = LTPanelPost(current, NSClassFromString(@"AWEAwemeModel"));
             if (!post || !current.viewIfLoaded.window || current.presentedViewController) return;
             LTRecord(@"panel.open", 1);
-            LTShowPost(current, post, NO, YES);
+            LTShowPost(current, post, YES);
         }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:open];
         button.accessibilityLabel = LTTitle(@"Действия LarpTok", @"LarpTok actions");

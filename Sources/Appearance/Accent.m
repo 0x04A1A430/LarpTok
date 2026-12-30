@@ -1,6 +1,9 @@
 #import "../Runtime.h"
 #import "Accent.h"
 
+extern void LTRefreshHearts(UIColor *color);
+extern void LTCaptureHeart(UIView *view);
+
 static UIColor *accent, *foreground;
 static NSHashTable *targets;
 static char colorsKey, titleKey;
@@ -122,6 +125,7 @@ static void captureVisible(void) {
                 [stack removeLastObject];
                 if (view.hidden || view.alpha <= 0.01 || LTExcluded(view)) continue;
                 [stack addObjectsFromArray:view.subviews];
+                LTCaptureHeart(view);
                 if (isBrand(view.backgroundColor)) [view setBackgroundColor:view.backgroundColor];
                 if (view.tintColor != view.superview.tintColor && isBrand(view.tintColor))
                     [view setTintColor:view.tintColor];
@@ -151,6 +155,7 @@ static void LTReloadAccent(void) {
     } else {
         accent = key.length && ![key isEqual:@"default"] ? LTObject(palette, @"accent") : nil;
     }
+    LTRefreshHearts(accent);
     foreground = accent ? LTObject(palette, @"accentForeground") : nil;
     for (id view in targets.allObjects) {
         NSDictionary *items = [objc_getAssociatedObject(view, &colorsKey) copy];
@@ -177,6 +182,11 @@ static void installColorSetters(void) {
     LTColorSetter(UIProgressView.class, @selector(setProgressTintColor:));
     LTColorSetter(UIPageControl.class, @selector(setCurrentPageIndicatorTintColor:));
     LTColorSetter(UITabBarItem.class, @selector(setBadgeColor:));
+    LTColorSetter(UISegmentedControl.class, @selector(setSelectedSegmentTintColor:));
+    LTColorSetter(UISlider.class, @selector(setThumbTintColor:));
+    LTColorSetter(UIActivityIndicatorView.class, @selector(setColor:));
+    LTColorSetter(NSClassFromString(@"TUXAlertBadge"), NSSelectorFromString(@"setFillColor:"));
+    LTColorSetter(NSClassFromString(@"AWEIMUnreadDotView"), NSSelectorFromString(@"setLayerFillColor:"));
     LTTitleSetter();
 }
 

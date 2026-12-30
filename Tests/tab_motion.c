@@ -2,6 +2,11 @@
 #include <assert.h>
 
 int main(void) {
+    assert(!LTDisplayUnread(1, 3, 0, 1));
+    assert(LTDisplayUnread(1, 3, 1, 1));
+    assert(LTDisplayUnread(1, 6, 0, 1));
+    assert(LTDisplayUnread(1, 3, 0, 0));
+    assert(!LTDisplayUnread(0, 3, 1, 0));
     assert(!LTTabNeedsMove(42, 42, 3));
     assert(!LTTabNeedsMove(42, 42 + 1.0 / 6, 3));
     assert(!LTTabNeedsMove(42, 42.25, 2));

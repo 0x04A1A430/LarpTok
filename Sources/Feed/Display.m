@@ -66,51 +66,154 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     return label;
 }
 
+static char rowKey, layoutKey;
+
+@interface LTAuthorRow : NSObject
+@property(nonatomic, weak) UILabel *nativeName, *nativeTime;
+@property(nonatomic, weak) UIView *host, *layoutView;
+@property(nonatomic, strong) UILabel *name, *time;
+@property(nonatomic, copy) NSString *handle, *flag;
+@property(nonatomic) CGFloat nameAlpha, timeAlpha;
+@property(nonatomic) BOOL placing;
+- (void)restore;
+- (void)place;
+@end
+
+@implementation LTAuthorRow
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    _name = [UILabel new];
+    _time = [UILabel new];
+    for (UILabel *part in @[_name, _time]) {
+        part.backgroundColor = UIColor.clearColor;
+        part.userInteractionEnabled = NO;
+        part.hidden = YES;
+    }
+    _name.adjustsFontSizeToFitWidth = YES;
+    _name.minimumScaleFactor = 0.65;
+    _name.lineBreakMode = NSLineBreakByTruncatingTail;
+    _time.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    return self;
+}
+
+- (void)restore {
+    if (_nameAlpha && _nativeName.alpha == 0) _nativeName.alpha = _nameAlpha;
+    if (_timeAlpha && _nativeTime.alpha == 0) _nativeTime.alpha = _timeAlpha;
+    _nameAlpha = _timeAlpha = 0;
+    if (!_name.hidden) _name.hidden = YES;
+    if (!_time.hidden) _time.hidden = YES;
+}
+
+- (void)place {
+    if (_placing || !NSThread.isMainThread) return;
+    _placing = YES;
+    @try {
+        [self updateFrames];
+    } @finally {
+        _placing = NO;
+    }
+}
+
+- (void)updateFrames {
+    UIView *host = _host;
+    UILabel *label = _nativeName;
+    if (!host.window || !label || ![label isDescendantOfView:host] || label.hidden ||
+        (label.alpha == 0 && !_nameAlpha)) { [self restore]; return; }
+    NSString *base = _handle ?: label.text;
+    if (!base.length) { [self restore]; return; }
+    CGRect anchor = [label convertRect:label.bounds toView:host];
+    CGRect safe = [host.window convertRect:host.window.safeAreaLayoutGuide.layoutFrame toView:host];
+    CGFloat left = CGRectGetMinX(anchor), center = CGRectGetMidY(anchor);
+    CGFloat edge = CGRectGetMaxX(safe) - 74; // Keep clear of the right-hand actions.
+    // Include native verification, streak and Photo views, even in nested stack views.
+    for (UIView *part = label; part && part != host; part = part.superview) {
+        UIView *parent = part.superview;
+        if (parent.hidden || parent.alpha <= 0.01) { [self restore]; return; }
+        for (UIView *sibling in parent.subviews) {
+            if (sibling == part || sibling == _name || sibling == _time || sibling.hidden ||
+                sibling.alpha <= 0.01 || CGRectIsEmpty(sibling.bounds) ||
+                (sibling == _nativeTime && _time.text.length)) continue;
+            CGRect frame = [sibling convertRect:sibling.bounds toView:host];
+            edge = LTAuthorRightEdge(edge, left, center, CGRectGetMinX(frame), CGRectGetMinY(frame), frame.size.height);
+        }
+    }
+    if (host.clipsToBounds) edge = MIN(edge, CGRectGetMaxX(host.bounds));
+    if (edge - left < 24 || CGRectGetHeight(anchor) < 1) { [self restore]; return; }
+    UIFont *font = label.font ?: [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+    if (![_name.font isEqual:font]) _name.font = font;
+    UIColor *color = label.textColor ?: UIColor.whiteColor;
+    if (![_name.textColor isEqual:color] || !_time.textColor) {
+        _name.textColor = color;
+        _time.textColor = [color colorWithAlphaComponent:0.78];
+    }
+    CGFloat available = edge - left;
+    NSString *text = base;
+    if (_flag.length && ![base hasSuffix:_flag]) {
+        NSString *flagged = [base stringByAppendingFormat:@" %@", _flag];
+        if (ceil([flagged sizeWithAttributes:@{NSFontAttributeName:font}].width) + 1 <= available) text = flagged;
+    }
+    if (![_name.text isEqual:text]) _name.text = text;
+    CGSize size = _name.intrinsicContentSize;
+    CGSize stamp = _time.intrinsicContentSize;
+    LTAuthorLayout fit = LTAuthorFit(available, size.width, _time.text.length ? stamp.width : 0);
+    if (!fit.nameWidth) { [self restore]; return; }
+    if (_name.superview != host) [host addSubview:_name];
+    if (_time.superview != host) [host addSubview:_time];
+    CGRect frame = CGRectMake(left, center - ceil(size.height) / 2, fit.nameWidth, ceil(size.height));
+    if (!CGRectEqualToRect(_name.frame, frame)) _name.frame = frame;
+    if (_name.hidden) _name.hidden = NO;
+    if (label.alpha > 0) { _nameAlpha = label.alpha; label.alpha = 0; }
+    if (_nativeTime.alpha > 0 && _time.text.length) { _timeAlpha = _nativeTime.alpha; _nativeTime.alpha = 0; }
+    if (fit.showTime) {
+        CGRect next = CGRectMake(CGRectGetMaxX(frame), center - ceil(stamp.height) / 2, ceil(stamp.width) + 1, ceil(stamp.height));
+        if (!CGRectEqualToRect(_time.frame, next)) _time.frame = next;
+    }
+    if (_time.hidden == fit.showTime) _time.hidden = !fit.showTime;
+}
+@end
+
+static void clearRow(id owner) {
+    LTAuthorRow *row = objc_getAssociatedObject(owner, &rowKey);
+    if (!row) return;
+    [row restore];
+    [row.name removeFromSuperview];
+    [row.time removeFromSuperview];
+    if (objc_getAssociatedObject(row.layoutView, &layoutKey) == row)
+        objc_setAssociatedObject(row.layoutView, &layoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(owner, &rowKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void displayName(id owner, id post) {
-    static char nameKey;
-    UIView *button = LTObject(owner, @"authorButton");
-    UILabel *label = LTAuthorTextLabel(button);
-    if (![label isKindOfClass:UILabel.class]) return;
-    NSArray<NSAttributedString *> *saved = objc_getAssociatedObject(label, &nameKey);
-    BOOL showHandle = LTEnabled(@"display.handle"), showRegion = LTEnabled(@"display.region");
-    if (!saved && !showHandle && !showRegion && !showDate) return;
-    NSAttributedString *current = label.attributedText;
-    if (!current && label.text.length) current = [[NSAttributedString alloc] initWithString:label.text];
-    // Reused labels may already contain native text for a different post.
-    NSAttributedString *source = current && [saved.lastObject isEqualToAttributedString:current] ? saved.firstObject : current;
-    id handle = showHandle ? LTAuthorHandle(LTObject(post, @"author")) : nil;
-    id region = showRegion ? LTObject(post, @"region") : nil;
-    NSAttributedString *next = LTFeedName(source, handle, region);
-    if (showDate && next.length) {
-        NSTimeInterval delay;
-        NSString *stamp = LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
-                                          NSTimeZone.localTimeZone, &delay);
-        if (stamp.length) {
-            NSMutableAttributedString *line = [next mutableCopy];
-            NSDictionary *attributes = @{
-                NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightRegular],
-                NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.78]
-            };
-            [line appendAttributedString:[[NSAttributedString alloc] initWithString:[@" · " stringByAppendingString:stamp]
-                                                                          attributes:attributes]];
-            NSMutableParagraphStyle *paragraph = [[line attribute:NSParagraphStyleAttributeName atIndex:0
-                                                    effectiveRange:NULL] mutableCopy] ?: [NSMutableParagraphStyle new];
-            paragraph.lineBreakMode = NSLineBreakByTruncatingMiddle;
-            [line addAttribute:NSParagraphStyleAttributeName value:paragraph range:NSMakeRange(0, line.length)];
-            next = line;
-            scheduleTimeUpdate(delay);
-        }
+    UIView *host = LTObject(owner, @"viewIfLoaded");
+    UILabel *label = LTAuthorTextLabel(LTObject(owner, @"authorButton"));
+    if (![label isKindOfClass:UILabel.class] || !post) { clearRow(owner); return; }
+    NSString *handle = LTEnabled(@"display.handle") ? LTAuthorHandle(LTObject(post, @"author")) : nil;
+    NSString *flag = LTEnabled(@"display.region") ? LTRegionFlag(LTObject(post, @"region")) : nil;
+    NSTimeInterval delay = 0;
+    NSString *stamp = showDate ? LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
+                                                 NSTimeZone.localTimeZone, &delay) : nil;
+    if (!handle && !flag && !stamp) { clearRow(owner); return; }
+    UIView *layout = LTObject(owner, @"authorView") ?: host;
+    UILabel *nativeTime = stamp ? LTObject(owner, @"timeStampLabel") : nil;
+    if (![nativeTime isKindOfClass:UILabel.class]) nativeTime = nil;
+    LTAuthorRow *row = objc_getAssociatedObject(owner, &rowKey);
+    if (!row || row.host != host || row.layoutView != layout || row.nativeName != label || row.nativeTime != nativeTime) {
+        clearRow(owner);
+        row = [LTAuthorRow new];
+        row.host = host;
+        row.layoutView = layout;
+        row.nativeName = label;
+        row.nativeTime = nativeTime;
+        objc_setAssociatedObject(owner, &rowKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(layout, &layoutKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (next && ![current isEqualToAttributedString:next]) {
-        label.attributedText = next;
-        if ([button isKindOfClass:UIView.class]) {
-            [button invalidateIntrinsicContentSize];
-            [button setNeedsLayout];
-        }
-        if (handle) LTRecord(@"display.handle", 1);
-    }
-    NSArray *state = next != source ? @[[source copy], [label.attributedText copy] ?: next] : nil;
-    objc_setAssociatedObject(label, &nameKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSString *username = handle ? [@"@" stringByAppendingString:handle] : nil;
+    if (username && ![username isEqual:row.handle]) LTRecord(@"display.handle", 1);
+    row.handle = username;
+    row.flag = flag;
+    row.time.text = stamp ? [@" · " stringByAppendingString:stamp] : nil;
+    [row place];
+    scheduleTimeUpdate(delay);
 }
 
 static void metadata(id owner) {
@@ -221,6 +324,16 @@ void LTInstallDisplay(void) {
                 for (id owner in authors.allObjects) metadata(owner);
             }];
     }
+    for (NSString *event in @[@"layoutSubviews", @"didMoveToWindow"])
+        LTAfter(@"AWEPlayInteractionAuthorView", event, ^(id view) {
+            LTAuthorRow *row = objc_getAssociatedObject(view, &layoutKey);
+            [row place];
+        });
+    for (NSString *event in @[@"containerPrepareForReuse", @"componentViewDidDisposed"])
+        LTAfter(@"AWEPlayInteractionAuthorElement", event, ^(id owner) {
+            clearRow(owner);
+            [authors removeObject:owner];
+        });
     LTAfter(@"AWEPlayInteractionAuthorElement", @"containerWillDisplay", ^(id owner) { metadata(owner); });
     LTAfter(@"AWEPlayInteractionAuthorElement", @"updateAuthorLabel", ^(id owner) { metadata(owner); });
 }

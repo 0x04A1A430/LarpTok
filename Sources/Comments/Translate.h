@@ -2,15 +2,24 @@
 #import "../ModelAccess.h"
 #import <TargetConditionals.h>
 
-typedef enum {
-    LTTranslationHidden, LTTranslationBelowAvatar, LTTranslationAccessory, LTTranslationShortcut
-} LTTranslationPlacement;
+#include <math.h>
 
-static inline LTTranslationPlacement LTTranslationPosition(BOOL eligible, BOOL editing,
-                                                            BOOL belowAvatar, BOOL reserved) {
-    if (!eligible || editing) return LTTranslationHidden;
-    if (belowAvatar) return LTTranslationBelowAvatar;
-    return reserved ? LTTranslationShortcut : LTTranslationAccessory;
+enum { LTTranslationWidth = 24, LTTranslationHeight = 22, LTTranslationGap = 6 };
+
+// Never shift to a different line or squeeze into the Reply hit target.
+static inline double LTTranslationOrigin(double replyLeft, double replyRight, double left, double right, BOOL rtl) {
+    if (!isfinite(replyLeft) || !isfinite(replyRight) || !isfinite(left) || !isfinite(right) ||
+        replyRight <= replyLeft) return NAN;
+    double x = rtl ? replyLeft - LTTranslationWidth - LTTranslationGap : replyRight + LTTranslationGap;
+    return x >= left && x + LTTranslationWidth <= right ? x : NAN;
+}
+
+static inline BOOL LTNativeTranslationAvailable(id cell) {
+    id model = LTObject(cell, @"commentModel");
+    if (!model || LTFlag(model, @"isTranslateDNTMatched") || LTFlag(cell, @"isAnyPartTranslating") ||
+        !LTMethod(object_getClass(cell), NSSelectorFromString(@"didTapTranslateButton"), "v16@0:8")) return NO;
+    return LTFlag(cell, @"shouldShowTranslateButton") || LTFlag(cell, @"shouldShowAudioTranslateButton") ||
+        LTFlag(cell, @"shouldShowTranslateNewLineButton");
 }
 
 // Other actions can have the same localized title. Only change our instance.
@@ -81,7 +90,7 @@ static inline BOOL LTInstallCommentTranslation(Class cls, NSUserDefaults *prefs)
     BOOL audio = LTInstallTranslateButton(cls, prefs, YES);
     BOOL system = NO;
 #if TARGET_OS_IOS
-    if (@available(iOS 17.4, *)) system = LTInstallSystemCommentTranslation(cls);
+    system = LTInstallSystemCommentTranslation(cls);
 #endif
     return text || audio || system;
 }

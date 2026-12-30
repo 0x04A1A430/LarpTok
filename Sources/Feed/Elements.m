@@ -127,9 +127,11 @@ static void configureStrip(UIViewController *controller) {
         ]];
         for (int i = 0; i < 2; i++) {
             UIButton *button = i ? LTFeedPostButton(controller) : [UIButton buttonWithType:UIButtonTypeCustom];
-            button.tintColor = UIColor.whiteColor;
-            button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
-            button.layer.cornerRadius = 22;
+            if (!i) {
+                button.tintColor = UIColor.whiteColor;
+                button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.23];
+                button.layer.cornerRadius = 22;
+            }
             button.accessibilityLabel = i ? LTTitle(@"Действия с постом", @"Post actions")
                                           : LTTitle(@"Видимость интерфейса", @"Show or hide interface");
             [button setImage:[UIImage systemImageNamed:i ? @"arrow.down" : @"eye.slash"] forState:UIControlStateNormal];

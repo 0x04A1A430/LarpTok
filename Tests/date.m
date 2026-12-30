@@ -10,6 +10,16 @@
 @end
 
 static void checkAuthor(void) {
+    double edge = LTAuthorRightEdge(316, 12, 20, 187, 10, 21); // Photo chip
+    assert(edge == 182 && LTAuthorRightEdge(edge, 12, 20, 40, 35, 18) == edge);
+    LTAuthorLayout row = LTAuthorFit(edge - 12, 121, 34);
+    assert(row.nameWidth == 122 && row.showTime);
+    row = LTAuthorFit(edge - 12, 162, 34);
+    assert(row.nameWidth == 163 && !row.showTime);
+    row = LTAuthorFit(edge - 12, 220, 34);
+    assert(row.nameWidth == 170 && !row.showTime);
+    assert(!LTAuthorFit(0, 100, 14).nameWidth && !LTAuthorFit(NAN, 1, 1).nameWidth);
+    assert(!LTAuthorFit(180, 90, 0).showTime);
     LTTestAuthor *button = [LTTestAuthor new], *container = [LTTestAuthor new];
     button.authorLabel = container;
     assert(LTAuthorTextLabel(button) == container);

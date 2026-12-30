@@ -30,6 +30,7 @@ enum LTGlass {
                 LTOption("tabs.scale", text("Уменьшать при прокрутке", "Shrink on scroll")),
                 LTOption("tabs.labels", text("Скрыть подписи", "Hide labels")),
                 LTOption("tabs.friendsBadge", text("Скрыть счётчик друзей", "Hide Friends badge")),
+                LTOption("tabs.inboxDot", text("Скрыть точку на «Входящих»", "Hide Inbox dot")),
                 LTOption("tabs.inboxBadge", text("Скрыть счётчик входящих", "Hide Inbox badge"))
             ])
         ])

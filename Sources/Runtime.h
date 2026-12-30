@@ -22,6 +22,15 @@ static inline UIViewController *LTTopController(UIWindow *window) {
     return top;
 }
 
+static inline void LTStyleDownloadButton(UIButton *button) {
+    button.backgroundColor = UIColor.clearColor;
+    button.tintColor = UIColor.whiteColor;
+    button.layer.shadowColor = UIColor.blackColor.CGColor;
+    button.layer.shadowOpacity = 0.55;
+    button.layer.shadowRadius = 2;
+    button.layer.shadowOffset = CGSizeMake(0, 1);
+}
+
 static inline BOOL LTEnabled(NSString *key) {
     return [NSUserDefaults.standardUserDefaults boolForKey:[@"larptok." stringByAppendingString:key]];
 }

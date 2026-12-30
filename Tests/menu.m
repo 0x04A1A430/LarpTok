@@ -4,14 +4,18 @@
 int main(void) {
     @autoreleasepool {
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-        [prefs setBool:YES forKey:LTMenuPreference(NO, @"sub.download")];
+        [prefs setBool:NO forKey:LTMenuPreference(NO, @"sub.download")];
         [prefs setBool:NO forKey:LTMenuPreference(YES, @"sub.download")];
         assert(LTMenuSubmenu(NO, @"download"));
         assert(!LTMenuSubmenu(YES, @"download"));
-        [prefs setObject:@"" forKey:LTMenuPreference(NO, @"quick")];
-        assert(!LTQuickPreference());
+        LTSetOrder(NO, @"groups", @[@"download", @"copy", @"bulk", @"other"]);
         NSArray *groups = LTMenuGroups(NO);
-        assert(groups.count == 4);
+        assert(([groups isEqual:@[@"download", @"copy", @"other"]]));
+        assert([LTArrowGroupTitle(groups[0]) isEqual:@"Download"]);
+        assert([LTArrowGroupTitle(groups[1]) isEqual:@"Copy"]);
+        assert([LTArrowGroupTitle(groups[2]) isEqual:@"Other"]);
+        assert(!LTMenuItems(NO, @"bulk").count);
+        assert([LTMenuItems(NO, @"download") containsObject:@"hidePhotos"]);
         NSMutableSet *known = [NSMutableSet set];
         for (NSString *group in groups) {
             assert(LTMenuItems(NO, group).count);
@@ -25,17 +29,12 @@ int main(void) {
         LTSetOrder(NO, @"groups", reversed);
         assert([LTMenuGroups(NO) isEqual:reversed]);
         LTSetOrder(NO, @"download", @[@"obsolete", @"hideSound", @"hideSound", @"hideSave"]);
-        NSArray *expected = @[@"hideSound", @"hideSave", @"hideHD", @"hidePick"];
+        NSArray *expected = @[@"hideSound", @"hideSave", @"hideHD", @"hidePick", @"hidePhotos"];
         assert([LTMenuItems(NO, @"download") isEqual:expected]);
         NSDictionary *video = @{@"hideSave": @1, @"hideSound": @1};
         NSArray *visible = LTVisibleItems(NO, @"download", video);
         assert(visible.count == 2 && [visible.firstObject isEqual:@"hideSound"]);
-        [prefs setObject:@"hideSound" forKey:LTMenuPreference(NO, @"quick")];
-        assert([LTQuickItem(video) isEqual:@"hideSound"]);
-        assert(!LTQuickItem(@{@"hidePick": @1}));
         [prefs setBool:YES forKey:LTMenuPreference(NO, @"hideSound")];
-        assert(!LTQuickPreference());
-        assert(!LTQuickItem(video));
         assert([LTVisibleItems(NO, @"download", video) isEqual:@[@"hideSave"]]);
         [prefs setBool:YES forKey:LTMenuPreference(NO, @"hideSave")];
         assert(!LTVisibleItems(NO, @"download", video).count);

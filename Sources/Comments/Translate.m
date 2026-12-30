@@ -7,16 +7,24 @@
 
 // The Objective-C-only build has no SwiftUI translation sheet.
 static Class<LTTranslationPresenter> presenter;
-static char translationKey;
+static char translationKey, nativeAlphaKey;
 
 static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     if (!cell.window.isKeyWindow || cell.isEditing || !sender.window || sender.hidden ||
         (sender != cell && ![sender isDescendantOfView:cell]) || !LTEnabled(@"comments.translate")) return NO;
-    NSString *text = LTCommentTranslationSource(cell);
     UIViewController *top = LTTopController(cell.window);
-    if (!text.length || !top || top.isBeingDismissed || top.isBeingPresented ||
+    if (!top || top.isBeingDismissed || top.isBeingPresented ||
         ![cell isDescendantOfView:top.viewIfLoaded]) return NO;
-    [presenter presentFrom:top text:text source:sender];
+    if (LTNativeTranslationAvailable(cell)) {
+        SEL action = NSSelectorFromString(@"didTapTranslateButton");
+        Method method = LTMethod(cell.class, action, "v16@0:8");
+        if (!method) return NO;
+        ((void (*)(id, SEL))method_getImplementation(method))(cell, action);
+    } else {
+        NSString *text = LTCommentTranslationSource(cell);
+        if (!presenter || !text.length) return NO;
+        [presenter presentFrom:top text:text source:sender];
+    }
     LTRecord(@"comments.translate", 1);
     return YES;
 }
@@ -76,80 +84,107 @@ static void setShortcut(UITableViewCell *cell, BOOL enabled) {
     if (!enabled) objc_setAssociatedObject(cell, &shortcutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static CGRect translationFrame(UIView *cell) {
-    // Both 48.3.0 implementations expose storyAvatarView. Replies are indented.
-    for (NSString *key in @[@"storyAvatarView", @"avatarView2", @"avatar"]) {
-        UIView *avatar = LTObject(cell, key);
-        if (![avatar isKindOfClass:UIView.class] || avatar.hidden || ![avatar isDescendantOfView:cell] ||
-            CGRectIsEmpty(avatar.bounds)) continue;
-        CGRect rect = [avatar convertRect:avatar.bounds toView:cell];
-        CGFloat side = MIN(40, CGRectGetHeight(cell.bounds) - CGRectGetMaxY(rect));
-        if (side < 28) continue;
-        CGRect frame = CGRectMake(CGRectGetMidX(rect) - side / 2, CGRectGetMaxY(rect), side, side);
-        if (!CGRectContainsRect(cell.bounds, frame)) continue;
-        UIView *name = LTObject(cell, @"nameLabel");
-        if ([name isKindOfClass:UIView.class] && [name isDescendantOfView:cell] && !name.hidden) {
-            CGRect label = [name convertRect:name.bounds toView:cell];
-            if (CGRectGetMaxX(frame) > CGRectGetMinX(label) && CGRectGetMinX(frame) < CGRectGetMaxX(label)) continue;
-        }
-        return frame;
+static BOOL visibleInCell(UIView *view, UITableViewCell *cell) {
+    if (![view isKindOfClass:UIView.class] || CGRectIsEmpty(view.bounds)) return NO;
+    for (UIView *node = view; node; node = node.superview) {
+        if (node == cell) return YES;
+        if (node.hidden || node.alpha < 0.01) return NO;
     }
-    return CGRectNull;
+    return NO;
 }
 
-static void detachTranslation(UITableViewCell *cell, UIButton *button) {
-    if (!button) return;
-    button.hidden = YES;
-    if (cell.accessoryView == button) cell.accessoryView = nil;
-    [button removeFromSuperview];
+static CGRect translationFrame(UITableViewCell *cell, UIButton *button) {
+    UIView *reply = LTObject(cell, @"replyLabel");
+    if (!visibleInCell(reply, cell)) return CGRectNull;
+    CGRect anchor = [reply convertRect:reply.bounds toView:cell];
+    CGRect content = [cell.contentView convertRect:cell.contentView.bounds toView:cell];
+    BOOL rtl = reply.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat x = LTTranslationOrigin(CGRectGetMinX(anchor), CGRectGetMaxX(anchor),
+                                     CGRectGetMinX(content) + 4, CGRectGetMaxX(content) - 4, rtl);
+    if (!isfinite(x)) return CGRectNull;
+    CGRect frame = CGRectMake(x, CGRectGetMidY(anchor) - LTTranslationHeight / 2.0,
+                              LTTranslationWidth, LTTranslationHeight);
+    if (!CGRectContainsRect(content, frame) || !CGRectContainsRect(cell.bounds, frame)) return CGRectNull;
+    CGRect padded = CGRectInset(frame, -3, 0);
+    for (NSString *key in @[@"likeButton", @"dislikeButton", @"currentReplyLineLastView", @"timeLabel"]) {
+        UIView *neighbor = LTObject(cell, key);
+        if (neighbor == reply || !visibleInCell(neighbor, cell) || [reply isDescendantOfView:neighbor]) continue;
+        if (CGRectIntersectsRect(padded, [neighbor convertRect:neighbor.bounds toView:cell])) return CGRectNull;
+    }
+    for (UIView *neighbor in reply.superview.subviews) {
+        if (neighbor == reply || neighbor == button || neighbor.hidden || neighbor.alpha < 0.01) continue;
+        if (CGRectIntersectsRect(padded, [neighbor convertRect:neighbor.bounds toView:cell])) return CGRectNull;
+    }
+    return frame;
+}
+
+// Leave TikTok's layout constraints and original target/actions intact. A cell can
+// switch between the inline, newline and audio controls without being recycled.
+static void maskNative(UITableViewCell *cell, BOOL mask) {
+    NSMapTable<UIView *, NSNumber *> *saved = objc_getAssociatedObject(cell, &nativeAlphaKey);
+    if (!mask) {
+        for (UIView *view in saved) {
+            if (view.alpha == 0) view.alpha = [saved objectForKey:view].doubleValue;
+        }
+        if (saved) objc_setAssociatedObject(cell, &nativeAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    for (NSString *key in @[@"translateButton", @"translateNewLineButton", @"audioTranslateButton"]) {
+        UIView *view = LTObject(cell, key);
+        if (![view isKindOfClass:UIView.class] || ![view isDescendantOfView:cell] || view.alpha == 0) continue;
+        if (!saved) {
+            saved = NSMapTable.weakToStrongObjectsMapTable;
+            objc_setAssociatedObject(cell, &nativeAlphaKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        [saved setObject:@(view.alpha) forKey:view];
+        view.alpha = 0;
+    }
+}
+
+static void detachTranslation(UITableViewCell *cell) {
+    maskNative(cell, NO);
+    setShortcut(cell, NO);
+    UIButton *button = objc_getAssociatedObject(cell, &translationKey);
+    if (button.superview) [button removeFromSuperview];
 }
 
 static void updateTranslation(UITableViewCell *cell) {
+    if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
+    BOOL native = LTNativeTranslationAvailable(cell);
+    if (!native && (!presenter || !LTCommentTranslationSource(cell).length)) {
+        detachTranslation(cell);
+        return;
+    }
+    maskNative(cell, native);
     UIButton *button = objc_getAssociatedObject(cell, &translationKey);
-    BOOL eligible = LTEnabled(@"comments.translate") && LTCommentTranslationSource(cell).length > 0;
-    // Adding an accessory can wrap the text onto another line. Keep that
-    // placement until reuse to avoid alternating between two row heights.
-    BOOL accessory = button && cell.accessoryView == button;
-    CGRect frame = eligible && !accessory ? translationFrame(cell) : CGRectNull;
-    BOOL reserved = cell.accessoryType != UITableViewCellAccessoryNone ||
-        (cell.accessoryView && cell.accessoryView != button);
-    LTTranslationPlacement placement = LTTranslationPosition(eligible, cell.isEditing, !CGRectIsNull(frame), reserved);
-    setShortcut(cell, placement == LTTranslationShortcut);
-    if (placement == LTTranslationHidden || placement == LTTranslationShortcut) {
-        detachTranslation(cell, button);
+    CGRect frame = translationFrame(cell, button);
+    setShortcut(cell, CGRectIsNull(frame));
+    if (CGRectIsNull(frame)) {
+        if (button.superview) [button removeFromSuperview];
         return;
     }
     if (!button) {
         __weak UITableViewCell *weakCell = cell;
-        UIAction *translate = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"character.bubble"]
-            identifier:nil handler:^(UIAction *action) {
-                UITableViewCell *source = weakCell;
-                translateCell(source, objc_getAssociatedObject(source, &translationKey));
-            }];
+        UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:13
+            weight:UIImageSymbolWeightMedium];
+        UIImage *icon = [UIImage systemImageNamed:@"character.bubble" withConfiguration:size];
+        UIAction *translate = [UIAction actionWithTitle:@"" image:icon identifier:nil handler:^(UIAction *action) {
+            translateCell(weakCell, action.sender);
+        }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:translate];
         button.tintColor = UIColor.secondaryLabelColor;
         objc_setAssociatedObject(cell, &translationKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     button.accessibilityLabel = LTTitle(@"Перевести комментарий", @"Translate comment");
-    if (placement == LTTranslationAccessory) {
-        // Let UIKit reserve space on short rows instead of covering Reply or Like.
-        if (cell.accessoryView != button) {
-            [button removeFromSuperview];
-            button.frame = CGRectMake(0, 0, 36, 36);
-            cell.accessoryView = button;
-        }
-    } else {
-        if (cell.accessoryView == button) cell.accessoryView = nil;
-        if (button.superview != cell) [cell addSubview:button];
-        button.frame = frame;
-    }
-    button.hidden = NO;
+    if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
+    if (button.superview != cell) [cell addSubview:button];
 }
 
 BOOL LTInstallSystemCommentTranslation(Class cls) {
-    Class bridge = NSClassFromString(@"LTCommentTranslationPresenter");
-    if (![bridge respondsToSelector:@selector(presentFrom:text:source:)]) return NO;
-    presenter = bridge;
+    if (@available(iOS 17.4, *)) {
+        Class bridge = NSClassFromString(@"LTCommentTranslationPresenter");
+        if ([bridge respondsToSelector:@selector(presentFrom:text:source:)]) presenter = bridge;
+    }
     NSHashTable *cells = NSHashTable.weakObjectsHashTable;
     Class swift = NSClassFromString(@"_TtC17TikTokCommentImpl23TTKCommentTableViewCell");
     BOOL installed = NO;
@@ -163,17 +198,19 @@ BOOL LTInstallSystemCommentTranslation(Class cls) {
             updateTranslation(cell);
         });
         LTAfter(NSStringFromClass(type), @"prepareForReuse", ^(id cell) {
-            setShortcut(cell, NO);
-            UIButton *button = objc_getAssociatedObject(cell, &translationKey);
-            detachTranslation(cell, button);
+            detachTranslation(cell);
             [cells removeObject:cell];
         });
     }
     if (!installed) return NO;
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            if ([note.object isEqual:@"comments.translate"])
-                for (UIView *cell in cells.allObjects) [cell setNeedsLayout];
+            if (![note.object isEqual:@"comments.translate"]) return;
+            BOOL enabled = LTEnabled(@"comments.translate");
+            for (UITableViewCell *cell in cells.allObjects) {
+                if (!enabled) detachTranslation(cell);
+                [cell setNeedsLayout];
+            }
         }];
     return YES;
 }
