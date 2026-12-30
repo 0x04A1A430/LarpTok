@@ -380,7 +380,7 @@ static void LTReloadAccent(void) {
             SEL sel = NSSelectorFromString(parts.firstObject);
             id value = attributed[record];
             if (parts.count > 1) {
-                UIControlState state = (UIControlState)[parts[1] unsignedIntegerValue];
+                UIControlState state = (UIControlState)parts[1].integerValue;
                 void (*setter)(id, SEL, id, UIControlState) = (void *)[view methodForSelector:sel];
                 setter(view, sel, value, state);
             } else {
