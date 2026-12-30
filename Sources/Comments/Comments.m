@@ -54,7 +54,8 @@ static void styleCell(UIView *cell, BOOL enabled) {
         card.accessibilityElementsHidden = YES;
         UIView *rail = [UIView new];
         rail.layer.cornerRadius = 1;
-        rail.backgroundColor = [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:0.55];
+        UIColor *railColor = LTObject(NSClassFromString(@"LTMenuColors"), @"accent") ?: [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
+        rail.backgroundColor = [railColor colorWithAlphaComponent:0.55];
         [card addSubview:rail];
         objc_setAssociatedObject(cell, &styleKey, card, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         LTRecord(@"comments.style", 1);

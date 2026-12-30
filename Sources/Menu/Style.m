@@ -8,7 +8,9 @@ UINavigationController *LTMenuNavigation(UIViewController *root, BOOL embedded) 
         [theme isEqual:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleUnspecified;
     // Keep the host application's navigation bars, windows and tint untouched.
     UIColor *accent = LTObject(NSClassFromString(@"LTMenuColors"), @"menuTint");
-    nav.view.tintColor = accent ?: [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
+    UIColor *fallback = LTObject(NSClassFromString(@"LTMenuColors"), @"accent") ?:
+        [UIColor colorWithRed:254/255.0 green:44/255.0 blue:85/255.0 alpha:1];
+    nav.view.tintColor = accent ?: fallback;
     UINavigationBarAppearance *style = [UINavigationBarAppearance new];
     [style configureWithOpaqueBackground];
     style.backgroundColor = UIColor.systemGroupedBackgroundColor;
