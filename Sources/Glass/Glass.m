@@ -965,6 +965,39 @@ static void installScrollScale(void) {
     }
 }
 
+static UITabBar *findBar(UIView *view, Class cls) {
+    if ([view isKindOfClass:cls] && view.window) return (UITabBar *)view;
+    for (UIView *child in view.subviews) {
+        UITabBar *bar = findBar(child, cls);
+        if (bar) return bar;
+    }
+    return nil;
+}
+
+// The glass chrome is installed after the native tab bar may have already done
+// its first layout during launch. Relayout that existing bar once so it does
+// not stay on the old appearance until the user switches tabs.
+static void forceInitialLayout(Class cls) {
+    void (^relayout)(void) = ^{
+        id manager = LTObject(NSClassFromString(@"TTKTabBarManager"), @"sharedInstance");
+        UITabBar *bar = LTObject(LTObject(manager, @"tabBarController"), @"visualTabBar");
+        if (![bar isKindOfClass:cls] || !bar.window) bar = nil;
+        if (!bar) {
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                    bar = findBar(window, cls);
+                    if (bar) break;
+                }
+                if (bar) break;
+            }
+        }
+        if (bar.window) [bar setNeedsLayout];
+    };
+    relayout();
+    dispatch_async(dispatch_get_main_queue(), relayout);
+}
+
 void LTInstallGlass(void) {
     Class cls = NSClassFromString(@"TTKTabBar");
     BOOL available = [cls isSubclassOfClass:UITabBar.class];
@@ -1029,6 +1062,7 @@ void LTInstallGlass(void) {
             if ([bar isKindOfClass:cls]) layoutGlass(bar);
         });
     }
+    forceInitialLayout(cls);
     for (NSString *name in @[@"LarpTokGlassChanged", @"LarpTokGlassStyleChanged", @"LTOptionChanged",
                              NSProcessInfoThermalStateDidChangeNotification, NSProcessInfoPowerStateDidChangeNotification,
                              UIAccessibilityReduceTransparencyStatusDidChangeNotification,
