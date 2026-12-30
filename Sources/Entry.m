@@ -12,6 +12,7 @@ extern void LTInstallProfileLocks(void);
 extern void LTInstallGlass(void);
 extern void LTInstallGlassAreas(void);
 extern void LTInstallElements(void);
+extern void LTInstallCaptionLabels(void);
 extern void LTInstallTako(void);
 extern void LTInstallTopTabs(void);
 extern void LTInstallInboxDot(void);
@@ -300,6 +301,7 @@ static void LTLaunchAuthorized(void) {
         }];
         LTInstallRegion();
         LTInstallTako();
+        LTInstallCaptionLabels();
         LTInstallTopTabs();
         LTInstallInboxDot();
         LTInstallLimit();

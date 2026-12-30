@@ -3,8 +3,16 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swiftc Sources/Modules/SettingsArchive.swift Sources/API/LicenseContract.swift Tests/backup_license.swift -o /tmp/ltbackup && /tmp/ltbackup
   compile:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

@@ -4,10 +4,14 @@
 
 @interface VisibilityFixture : NSObject @end
 @implementation VisibilityFixture
+- (_Bool)requestMountView { return 1; }
 - (_Bool)canShow { return 1; }
 + (_Bool)gesture { return 0; }
 - (int)other { return 7; }
 @end
+
+@interface CaptionFixture : VisibilityFixture @end
+@implementation CaptionFixture @end
 
 @interface CommentFixture : NSObject
 @property(nonatomic) _Bool isTranslatable, isTranslateDNTMatched, isAnyPartTranslating, nativeButton, newLine;
@@ -31,6 +35,10 @@ int main(void) {
         NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
         VisibilityFixture *view = [VisibilityFixture new];
         Class cls = VisibilityFixture.class;
+        assert(!LTDisableLabelMount(NSObject.class));
+        assert(LTDisableLabelMount(CaptionFixture.class));
+        assert(![[CaptionFixture new] requestMountView]);
+        assert([view requestMountView]);
         assert(!LTOverrideFlag(cls, @"missing", @"hide.survey", NO, prefs));
         assert(!LTOverrideFlag(cls, @"other", @"hide.survey", NO, prefs));
         assert(LTOverrideFlag(cls, @"canShow", @"hide.survey", NO, prefs));

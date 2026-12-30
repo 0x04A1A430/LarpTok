@@ -14,3 +14,14 @@ static inline BOOL LTOverrideFlag(Class cls, NSString *getter, NSString *key, BO
     }), method_getTypeEncoding(method));
     return YES;
 }
+
+// Install on the concrete label type even when the mount predicate is inherited.
+static inline BOOL LTDisableLabelMount(Class cls) {
+    SEL sel = NSSelectorFromString(@"requestMountView");
+    Method method = LTMethod(cls, sel, "B16@0:8");
+    if (!method) return NO;
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(__unused id owner) {
+        return 0;
+    }), method_getTypeEncoding(method));
+    return YES;
+}
