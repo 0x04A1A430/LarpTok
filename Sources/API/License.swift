@@ -27,8 +27,12 @@ private final class LTLicenseTransport: NSObject, URLSessionTaskDelegate, @unche
             identity = Contract.Identity(origin: base.absoluteString, device: device, session: nil)
             try vault.store(JSONEncoder().encode(identity))
         }
-        guard input != nil || identity.session != nil else { return false }
-        let key = try input.map(Contract.key)
+        var key = try input.map(Contract.key)
+        if key == nil, identity.session == nil {
+            // Import the key stored by the previous RXTikTok mod so existing users do not have to retype it.
+            key = LTKeychain.legacyLicenseKey()
+        }
+        guard key != nil || identity.session != nil else { return false }
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
@@ -72,9 +76,10 @@ private final class LTLicenseTransport: NSObject, URLSessionTaskDelegate, @unche
 private final class LTLicenseGate {
     static let shared = LTLicenseGate()
     var launch: (@convention(c) () -> Void)?
+    private let model = LTLicenseModel()
     private var checking = false
-    private var pending: String?
-    private weak var alert: UIAlertController?
+    private var pending = false
+    private weak var presented: UIViewController?
 
     func start() {
         let center = NotificationCenter.default
@@ -87,46 +92,88 @@ private final class LTLicenseGate {
     private func check(_ input: String?) {
         guard !checking, launch != nil else { return }
         checking = true
-        pending = nil
-        Task {
-            defer { checking = false }
+        pending = false
+        model.checking = true
+        model.notice = nil
+        Task { [weak self] in
+            guard let self = self else { return }
+            defer {
+                self.checking = false
+                self.model.checking = false
+            }
             do {
                 if try await LTLicenseTransport().authorize(input) {
                     NotificationCenter.default.removeObserver(self)
-                    let start = launch
-                    launch = nil
-                    LTSettingsVault.shared.start { start?() }
+                    let start = self.launch
+                    self.launch = nil
+                    self.model.submit = nil
+                    let host = self.presented
+                    self.presented = nil
+                    let proceed = { LTSettingsVault.shared.start { start?() } }
+                    if let host = host {
+                        host.dismiss(animated: false) { proceed() }
+                    } else {
+                        proceed()
+                    }
                     return
                 }
-                pending = "Введите ключ лицензии для активации LarpTok."
+                self.model.notice = LTLicenseNotice(
+                    ru: "Введите ключ лицензии, чтобы активировать LarpTok.",
+                    en: "Enter your license key to activate LarpTok.")
             } catch let error as Contract.Failure {
                 switch error {
-                case .expired: pending = "Срок лицензии истёк."
-                case .disabled: pending = "Лицензия отключена."
-                case .bound: pending = "Ключ привязан к другому устройству."
-                case .invalid: pending = "Неверный ключ. Введите 20 букв и цифр."
-                case .configuration: pending = "Проверьте адрес сервера в сборке LarpTok."
-                case .malformed: pending = "Сервер не подтвердил лицензию."
-                case .unavailable: pending = "Сервер лицензий недоступен."
+                case .expired:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Срок лицензии истёк.",
+                        en: "Your license has expired.")
+                case .disabled:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Лицензия отключена.",
+                        en: "This license is disabled.")
+                case .bound:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Ключ уже привязан к другому устройству. Сбросьте устройство в боте @TikToxRxBot и войдите снова.",
+                        en: "This key is already bound to another device. Reset the device in @TikToxRxBot and sign in again.")
+                case .invalid:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Неверный ключ. Введите 20 букв и цифр.",
+                        en: "Invalid key. Enter 20 letters and digits.")
+                case .configuration:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Проверьте адрес сервера в сборке LarpTok.",
+                        en: "Check the server address in this LarpTok build.")
+                case .malformed:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Сервер не подтвердил лицензию.",
+                        en: "The server did not confirm the license.")
+                case .unavailable:
+                    self.model.notice = LTLicenseNotice(
+                        ru: "Сервер лицензий недоступен.",
+                        en: "The license server is unavailable.")
                 }
             } catch let error as LTKeychain.Failure {
-                pending = "Нет доступа к Связке ключей (\(error.status)). Проверьте подпись приложения."
+                self.model.notice = LTLicenseNotice(
+                    ru: "Нет доступа к Связке ключей (\(error.status)). Проверьте подпись приложения.",
+                    en: "Keychain access failed (\(error.status)). Check the app signature.")
             } catch {
-                pending = "Не удалось проверить лицензию. Проверьте подключение и повторите попытку."
+                self.model.notice = LTLicenseNotice(
+                    ru: "Не удалось проверить лицензию. Проверьте подключение и войдите снова.",
+                    en: "Could not verify the license. Check your connection and sign in again.")
             }
-            presentIfNeeded()
+            self.pending = true
+            self.presentIfNeeded()
         }
     }
 
     @objc private func activationChanged(_ note: Notification) { presentIfNeeded() }
 
     private func presentIfNeeded() {
-        guard pending != nil, alert == nil, UIApplication.shared.applicationState == .active else { return }
+        guard pending, presented == nil, UIApplication.shared.applicationState == .active else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.show(tries: 5) }
     }
 
     private func show(tries: Int) {
-        guard let message = pending, alert == nil, UIApplication.shared.applicationState == .active else { return }
+        guard pending, presented == nil, UIApplication.shared.applicationState == .active else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         var top = scenes.filter { $0.activationState == .foregroundActive }.flatMap { $0.windows }
             .first { $0.isKeyWindow && $0.windowLevel == .normal }?.rootViewController
@@ -138,28 +185,11 @@ private final class LTLicenseGate {
             }
             return
         }
-        let prompt = UIAlertController(title: "LarpTok", message: message, preferredStyle: .alert)
-        prompt.addTextField { field in
-            field.placeholder = "Ключ лицензии"
-            field.isSecureTextEntry = true
-            field.keyboardType = .asciiCapable
-            field.autocorrectionType = .no
-            field.autocapitalizationType = .none
-        }
-        prompt.addAction(UIAlertAction(title: "Активировать", style: .default) { [weak self, weak prompt] _ in
-            self?.alert = nil
-            self?.check(prompt?.textFields?.first?.text ?? "")
-        })
-        prompt.addAction(UIAlertAction(title: "Повторить проверку", style: .default) { [weak self] _ in
-            self?.alert = nil
-            self?.check(nil)
-        })
-        prompt.addAction(UIAlertAction(title: "Без мода", style: .cancel) { [weak self] _ in
-            self?.pending = nil
-            self?.alert = nil
-        })
-        alert = prompt
-        presenter.present(prompt, animated: true)
+        let host = LTLicenseHost(rootView: LTLicenseView(model: model))
+        host.modalPresentationStyle = .fullScreen
+        model.submit = { [weak self] input in self?.check(input) }
+        presented = host
+        presenter.present(host, animated: true)
     }
 }
 
