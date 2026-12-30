@@ -17,7 +17,7 @@ enum LTSettingsArchive {
         comments.sticker comments.stickerInput comments.tooltip comments.translate comments.transparent
         comments.typography comments.voice comments.voiceFile confirm.call confirm.commentDislike
         confirm.commentLike confirm.favorite confirm.follow confirm.like confirm.quick confirm.refreshFeed
-        confirm.refreshHome confirm.refreshInbox confirm.repost confirm.send display.commission display.duration
+        confirm.refreshHome confirm.refreshInbox confirm.repost confirm.send display.commission
         display.eye display.following display.handle display.keepFriends display.likes display.lockFeedSwipe
         display.movieAds display.photoPosition display.poi display.post display.pullCamera
         display.recommendations display.region display.rewards display.shopAds display.shopVideos

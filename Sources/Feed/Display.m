@@ -246,7 +246,7 @@ static void displayName(id owner, id post) {
     NSTimeInterval delay = 0;
     NSString *stamp = showDate ? LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
                                                  NSTimeZone.localTimeZone, &delay) : nil;
-    if (!handle && !flag && !stamp && !LTEnabled(@"display.duration")) { clearRow(owner); return; }
+    if (!handle && !flag && !stamp) { clearRow(owner); return; }
     UIView *layout = LTObject(owner, @"authorView") ?: host;
     UILabel *nativeTime = stamp ? LTObject(owner, @"timeStampLabel") : nil;
     if (![nativeTime isKindOfClass:UILabel.class]) nativeTime = nil;
@@ -267,17 +267,6 @@ static void displayName(id owner, id post) {
     row.handle = username;
     row.flag = flag;
     NSString *suffix = stamp ? [@" · " stringByAppendingString:stamp] : @"";
-    if (!row.photo && LTEnabled(@"display.duration")) {
-        id video = LTObject(post, @"video");
-        SEL sel = NSSelectorFromString(@"durationS");
-        Method method = LTMethod(object_getClass(video), sel, "d16@0:8");
-        double seconds = method ? ((double(*)(id,SEL))method_getImplementation(method))(video, sel) : 0;
-        if (seconds > 0 && seconds < 86400) {
-            int rounded = (int)ceil(seconds);
-            NSString *duration = [NSString stringWithFormat:@"  ▶︎ %d:%02d", rounded / 60, rounded % 60];
-            suffix = [suffix stringByAppendingString:duration];
-        }
-    }
     if (!handle && !flag && !suffix.length) { clearRow(owner); return; }
     row.time.text = suffix;
     [row place];
@@ -364,7 +353,7 @@ void LTInstallDisplay(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
             usingBlock:^(NSNotification *note) {
                 if ([name isEqual:@"LTOptionChanged"] &&
-                    ![@[@"display.likes", @"display.timestamp", @"display.duration", @"display.region", @"display.handle"] containsObject:note.object]) return;
+                    ![@[@"display.likes", @"display.timestamp", @"display.region", @"display.handle"] containsObject:note.object]) return;
                 [timeUpdate invalidate];
                 timeUpdate = nil;
                 if ([name isEqual:UIApplicationWillResignActiveNotification]) return;

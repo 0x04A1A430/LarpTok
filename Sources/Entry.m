@@ -180,7 +180,7 @@ static void updateOptions(NSString *changed) {
         @(BootChatOptions): @[@"chat.noTyping", @"chat.pin", @"chat.voice",
             @"chat.fullLastSeen", @"chat.recalled", @"chat.smallEmoji"],
         @(BootExpand): @[@"comments.expand", @"comments.expandAll", @"chat.smallEmoji"],
-        @(BootDisplay): @[@"display.duration", @"display.following", @"display.handle",
+        @(BootDisplay): @[@"display.following", @"display.handle",
             @"display.likes", @"display.region", @"display.timestamp"],
         @(BootFeedNotices): @[@"hide.feedWarnings", @"hide.sensitiveNotice", @"hide.stuntNotice"],
         @(BootGlassAreas): @[@"glass.overrideAreas"],

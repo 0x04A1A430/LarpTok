@@ -47,8 +47,7 @@ enum LTElements {
                 LTOption("display.handle", t("Показывать @имя", "Show @username")),
                 LTOption("display.region", t("Флаг региона публикации рядом с именем", "Upload region flag next to username")),
                 LTOption("display.spinDisc", t("Вращение музыкального диска", "Spin the music disc")),
-                LTOption("display.timestamp", t("Время публикации рядом с именем", "Post time next to the name")),
-                LTOption("display.duration", t("Длительность рядом со временем публикации", "Video length beside post time"))
+                LTOption("display.timestamp", t("Время публикации рядом с именем", "Post time next to the name"))
             ]),
             LTRow("voiceEditor", t("Редактор голоса", "Voice editor")) {
                 Button(t("Редактор голоса", "Voice editor")) {
