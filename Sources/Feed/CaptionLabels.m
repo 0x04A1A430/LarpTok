@@ -207,7 +207,6 @@ static void bindDescriptionStretch(void) {
 }
 
 void LTInstallCaptionLabels(void) {
-    bindDescriptionStretch();
     NSArray *tag = @[@"viewIfLoaded", @"tagView"];
     bindLabels(@"TTKPlayInteractionPaidPartnershipLabelElement", tag, @[@"fcpDecisionCompleted"]);
     bindLabels(@"TTKPlayInteractionPaidPartnershipTagElement",

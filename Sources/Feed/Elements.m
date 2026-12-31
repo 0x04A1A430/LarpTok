@@ -403,7 +403,6 @@ void LTInstallElements(void) {
     enabledKeys = [NSMutableSet set];
     bindReportButton();
     bindFeedExtras();
-    bindCollaboratorHiding();
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     Class music = NSClassFromString(@"AWEPlayInteractionMusicView");
     SEL disabled = NSSelectorFromString(@"disableAnimation");
