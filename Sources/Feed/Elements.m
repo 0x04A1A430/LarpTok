@@ -124,10 +124,8 @@ static BOOL collaboratorClass(NSString *name) {
     return NO;
 }
 
-static char hideScheduledKey;
-
 static void hideCollaborators(UIView *root) {
-    if (![root isKindOfClass:UIView.class] || !root.window || !NSThread.isMainThread) return;
+    if (![root isKindOfClass:UIView.class] || !root.window) return;
     NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
     NSUInteger visited = 0;
     while (pending.count && visited++ < 180) {
@@ -141,32 +139,14 @@ static void hideCollaborators(UIView *root) {
     }
 }
 
-static void scheduleCollaboratorHiding(id owner) {
-    if (!owner || !NSThread.isMainThread) return;
-    UIView *root = LTObject(owner, @"viewIfLoaded");
-    if (![root isKindOfClass:UIView.class]) root = [owner isKindOfClass:UIView.class] ? owner : nil;
-    if (!root || !root.window) return;
-    if (objc_getAssociatedObject(root, &hideScheduledKey)) return;
-    objc_setAssociatedObject(root, &hideScheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weak = root;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIView *target = weak;
-        if (!target) return;
-        objc_setAssociatedObject(target, &hideScheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        @try {
-            hideCollaborators(target);
-        } @catch (__unused NSException *error) {}
-    });
-}
-
 static void bindCollaboratorHiding(void) {
     LTAfter(@"AWEPlayInteractionAuthorElement", @"containerWillDisplay", ^(id owner) {
-        scheduleCollaboratorHiding(owner);
+        hideCollaborators(LTObject(owner, @"viewIfLoaded"));
     });
     for (NSString *name in @[@"AWEPlayInteractionAuthorElement", @"AWEPlayInteractionDescriptionElement",
                              @"TTKAwemeListCollectionViewCell"]) {
         LTAfter(name, @"layoutSubviews", ^(id owner) {
-            scheduleCollaboratorHiding(owner);
+            hideCollaborators(LTObject(owner, @"viewIfLoaded") ?: owner);
         });
     }
 }

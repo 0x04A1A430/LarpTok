@@ -24,12 +24,3 @@ static inline bool LTNewer(const char *remote, const char *installed) {
     for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] > b[i];
     return false;
 }
-
-// Hooks validate classes and method signatures individually, so a newer TikTok
-// should not disable the entire mod just because the patch version moved.
-static inline bool LTAtLeastVersion(const char *installed, const char *minimum) {
-    int a[3], b[3];
-    if (!LTParseVersion(installed, a) || !LTParseVersion(minimum, b)) return false;
-    for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] > b[i];
-    return true;
-}

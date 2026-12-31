@@ -27,11 +27,7 @@ final class LTDiagnostics: ObservableObject {
             return a.isFinite && b.isFinite && a >= 0 && (b == 0 || a <= b) ? 1 : 0
         }
         let screen = UIScreen.main
-        let supported = (app ?? "").split(separator: ".").compactMap { Int($0) }
-        let supportedOK = supported.count == 3 &&
-            (supported[0] > 48 || (supported[0] == 48 && supported[1] > 3) ||
-             (supported[0] == 48 && supported[1] == 3 && supported[2] >= 0))
-        var metrics: [String: Int] = ["supported": supportedOK ? 1 : 0, "thermal": process.thermalState.rawValue,
+        var metrics: [String: Int] = ["supported": app == "48.3.0" ? 1 : 0, "thermal": process.thermalState.rawValue,
                        "lowPower": process.isLowPowerModeEnabled ? 1 : 0, "seconds": (stats["seconds"] as? NSNumber)?.intValue ?? 0,
                        "width": Int(screen.bounds.width), "height": Int(screen.bounds.height),
                        "scale": Int(screen.scale), "reduceMotion": UIAccessibility.isReduceMotionEnabled ? 1 : 0,

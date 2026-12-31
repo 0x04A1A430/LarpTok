@@ -175,33 +175,14 @@ static void stretchDescription(UIView *root) {
     }
 }
 
-static char stretchScheduledKey;
-
-// Mutating labels and invalidating intrinsic size synchronously from
-// layoutSubviews can re-enter Auto Layout in a loop during feed startup.
-static void scheduleDescriptionStretch(UIView *view) {
-    if (![view isKindOfClass:UIView.class] || !view.window || !NSThread.isMainThread) return;
-    if (objc_getAssociatedObject(view, &stretchScheduledKey)) return;
-    objc_setAssociatedObject(view, &stretchScheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weak = view;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIView *target = weak;
-        if (!target) return;
-        objc_setAssociatedObject(target, &stretchScheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        @try {
-            stretchDescription(target);
-        } @catch (__unused NSException *error) {}
-    });
-}
-
 static void bindDescriptionStretch(void) {
     for (NSString *name in @[@"AWEPlayInteractionDescriptionElement", @"AWEPlayInteractionDescriptionLabel",
                              @"AWEPlayInteractionDescriptionTailLabel"]) {
         Class cls = NSClassFromString(name);
         if (!cls) continue;
-        LTAfter(name, @"layoutSubviews", ^(UIView *view) { scheduleDescriptionStretch(view); });
+        LTAfter(name, @"layoutSubviews", ^(UIView *view) { stretchDescription(view); });
         LTAfter(name, @"didMoveToWindow", ^(UIView *view) {
-            if (view.window) scheduleDescriptionStretch(view);
+            if (view.window) stretchDescription(view);
         });
     }
 }

@@ -6,7 +6,6 @@
 #import "Rules.h"
 #import "Locations.h"
 #import "PostSignals.h"
-#import "../API/Version.h"
 #import "Removed.h"
 #import "../Post/SoundBlock.h"
 extern void LTRecord(NSString *key, NSInteger delta);
@@ -570,9 +569,7 @@ static void installProfileAds(Class cls) {
 void LTInstallFeed(void) {
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     static BOOL installed;
-    if (![version isKindOfClass:NSString.class] ||
-        !LTAtLeastVersion(version.UTF8String, "48.3.0") ||
-        installed || !NSClassFromString(@"AWEAwemeModel")) return;
+    if (![version isEqualToString:@"48.3.0"] || installed || !NSClassFromString(@"AWEAwemeModel")) return;
     installed = YES;
     LTRegisterFeedLocations(NSUserDefaults.standardUserDefaults);
     observeRuleChanges();
