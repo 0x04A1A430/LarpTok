@@ -1,5 +1,4 @@
 #import "Runtime.h"
-#import "API/Version.h"
 #import "Runtime/Host.h"
 #import "Runtime/Launch.h"
 
@@ -307,28 +306,24 @@ static void LTLaunchModAuthorized(void) {
     LTInstallFeed();
     LTInstallUpdates();
     LTInstallDeveloperMenu();
-    NSString *tiktokVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if ([tiktokVersion isKindOfClass:NSString.class] &&
-        LTAtLeastVersion(tiktokVersion.UTF8String, "48.3.0")) {
-        [NSUserDefaults.standardUserDefaults registerDefaults:@{
-            @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
-            @"larptok.tabs.inboxDot": @YES, @"larptok.hide.userSuggestions": @YES,
-            @"larptok.hide.interestFeedback": @YES,
-            @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
-        }];
-        LTInstallRegion();
-        LTInstallTako();
-        LTInstallCaptionLabels();
-        LTInstallTopTabs();
-        LTInstallInboxDot();
-        LTInstallLimit();
-        LTInstallProfileLocks();
-        LTInstallStories();
-        LTInstallChatLocks();
-        LTInstallReceipts();
-        LTInstallAccountRow();
-        planLaunch();
-    }
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{
+        @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
+        @"larptok.tabs.inboxDot": @YES, @"larptok.hide.userSuggestions": @YES,
+        @"larptok.hide.interestFeedback": @YES,
+        @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
+    }];
+    LTInstallRegion();
+    LTInstallTako();
+    LTInstallCaptionLabels();
+    LTInstallTopTabs();
+    LTInstallInboxDot();
+    LTInstallLimit();
+    LTInstallProfileLocks();
+    LTInstallStories();
+    LTInstallChatLocks();
+    LTInstallReceipts();
+    LTInstallAccountRow();
+    planLaunch();
     [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             LTAttach(note.object);
