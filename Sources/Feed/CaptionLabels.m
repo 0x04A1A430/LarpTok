@@ -195,7 +195,7 @@ static void scheduleDescriptionStretch(UIView *view) {
     });
 }
 
-static void bindDescriptionStretch(void) {
+static void __attribute__((unused)) bindDescriptionStretch(void) {
     for (NSString *name in @[@"AWEPlayInteractionDescriptionElement", @"AWEPlayInteractionDescriptionLabel",
                              @"AWEPlayInteractionDescriptionTailLabel"]) {
         Class cls = NSClassFromString(name);

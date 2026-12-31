@@ -160,7 +160,7 @@ static void scheduleCollaboratorHiding(id owner) {
     });
 }
 
-static void bindCollaboratorHiding(void) {
+static void __attribute__((unused)) bindCollaboratorHiding(void) {
     for (NSString *name in @[@"AWEPlayInteractionAuthorElement", @"AWEPlayInteractionDescriptionElement"]) {
         for (NSString *event in @[@"componentViewDidLoad", @"containerWillDisplay", @"mountStateDidUpdate",
                                   @"didMoveToWindow"])
