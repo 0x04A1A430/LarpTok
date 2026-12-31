@@ -105,8 +105,12 @@ static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSU
             id value = LTObject(object, name);
             NSInteger valueIndex = NSNotFound;
             if ([value isKindOfClass:NSNumber.class]) valueIndex = [(NSNumber *)value integerValue];
-            else if ([value isKindOfClass:NSIndexPath.class]) valueIndex = [(NSIndexPath *)value item] >= 0 ?
-                [(NSIndexPath *)value item] : [(NSIndexPath *)value row];
+            else if ([value isKindOfClass:NSIndexPath.class]) {
+                id item = [value respondsToSelector:NSSelectorFromString(@"item")] ? [value valueForKey:@"item"] : nil;
+                id row = [value respondsToSelector:NSSelectorFromString(@"row")] ? [value valueForKey:@"row"] : nil;
+                if ([item isKindOfClass:NSNumber.class] && [item integerValue] >= 0) valueIndex = [item integerValue];
+                else if ([row isKindOfClass:NSNumber.class]) valueIndex = [row integerValue];
+            }
             else if ([value isKindOfClass:NSString.class]) valueIndex = [(NSString *)value integerValue];
             if (valueIndex != NSNotFound && valueIndex >= 0 && (NSUInteger)valueIndex < all.count) {
                 selected = (NSUInteger)valueIndex;
@@ -114,6 +118,8 @@ static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSU
             }
         }
         if (selected != NSNotFound) break;
+#if __has_include(<UIKit/UIKit.h>)
+#import <UIKit/UIKit.h>
         if ([object isKindOfClass:UIViewController.class]) {
             UIViewController *vc = object;
             for (UIView *view in vc.viewIfLoaded.subviews) [pending addObject:view];
@@ -145,6 +151,7 @@ static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSU
                 if (page >= 0 && (NSUInteger)page < all.count) selected = (NSUInteger)page;
             }
         }
+#endif
         if (pending.count < 64) {
             for (Class cls = object_getClass(object); cls && cls != NSObject.class; cls = class_getSuperclass(cls)) {
                 unsigned int count = 0;
