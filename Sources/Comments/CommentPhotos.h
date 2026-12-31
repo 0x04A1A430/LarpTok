@@ -108,7 +108,7 @@ static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSU
         NSUInteger depth = viewDepths[head].unsignedIntegerValue;
         if ([view isKindOfClass:UICollectionView.class]) {
             UICollectionView *collection = (UICollectionView *)view;
-            CGFloat mid = CGRectGetMidX(collection.contentOffset) + CGRectGetWidth(collection.bounds) / 2;
+            CGFloat mid = collection.contentOffset.x + CGRectGetWidth(collection.bounds) / 2;
             for (NSIndexPath *path in collection.indexPathsForVisibleItems) {
                 if ((NSUInteger)path.item >= all.count) continue;
                 CGRect frame = [collection layoutAttributesForItemAtIndexPath:path].frame;

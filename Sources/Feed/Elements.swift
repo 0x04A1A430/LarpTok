@@ -223,8 +223,7 @@ enum LTElements {
                 LTOption("hide.tabs", t("Скрыть всю строку", "Hide the entire row")),
                 LTOption("hide.communityTab", t("Скрыть «Сообщество»", "Hide Community")),
                 LTOption("hide.followingTab", t("Скрыть «Подписки»", "Hide Following")),
-                LTOption("hide.forYouTab", t("Скрыть «Рекомендации»", "Hide For You")),
-                LTOption("display.lockFeedSwipe", t("Отключить свайп между лентами", "Disable swiping between feeds"))
+                LTOption("hide.forYouTab", t("Скрыть «Рекомендации»", "Hide For You"))
             ]),
             .options("chrome", t("Навигация и плеер", "Navigation and player"), [
                 LTOption("hide.live", t("Кнопка LIVE", "Live button")),

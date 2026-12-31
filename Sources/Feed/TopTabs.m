@@ -2,7 +2,6 @@
 #import "TopTabs.h"
 
 static LTTopTabs mask;
-static BOOL lockSwipe;
 static NSHashTable<UIViewController *> *feeds;
 static NSMapTable<UIView *, UIViewController *> *owners;
 static char suppressed;
@@ -11,7 +10,6 @@ static void readTabs(void) {
     mask = (LTEnabled(@"hide.communityTab") ? LTTopCommunity : 0) |
            (LTEnabled(@"hide.followingTab") ? LTTopFollowing : 0) |
            (LTEnabled(@"hide.forYouTab") ? LTTopForYou : 0);
-    lockSwipe = YES;
 }
 
 static void hidePart(UIView *view, BOOL hide) {
@@ -108,7 +106,7 @@ void LTInstallTopTabs(void) {
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *key = note.object;
             if (![key isEqual:@"hide.communityTab"] && ![key isEqual:@"hide.followingTab"] &&
-                ![key isEqual:@"hide.forYouTab"] && ![key isEqual:@"display.lockFeedSwipe"]) return;
+                ![key isEqual:@"hide.forYouTab"]) return;
             LTTopTabs previous = mask;
             readTabs();
             if (mask == previous) return;
