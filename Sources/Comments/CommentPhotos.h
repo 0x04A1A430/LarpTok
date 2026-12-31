@@ -141,61 +141,22 @@ static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSU
         }
     }
 #endif
-    if (selected == NSNotFound) {
-        NSMutableArray *pending = [NSMutableArray arrayWithObject:controller ?: NSNull.null];
-        NSMutableSet *seen = [NSMutableSet set];
-        NSArray<NSString *> *indexGetters = @[@"currentIndex", @"currentImageIndex", @"currentPage",
-            @"pageIndex", @"currentPhotoIndex", @"selectedIndexPath"];
-        for (NSUInteger head = 0; head < pending.count && head < 120 && selected == NSNotFound; head++) {
-            id object = pending[head];
-            if (!object || [object isKindOfClass:NSNull.class] ||
-                [object isKindOfClass:NSString.class] || [object isKindOfClass:NSNumber.class]) continue;
-            NSNumber *ident = @((uintptr_t)(__bridge void *)object);
-            if ([seen containsObject:ident]) continue;
-            [seen addObject:ident];
-            for (NSString *name in indexGetters) {
-                id value = LTObject(object, name);
-                NSInteger valueIndex = NSNotFound;
-                if ([value isKindOfClass:NSNumber.class]) valueIndex = [(NSNumber *)value integerValue];
-                else if ([value isKindOfClass:NSIndexPath.class]) {
-                    id item = [value respondsToSelector:NSSelectorFromString(@"item")] ? [value valueForKey:@"item"] : nil;
-                    id row = [value respondsToSelector:NSSelectorFromString(@"row")] ? [value valueForKey:@"row"] : nil;
-                    if ([item isKindOfClass:NSNumber.class] && [item integerValue] >= 0) valueIndex = [item integerValue];
-                    else if ([row isKindOfClass:NSNumber.class]) valueIndex = [row integerValue];
-                }
-                if (valueIndex != NSNotFound && valueIndex >= 0 && (NSUInteger)valueIndex < all.count) {
-                    selected = (NSUInteger)valueIndex; break;
-                }
+    if (selected == NSNotFound && controller) {
+        for (NSString *name in @[@"currentIndex", @"currentImageIndex", @"currentPage",
+                                 @"pageIndex", @"currentPhotoIndex", @"selectedIndexPath"]) {
+            id value = LTObject(controller, name);
+            NSInteger valueIndex = NSNotFound;
+            if ([value isKindOfClass:NSNumber.class]) valueIndex = [(NSNumber *)value integerValue];
+            else if ([value isKindOfClass:NSIndexPath.class]) {
+                id item = [value respondsToSelector:NSSelectorFromString(@"item")] ? [value valueForKey:@"item"] : nil;
+                id row = [value respondsToSelector:NSSelectorFromString(@"row")] ? [value valueForKey:@"row"] : nil;
+                if ([item isKindOfClass:NSNumber.class] && [item integerValue] >= 0) valueIndex = [item integerValue];
+                else if ([row isKindOfClass:NSNumber.class]) valueIndex = [row integerValue];
             }
-            if (selected != NSNotFound) break;
-            NSMutableArray *children = [NSMutableArray array];
-            for (Class cls = object_getClass(object); cls && cls != NSObject.class; cls = class_getSuperclass(cls)) {
-                unsigned int count = 0;
-                Ivar *ivars = class_copyIvarList(cls, &count);
-                for (unsigned int i = 0; i < count && children.count < 48; i++) {
-                    const char *raw = ivar_getName(ivars[i]);
-                    const char *encoding = ivar_getTypeEncoding(ivars[i]);
-                    if (!raw || !encoding || encoding[0] != '@') continue;
-                    NSString *name = [NSString stringWithUTF8String:raw].lowercaseString;
-                    id child = object_getIvar(object, ivars[i]);
-                    if (!child || child == object || [child isKindOfClass:NSNull.class]) continue;
-                    if ([name containsString:@"index"] || [name containsString:@"page"] ||
-                        [name containsString:@"current"] || [name containsString:@"selected"]) {
-                        if ([child isKindOfClass:NSNumber.class]) {
-                            NSInteger value = [child integerValue];
-                            if (value >= 0 && (NSUInteger)value < all.count &&
-                                ![name containsString:@"count"] && ![name containsString:@"total"]) {
-                                selected = (NSUInteger)value; break;
-                            }
-                        }
-                    }
-                    if (![child isKindOfClass:NSString.class] && ![child isKindOfClass:NSNumber.class])
-                        [children addObject:child];
-                }
-                free(ivars);
+            if (valueIndex != NSNotFound && valueIndex >= 0 && (NSUInteger)valueIndex < all.count) {
+                selected = (NSUInteger)valueIndex;
+                break;
             }
-            if (selected != NSNotFound) break;
-            for (id child in children) if (pending.count < 120) [pending addObject:child];
         }
     }
     if (selected == NSNotFound) selected = 0;

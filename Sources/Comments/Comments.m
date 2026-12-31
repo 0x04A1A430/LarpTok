@@ -246,6 +246,12 @@ static void flagForCell(id cell) {
 static NSHashTable<UIView *> *panels;
 static char blurKey, backgroundBoundsKey, backgroundModeKey, backgroundPercentKey;
 
+static CGFloat safeColorAlpha(UIColor *color) {
+    if (![color isKindOfClass:UIColor.class]) return 0;
+    CGColorRef cg = color.CGColor;
+    return cg ? CGColorGetAlpha(cg) : 0;
+}
+
 static UIVisualEffectView *ensureBlur(UIView *view) {
     UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
     if (!blur || blur.superview != view) {
@@ -289,11 +295,11 @@ static void applySurface(UIView *view) {
     }
     if (!prior) {
         prior = view.backgroundColor;
-        if (!prior || CGColorGetAlpha(prior.CGColor) < 0.6) return;
+        if (!prior || safeColorAlpha(prior) < 0.6) return;
         objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
-    CGFloat alpha = CGColorGetAlpha(prior.CGColor) * (1 - MIN(100, MAX(0, percent)) / 100.0);
+    CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
     UIVisualEffectView *blur = ensureBlur(view);
@@ -307,7 +313,7 @@ static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
     if ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class] ||
         [view isKindOfClass:UIImageView.class]) return;
     UIColor *color = view.backgroundColor;
-    CGFloat alpha = color ? CGColorGetAlpha(color.CGColor) : 0;
+    CGFloat alpha = safeColorAlpha(color);
     CGRect rect = [view convertRect:view.bounds toView:root];
     NSString *name = NSStringFromClass(view.class) ?: @"";
     BOOL keyword = [name containsString:@"Background"] || [name containsString:@"Panel"] ||
@@ -398,11 +404,11 @@ static void clearAncestorColor(UIView *view) {
     }
     if (!prior) {
         prior = view.backgroundColor;
-        if (!prior || CGColorGetAlpha(prior.CGColor) < 0.6) return;
+        if (!prior || safeColorAlpha(prior) < 0.6) return;
         objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
-    CGFloat alpha = CGColorGetAlpha(prior.CGColor) * (1 - MIN(100, MAX(0, percent)) / 100.0);
+    CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
     objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -615,14 +621,18 @@ void LTInstallComments(void) {
     installDetailPhotoButton();
     LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
-        UIView *root = LTObject(controller, @"viewIfLoaded");
-        background(root);
-        hideCommentFeedback(root);
+        @try {
+            UIView *root = LTObject(controller, @"viewIfLoaded");
+            background(root);
+            hideCommentFeedback(root);
+        } @catch (__unused NSException *error) {}
     });
     LTAfter(@"TTKCommentAdaptiveContainerViewController", @"viewDidLayoutSubviews", ^(id controller) {
-        UIView *root = LTObject(controller, @"contentView");
-        background(root);
-        hideCommentFeedback(root);
+        @try {
+            UIView *root = LTObject(controller, @"contentView");
+            background(root);
+            hideCommentFeedback(root);
+        } @catch (__unused NSException *error) {}
     });
     Class cls = NSClassFromString(@"AWECommentEmoticonsBarPresenter");
     SEL sel = NSSelectorFromString(@"shouldShowMultiEmoji");
