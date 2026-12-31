@@ -41,8 +41,7 @@ static inline BOOL LTInstallCommentMotion(Class cls, BOOL (^keepVideo)(void)) {
     if (LTTakeVideoHook(cls, move)) {
         void (*original)(id, SEL, double, double, double) = (void *)method_getImplementation(method);
         IMP hook = imp_implementationWithBlock(^(id owner, double duration, double from, double to) {
-            if (keepVideo()) original(owner, move, 0, from, from);
-            else original(owner, move, duration, from, to);
+            if (!keepVideo()) original(owner, move, duration, from, to);
         });
         class_replaceMethod(cls, move, hook, method_getTypeEncoding(method));
     }
@@ -75,25 +74,9 @@ static inline BOOL LTCommentOwnsMethod(Class cls, SEL sel) {
 // selectors instead of only two fixed class names.
 static inline void LTScanCommentVideoHooks(BOOL (^keepVideo)(void)) {
     if (!keepVideo) return;
-    // Scanning every loaded class is expensive; run it once, not on each sheet layout.
-    static BOOL scanned;
-    if (scanned) return;
-    scanned = YES;
-    SEL shrink = NSSelectorFromString(@"shouldShrinkInComment");
-    SEL move = NSSelectorFromString(@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:");
-    SEL refit = NSSelectorFromString(@"p_containerResizeRefitsVideoShrink");
-    int count = objc_getClassList(NULL, 0);
-    if (count <= 0) return;
-    Class *classes = (__unsafe_unretained Class *)calloc((size_t)count, sizeof(Class));
-    if (!classes) return;
-    count = objc_getClassList(classes, count);
-    for (int i = 0; i < count; i++) {
-        Class cls = classes[i];
-        if (class_isMetaClass(cls)) continue;
-        if (LTCommentOwnsMethod(cls, shrink)) LTGateCommentShrink(cls, @"shouldShrinkInComment", keepVideo);
-        if (LTCommentOwnsMethod(cls, move)) LTInstallCommentMotion(cls, keepVideo);
-        else if (LTCommentOwnsMethod(cls, refit))
-            LTGateCommentShrink(cls, @"p_containerResizeRefitsVideoShrink", keepVideo);
-    }
-    free(classes);
+    // Hook only the known owners; scanning every loaded class stalls the first sheet layout.
+    Class manager = NSClassFromString(@"TTKPlayInteractionVideoTransformManager");
+    Class arch = NSClassFromString(@"TTKCommentArchViewComponent");
+    if (manager) LTGateCommentShrink(manager, @"shouldShrinkInComment", keepVideo);
+    if (arch) LTInstallCommentMotion(arch, keepVideo);
 }

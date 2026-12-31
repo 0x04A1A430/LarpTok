@@ -3,9 +3,8 @@
 
 static UIColor *heartColor;
 static NSHashTable<UIImageView *> *icons;
-static NSHashTable<UILabel *> *counts;
 static NSSet<NSString *> *containers;
-static char redKey, originalKey, appliedKey, originalTextColorKey;
+static char redKey, originalKey, appliedKey;
 
 // Only inspect small bitmaps under like controls. A recycled white outline
 // must stay white even when the previous item in that cell was liked.
@@ -54,21 +53,9 @@ static void paint(UIImageView *icon, BOOL refresh) {
     if (current != (mapped ?: source)) icon.image = mapped ?: source;
 }
 
-static void paintCount(UILabel *label) {
-    if (!label || !heartColor) return;
-    UIColor *saved = objc_getAssociatedObject(label, &originalTextColorKey);
-    if (!saved) {
-        saved = label.textColor ?: UIColor.secondaryLabelColor;
-        objc_setAssociatedObject(label, &originalTextColorKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [counts addObject:label];
-    }
-    if (![label.textColor isEqual:heartColor]) label.textColor = heartColor;
-}
-
 static void visit(UIView *root, unsigned depth) {
     if (!heartColor || ![root isKindOfClass:UIView.class]) return;
     if ([root isKindOfClass:UIImageView.class]) paint((UIImageView *)root, NO);
-    if ([root isKindOfClass:UILabel.class]) paintCount((UILabel *)root);
     if (depth) for (UIView *child in root.subviews) visit(child, depth - 1);
 }
 
@@ -97,7 +84,6 @@ static UIView *findLikeControl(UIView *root, unsigned depth) {
 
 static void installLikeViews(void) {
     icons = [NSHashTable weakObjectsHashTable];
-    counts = [NSHashTable weakObjectsHashTable];
     containers = [NSSet setWithArray:@[
         @"_TtC24TikTokFeedInteractionBiz23PlayInteractionLikeView",
         @"TTKStoryLikeButton", @"TTKCommentInteractionLikeView",
@@ -143,11 +129,4 @@ void LTRefreshHearts(UIColor *color) {
     heartColor = color;
     if (color && !icons) installLikeViews();
     for (UIImageView *icon in icons.allObjects) paint(icon, YES);
-    for (UILabel *label in counts.allObjects) {
-        UIColor *saved = objc_getAssociatedObject(label, &originalTextColorKey);
-        if (saved) {
-            label.textColor = color ?: saved;
-            if (!color) objc_setAssociatedObject(label, &originalTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-    }
 }

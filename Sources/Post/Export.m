@@ -24,6 +24,7 @@
 @property(nonatomic) BOOL cancelled;
 @property(nonatomic) NSInteger failureCode;
 @property(nonatomic) BOOL verifyHD;
+@property(nonatomic) BOOL suppressShare;
 @property(nonatomic, copy) NSString *failureReason;
 @end
 
@@ -109,7 +110,7 @@
             LTRecord(@"media.photos", self.files.count);
             // Share only after Photos has actually accepted the media, so the
             // sheet never appears ahead of the saved file.
-            if (LTEnabled(@"media.share")) [self share];
+            if (!self.suppressShare && LTEnabled(@"media.share")) [self share];
             else [self cleanup];
             return;
         }
@@ -286,8 +287,8 @@
 }
 @end
 
-static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type,
-                        dispatch_block_t shown, NSArray<NSURL *> *mirrors, NSInteger minimumResolution) {
+static void startExportEx(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type,
+                          dispatch_block_t shown, NSArray<NSURL *> *mirrors, NSInteger minimumResolution, BOOL silent) {
     if (!urls.count || !presenter.viewIfLoaded.window) return;
     LTRecord(@"media.export", 1);
     LTExport *job = [LTExport new];
@@ -299,18 +300,23 @@ static void startExport(UIViewController *presenter, NSArray<NSURL *> *urls, NSS
     job.baseName = name;
     job.verifyHD = type == LTHD;
     job.type = job.verifyHD ? LTVideo : type;
+    job.suppressShare = silent;
     [job start];
 }
 
 void LTExportFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type) {
-    startExport(presenter, urls, name, type, nil, nil, type == LTHD ? 720 : 0);
+    startExportEx(presenter, urls, name, type, nil, nil, type == LTHD ? 720 : 0, NO);
+}
+
+void LTExportFilesSilent(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type) {
+    startExportEx(presenter, urls, name, type, nil, nil, type == LTHD ? 720 : 0, YES);
 }
 
 void LTExportVideo(UIViewController *presenter, NSArray<NSURL *> *mirrors, NSString *name, NSInteger minimumResolution) {
     if (!mirrors.count) return;
-    startExport(presenter, @[mirrors.firstObject], name, minimumResolution ? LTHD : LTVideo, nil, mirrors, minimumResolution);
+    startExportEx(presenter, @[mirrors.firstObject], name, minimumResolution ? LTHD : LTVideo, nil, mirrors, minimumResolution, NO);
 }
 
 void LTPreviewFiles(UIViewController *presenter, NSArray<NSURL *> *urls, NSString *name, LTMediaType type, dispatch_block_t shown) {
-    if (shown) startExport(presenter, urls, name, type, shown, nil, type == LTHD ? 720 : 0);
+    if (shown) startExportEx(presenter, urls, name, type, shown, nil, type == LTHD ? 720 : 0, NO);
 }

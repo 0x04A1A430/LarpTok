@@ -10,6 +10,7 @@
 #import "../Post/Formats.h"
 
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
+extern void LTExportFilesSilent(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
 static char stickerKey, stickerTapKey;
 static BOOL showStickers, showPhotos, showFlags, styleEnabled;
@@ -93,10 +94,10 @@ static void updateDetailButton(UIViewController *controller, BOOL rescan) {
     UIView *view = controller.viewIfLoaded;
     if (![view isKindOfClass:UIView.class]) return;
     [detailControllers addObject:controller];
-    NSArray<NSURL *> *urls = objc_getAssociatedObject(view, &detailPhotosKey);
+    NSArray<NSURL *> *urls = objc_getAssociatedObject(controller, &detailPhotosKey);
     if (rescan || !urls.count) {
         urls = LTCommentPhotoURLsInObject(controller);
-        if (urls.count) objc_setAssociatedObject(view, &detailPhotosKey, urls, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(controller, &detailPhotosKey, urls.count ? urls : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     UIButton *button = objc_getAssociatedObject(view, &detailButtonKey);
     CGRect safe = view.safeAreaLayoutGuide.layoutFrame;
@@ -114,11 +115,11 @@ static void updateDetailButton(UIViewController *controller, BOOL rescan) {
                 if (!host || !host.window.isKeyWindow || sender.hidden || sender.superview != host ||
                     !LTEnabled(@"comments.photo")) return;
                 NSArray<NSURL *> *all = LTCommentPhotoURLsInObject(owner);
-                if (!all.count) all = objc_getAssociatedObject(host, &detailPhotosKey);
+                if (!all.count) all = objc_getAssociatedObject(owner, &detailPhotosKey);
                 NSArray<NSURL *> *current = LTCommentCurrentPhoto(owner, all);
                 if (!current.count) { [host setNeedsLayout]; return; }
                 LTRecord(@"comments.photo", 1);
-                LTExportFiles(LTTopController(host.window), current, @"Comment", LTImage);
+                LTExportFilesSilent(LTTopController(host.window), current, @"Comment", LTImage);
             }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
         LTStyleDownloadButton(button);
@@ -356,12 +357,73 @@ static UIView *commentsSheetSurface(UIView *root) {
     return nil;
 }
 
+static char sheetSurfaceKey;
+
+static void hideCommentFeedback(UIView *root) {
+    if (![root isKindOfClass:UIView.class] || !root.window) return;
+    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
+    NSMutableArray<NSNumber *> *depths = [NSMutableArray arrayWithObject:@0];
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 260) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        NSUInteger depth = depths.firstObject.unsignedIntegerValue;
+        [depths removeObjectAtIndex:0];
+        NSString *text = nil;
+        if ([view isKindOfClass:UILabel.class]) text = ((UILabel *)view).text;
+        else if ([view isKindOfClass:UIButton.class]) text = [((UIButton *)view) titleForState:UIControlStateNormal];
+        if (text.length && ([text containsString:@"feel about these comments"] ||
+                            [text containsString:@"How do you feel about these comments"] ||
+                            [text containsString:@"как вы относитесь к этим комментариям"])) {
+            UIView *target = view;
+            for (int i = 0; i < 3 && target.superview && target.superview != root; i++) target = target.superview;
+            if (!target.hidden) { target.hidden = YES; target.alpha = 0; }
+        }
+        if (depth >= 8) continue;
+        for (UIView *child in view.subviews) {
+            if (pending.count >= 260) break;
+            [pending addObject:child]; [depths addObject:@(depth + 1)];
+        }
+    }
+}
+
+static void clearAncestorColor(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    UIColor *prior = objc_getAssociatedObject(view, &colorKey);
+    UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
+    if (prior && ![applied isEqual:view.backgroundColor]) {
+        objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        prior = nil;
+    }
+    if (!prior) {
+        prior = view.backgroundColor;
+        if (!prior || CGColorGetAlpha(prior.CGColor) < 0.6) return;
+        objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
+    CGFloat alpha = CGColorGetAlpha(prior.CGColor) * (1 - MIN(100, MAX(0, percent)) / 100.0);
+    UIColor *color = [prior colorWithAlphaComponent:alpha];
+    if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
+    objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void background(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
-    UIView *surface = commentsSheetSurface(view);
+    UIView *surface = objc_getAssociatedObject(view, &sheetSurfaceKey);
+    if (![surface isKindOfClass:UIView.class] || !surface.window)
+        surface = commentsSheetSurface(view);
+    if (![surface isKindOfClass:UIView.class]) return;
+    if (surface != objc_getAssociatedObject(view, &sheetSurfaceKey))
+        objc_setAssociatedObject(view, &sheetSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     // Never put the blur over the full-screen root: that covers the video too.
-    if (!surface) return;
     [panels addObject:surface];
+    // Ancestors between the sheet and its list are often opaque too; clear them
+    // so the blur actually samples the video instead of a flat dark container.
+    if (LTEnabled(@"comments.transparent")) {
+        for (UIView *node = surface.superview; node && node != view; node = node.superview)
+            clearAncestorColor(node);
+    }
     BOOL transparent = LTEnabled(@"comments.transparent");
     NSNumber *percent = @([NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"]);
     NSValue *bounds = [NSValue valueWithCGRect:surface.bounds];
@@ -483,7 +545,8 @@ void LTInstallComments(void) {
         else [inputBars removeObject:bar];
     });
     [NSUserDefaults.standardUserDefaults registerDefaults:@{
-        @"larptok.comments.transparency": @38, @"larptok.comments.keepVideo": @YES
+        @"larptok.comments.transparency": @38, @"larptok.comments.keepVideo": @YES,
+        @"larptok.comments.transparent": @YES
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -552,11 +615,14 @@ void LTInstallComments(void) {
     installDetailPhotoButton();
     LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
-        LTScanCommentVideoHooks(^BOOL{ return LTEnabled(@"comments.keepVideo"); });
-        background(LTObject(controller, @"viewIfLoaded"));
+        UIView *root = LTObject(controller, @"viewIfLoaded");
+        background(root);
+        hideCommentFeedback(root);
     });
     LTAfter(@"TTKCommentAdaptiveContainerViewController", @"viewDidLayoutSubviews", ^(id controller) {
-        background(LTObject(controller, @"contentView"));
+        UIView *root = LTObject(controller, @"contentView");
+        background(root);
+        hideCommentFeedback(root);
     });
     Class cls = NSClassFromString(@"AWECommentEmoticonsBarPresenter");
     SEL sel = NSSelectorFromString(@"shouldShowMultiEmoji");

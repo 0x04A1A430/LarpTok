@@ -266,8 +266,26 @@ static void detachTranslation(UITableViewCell *cell) {
     objc_setAssociatedObject(cell, &translatedStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static BOOL nativeTranslationPresent(UITableViewCell *cell) {
+    if (LTNativeTranslationAvailable(cell)) return YES;
+    for (NSString *key in @[@"translateButton", @"translateNewLineButton", @"audioTranslateButton"]) {
+        UIView *view = LTObject(cell, key);
+        if ([view isKindOfClass:UIView.class] && [view isDescendantOfView:cell] &&
+            !view.hidden && view.alpha > 0.01 && CGRectGetWidth(view.bounds) > 0) return YES;
+    }
+    return NO;
+}
+
 static void updateTranslation(UITableViewCell *cell) {
     if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
+    // When TikTok already renders its own translate control, keep it and drop ours.
+    if (nativeTranslationPresent(cell)) {
+        maskNative(cell, NO);
+        setShortcut(cell, NO);
+        UIButton *custom = objc_getAssociatedObject(cell, &translationKey);
+        if (custom.superview) [custom removeFromSuperview];
+        return;
+    }
     BOOL bridge = LTCommentTranslationSource(cell).length > 0;
     if (!bridge) {
         detachTranslation(cell);
