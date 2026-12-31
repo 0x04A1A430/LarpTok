@@ -260,7 +260,7 @@ static void updateTranslation(UITableViewCell *cell) {
 }
 
 BOOL LTInstallSystemCommentTranslation(Class cls) {
-    if (@available(iOS 17.4, *)) {
+    if (@available(iOS 18.0, *)) {
         Class bridge = NSClassFromString(@"LTCommentTranslationPresenter");
         if ([bridge respondsToSelector:@selector(translateText:from:completion:)]) presenter = bridge;
     }
