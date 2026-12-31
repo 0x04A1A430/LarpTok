@@ -116,6 +116,41 @@ static void bindFeedExtras(void) {
         bind(name, @"layoutSubviews", nil, @"hide.gestureHints");
 }
 
+static BOOL collaboratorClass(NSString *name) {
+    NSString *lower = name.lowercaseString;
+    for (NSString *word in @[@"collab", @"coauthor", @"cocreator", @"contributor", @"avatarstack", @"creatorstack"]) {
+        if ([lower containsString:word]) return YES;
+    }
+    return NO;
+}
+
+static void hideCollaborators(UIView *root) {
+    if (![root isKindOfClass:UIView.class] || !root.window) return;
+    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 180) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        if (view != root && collaboratorClass(NSStringFromClass(view.class) ?: @"")) {
+            if (!view.hidden) view.hidden = YES;
+            continue;
+        }
+        if (pending.count < 120) [pending addObjectsFromArray:view.subviews];
+    }
+}
+
+static void bindCollaboratorHiding(void) {
+    LTAfter(@"AWEPlayInteractionAuthorElement", @"containerWillDisplay", ^(id owner) {
+        hideCollaborators(LTObject(owner, @"viewIfLoaded"));
+    });
+    for (NSString *name in @[@"AWEPlayInteractionAuthorElement", @"AWEPlayInteractionDescriptionElement",
+                             @"TTKAwemeListCollectionViewCell"]) {
+        LTAfter(name, @"layoutSubviews", ^(id owner) {
+            hideCollaborators(LTObject(owner, @"viewIfLoaded") ?: owner);
+        });
+    }
+}
+
 static void toggleOverlay(BOOL hidden) {
     collapsed = hidden;
     for (NSString *key in observed) {
@@ -348,6 +383,7 @@ void LTInstallElements(void) {
     enabledKeys = [NSMutableSet set];
     bindReportButton();
     bindFeedExtras();
+    bindCollaboratorHiding();
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     Class music = NSClassFromString(@"AWEPlayInteractionMusicView");
     SEL disabled = NSSelectorFromString(@"disableAnimation");
