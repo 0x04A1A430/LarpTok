@@ -108,6 +108,41 @@ static inline NSString *LTStreakMuteKey(NSString *account) {
     return [@"larptok.streak.mute." stringByAppendingString:account];
 }
 
+static inline NSString *LTStreakEntriesKey(NSString *account) {
+    return [@"larptok.streak.entries." stringByAppendingString:account];
+}
+
+// Titles and deadlines survive app restarts so the hub does not collapse to zero
+// until every chat is opened again. Locked and expired rows never persist.
+static inline NSMutableDictionary *LTLoadStreakEntries(NSUserDefaults *prefs, NSString *account, NSTimeInterval now) {
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    if (![account isKindOfClass:NSString.class] || !account.length || [account isEqual:@"0"] || !isfinite(now)) return result;
+    NSDictionary *stored = [prefs dictionaryForKey:LTStreakEntriesKey(account)];
+    if (![stored isKindOfClass:NSDictionary.class]) return result;
+    NSDictionary *locks = [prefs dictionaryForKey:LTChatKey];
+    for (NSString *chat in stored) {
+        NSDictionary *row = stored[chat];
+        if (![chat isKindOfClass:NSString.class] || !chat.length || chat.length > 256 ||
+            ![row isKindOfClass:NSDictionary.class]) continue;
+        NSString *title = row[@"title"];
+        NSString *peer = row[@"peer"];
+        NSTimeInterval start = [row[@"start"] doubleValue], end = [row[@"end"] doubleValue];
+        if (![title isKindOfClass:NSString.class] || !title.length || ![peer isKindOfClass:NSString.class] ||
+            !isfinite(start) || !isfinite(end) || end <= now || end - start > 86400 ||
+            LTNeedsChatLock(locks, chat)) continue;
+        result[chat] = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end),
+                         @"peer": peer.copy, @"start": @(start)};
+    }
+    return result;
+}
+
+static inline void LTSaveStreakEntries(NSUserDefaults *prefs, NSString *account, NSDictionary *entries) {
+    if (![account isKindOfClass:NSString.class] || !account.length || [account isEqual:@"0"]) return;
+    NSString *key = LTStreakEntriesKey(account);
+    if (entries.count) [prefs setObject:entries.copy forKey:key];
+    else [prefs removeObjectForKey:key];
+}
+
 static inline void LTStreakMute(NSUserDefaults *prefs, NSString *account, NSArray *rows, BOOL mute, NSTimeInterval now) {
     if (!account.length || [account isEqual:@"0"] || !isfinite(now)) return;
     NSString *key = LTStreakMuteKey(account);

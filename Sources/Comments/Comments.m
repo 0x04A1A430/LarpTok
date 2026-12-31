@@ -257,7 +257,7 @@ static UIVisualEffectView *ensureBlur(UIView *view) {
     if (!blur || blur.superview != view) {
         if (blur) [blur removeFromSuperview];
         blur = [[UIVisualEffectView alloc] initWithEffect:
-            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
         blur.userInteractionEnabled = NO;
         blur.accessibilityElementsHidden = YES;
         blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -268,7 +268,7 @@ static UIVisualEffectView *ensureBlur(UIView *view) {
     return blur;
 }
 
-static void applySurface(UIView *view) {
+static void applySurface(UIView *view, BOOL addBlur) {
     if (![view isKindOfClass:UIView.class]) return;
     UIColor *prior = objc_getAssociatedObject(view, &colorKey);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
@@ -302,8 +302,16 @@ static void applySurface(UIView *view) {
     CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
-    UIVisualEffectView *blur = ensureBlur(view);
-    if (!CGRectEqualToRect(blur.frame, view.bounds)) blur.frame = view.bounds;
+    if (addBlur) {
+        UIVisualEffectView *blur = ensureBlur(view);
+        if (!CGRectEqualToRect(blur.frame, view.bounds)) blur.frame = view.bounds;
+    } else {
+        UIVisualEffectView *old = objc_getAssociatedObject(view, &blurKey);
+        if (old) {
+            [old removeFromSuperview];
+            objc_setAssociatedObject(view, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
     if (![applied isEqual:color])
         objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -321,22 +329,22 @@ static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
                    [name containsString:@"Blur"] || [name containsString:@"InputBar"];
     BOOL surface = view == root || keyword ||
         (alpha >= 0.6 && root.bounds.size.width > 0 && rect.size.width >= root.bounds.size.width * 0.5);
-    if (surface) applySurface(view);
+    if (surface) applySurface(view, view == root);
     if ([view isKindOfClass:UITableView.class]) {
         UITableView *table = (UITableView *)view;
-        if ([table.backgroundView isKindOfClass:UIView.class]) applySurface(table.backgroundView);
+        if ([table.backgroundView isKindOfClass:UIView.class]) applySurface(table.backgroundView, NO);
         for (UITableViewCell *cell in table.visibleCells) {
-            applySurface(cell);
-            applySurface(cell.contentView);
+            applySurface(cell, NO);
+            applySurface(cell.contentView, NO);
         }
         return;
     }
     if ([view isKindOfClass:UICollectionView.class]) {
         UICollectionView *collection = (UICollectionView *)view;
-        if ([collection.backgroundView isKindOfClass:UIView.class]) applySurface(collection.backgroundView);
+        if ([collection.backgroundView isKindOfClass:UIView.class]) applySurface(collection.backgroundView, NO);
         for (UICollectionViewCell *cell in collection.visibleCells) {
-            applySurface(cell);
-            applySurface(cell.contentView);
+            applySurface(cell, NO);
+            applySurface(cell.contentView, NO);
         }
         return;
     }
@@ -357,7 +365,17 @@ static UIView *commentsSheetSurface(UIView *root) {
         [pending removeObjectAtIndex:0];
         if (([view isKindOfClass:UITableView.class] || [view isKindOfClass:UICollectionView.class] ||
              [view isKindOfClass:UIScrollView.class]) && !view.hidden && view.window &&
-            CGRectGetHeight(view.bounds) >= 80) return view;
+            CGRectGetHeight(view.bounds) >= 80) {
+            UIView *surface = view;
+            while (surface.superview && surface.superview != root) {
+                UIView *parent = surface.superview;
+                BOOL parentFullScreen = CGRectGetWidth(parent.bounds) >= fullWidth * 0.97 &&
+                                        CGRectGetHeight(parent.bounds) >= fullHeight * 0.97;
+                if (parentFullScreen) break;
+                surface = parent;
+            }
+            return surface;
+        }
         [pending addObjectsFromArray:view.subviews];
     }
     return nil;
@@ -551,7 +569,7 @@ void LTInstallComments(void) {
         else [inputBars removeObject:bar];
     });
     [NSUserDefaults.standardUserDefaults registerDefaults:@{
-        @"larptok.comments.transparency": @38, @"larptok.comments.keepVideo": @YES,
+        @"larptok.comments.transparency": @55, @"larptok.comments.keepVideo": @YES,
         @"larptok.comments.transparent": @YES
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
@@ -594,6 +612,12 @@ void LTInstallComments(void) {
         return YES;
     };
     BOOL installed = LTInstallVideoPosition(manager, keepVideo);
+    LTScanCommentVideoHooks(keepVideo);
+    for (NSNumber *delay in @[@0.5, @2.0]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            LTScanCommentVideoHooks(keepVideo);
+        });
+    }
     LTRecord(@"comments.keepVideo", installed ? 0 : -1);
     NSDictionary *guides = @{
         @"TTKCommentGuideComponent": @[@"shouldShowDoubleTapGestureGuide", @"p_shouldShowGestureGuide"],
@@ -625,6 +649,7 @@ void LTInstallComments(void) {
             UIView *root = LTObject(controller, @"viewIfLoaded");
             background(root);
             hideCommentFeedback(root);
+            LTScanCommentVideoHooks(keepVideo);
         } @catch (__unused NSException *error) {}
     });
     LTAfter(@"TTKCommentAdaptiveContainerViewController", @"viewDidLayoutSubviews", ^(id controller) {
@@ -632,6 +657,7 @@ void LTInstallComments(void) {
             UIView *root = LTObject(controller, @"contentView");
             background(root);
             hideCommentFeedback(root);
+            LTScanCommentVideoHooks(keepVideo);
         } @catch (__unused NSException *error) {}
     });
     Class cls = NSClassFromString(@"AWECommentEmoticonsBarPresenter");

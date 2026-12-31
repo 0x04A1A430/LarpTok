@@ -69,28 +69,23 @@ int main(void) {
         cell.isTranslatable = 1;
         assert(![cell shouldShowTranslateButton]);
         [prefs setBool:YES forKey:@"larptok.comments.translate"];
-        assert([cell shouldShowTranslateButton]);
-        assert(LTNativeTranslationAvailable(cell));
-        cell.newLine = 1;
-        assert(LTNativeTranslationAvailable(cell));
+        // Option on: TikTok native button is suppressed so only the custom one shows.
+        cell.nativeButton = 1;
         assert(![cell shouldShowTranslateButton]);
-        cell.newLine = 0;
+        cell.nativeAudio = 1;
+        assert(![cell shouldShowAudioTranslateButton]);
+        cell.nativeButton = 0;
+        cell.nativeAudio = 0;
         cell.isTranslateDNTMatched = 1;
         assert(![cell shouldShowTranslateButton]);
-        cell.nativeButton = 1;
-        assert([cell shouldShowTranslateButton]);
-        assert(!LTNativeTranslationAvailable(cell));
-        cell.nativeButton = 0;
+        cell.isTranslateDNTMatched = 0;
         cell.isTranslatable = 0;
         cell.commentASRTranslatbale = 1;
         cell.shouldShowAudioASRView = 1;
         cell.asrText = @"transcript";
-        assert(![cell shouldShowAudioTranslateButton]);
-        cell.isTranslateDNTMatched = 0;
-        assert([cell shouldShowAudioTranslateButton] && ![cell shouldShowTranslateButton]);
-        assert(LTNativeTranslationAvailable(cell));
-        cell.isAnyPartTranslating = 1;
+        assert(![cell shouldShowAudioTranslateButton] && ![cell shouldShowTranslateButton]);
         assert(!LTNativeTranslationAvailable(cell));
+        cell.isAnyPartTranslating = 1;
         assert(![cell shouldShowAudioTranslateButton]);
         cell.isAnyPartTranslating = 0;
         cell.shouldShowASRLoadingView = 1;
@@ -100,10 +95,7 @@ int main(void) {
         assert(![cell shouldShowAudioTranslateButton]);
         cell.asrText = @"transcript";
         cell.isTranslatable = 1;
-        assert([cell shouldShowTranslateButton] && ![cell shouldShowAudioTranslateButton]);
-        cell.nativeAudio = 1;
-        assert(![cell shouldShowTranslateButton] && [cell shouldShowAudioTranslateButton]);
-        cell.nativeAudio = 0;
+        assert(![cell shouldShowTranslateButton] && ![cell shouldShowAudioTranslateButton]);
         cell.isTranslatable = 0;
         assert([LTCommentTranslationSource(cell) isEqual:@"transcript"]);
         cell.commentASRTranslatbale = 0;
@@ -111,6 +103,7 @@ int main(void) {
         assert(!LTNativeTranslationAvailable(cell));
         cell.shouldShowASRLoadingView = 1;
         assert(!LTCommentTranslationSource(cell));
+        cell.shouldShowASRLoadingView = 0;
         cell.content = @"  Привет!\n";
         assert([LTCommentTranslationSource(cell) isEqual:@"Привет!"]);
         cell.newLine = 1;
@@ -129,6 +122,8 @@ int main(void) {
         cell.commentASRTranslatbale = 1;
         cell.shouldShowASRLoadingView = 0;
         [prefs setBool:NO forKey:@"larptok.comments.translate"];
-        assert(![cell shouldShowAudioTranslateButton]);
+        cell.nativeButton = 1;
+        cell.nativeAudio = 1;
+        assert([cell shouldShowTranslateButton] && [cell shouldShowAudioTranslateButton]);
     }
 }

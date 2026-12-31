@@ -15,7 +15,91 @@ static NSString *translationLanguage(void) {
     return code;
 }
 
-static void translateTextHTTP(NSString *text, void (^completion)(NSString *)) {
+static NSString *translationSourceLanguage(NSString *text) {
+    NSUInteger length = MIN(text.length, (NSUInteger)400);
+    BOOL cyrillic = NO, kana = NO, hangul = NO, han = NO, arabic = NO, hebrew = NO, devanagari = NO, thai = NO;
+    for (NSUInteger i = 0; i < length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if ((c >= 0x0400 && c <= 0x052F)) cyrillic = YES;
+        else if (c >= 0x3040 && c <= 0x30FF) kana = YES;
+        else if (c >= 0xAC00 && c <= 0xD7AF) hangul = YES;
+        else if (c >= 0x4E00 && c <= 0x9FFF) han = YES;
+        else if (c >= 0x0600 && c <= 0x06FF) arabic = YES;
+        else if (c >= 0x0590 && c <= 0x05FF) hebrew = YES;
+        else if (c >= 0x0900 && c <= 0x097F) devanagari = YES;
+        else if (c >= 0x0E00 && c <= 0x0E7F) thai = YES;
+    }
+    if (kana) return @"ja";
+    if (hangul) return @"ko";
+    if (han) return @"zh-CN";
+    if (arabic) return @"ar";
+    if (hebrew) return @"he";
+    if (devanagari) return @"hi";
+    if (thai) return @"th";
+    if (cyrillic) return @"ru";
+    return @"en";
+}
+
+static NSString *decodeHTMLEntities(NSString *text) {
+    if (!text.length) return text;
+    NSDictionary *entities = @{
+        @"&amp;": @"&", @"&quot;": @"\"", @"&#39;": @"'", @"&apos;": @"'",
+        @"&lt;": @"<", @"&gt;": @">", @"&nbsp;": @" "
+    };
+    NSString *result = text;
+    for (NSString *key in entities)
+        result = [result stringByReplacingOccurrencesOfString:key withString:entities[key]];
+    return result;
+}
+
+static void translateTextMyMemory(NSString *text, void (^completion)(NSString *)) {
+    NSString *source = translationSourceLanguage(text);
+    NSString *target = translationLanguage();
+    if ([source isEqualToString:target]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(text); });
+        return;
+    }
+    NSURLComponents *parts = [NSURLComponents componentsWithString:@"https://api.mymemory.translated.net/get"];
+    parts.queryItems = @[
+        [NSURLQueryItem queryItemWithName:@"q" value:text],
+        [NSURLQueryItem queryItemWithName:@"langpair" value:[NSString stringWithFormat:@"%@|%@", source, target]]
+    ];
+    NSURL *url = parts.URL;
+    if (!url) { completion(nil); return; }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"GET";
+    request.timeoutInterval = 8;
+    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.timeoutIntervalForRequest = 8;
+    config.timeoutIntervalForResource = 12;
+    config.URLCache = nil;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:request
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSString *result = nil;
+            if (!error && data.length && [response isKindOfClass:NSHTTPURLResponse.class] &&
+                ((NSHTTPURLResponse *)response).statusCode == 200) {
+                id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([root isKindOfClass:NSDictionary.class]) {
+                    id status = root[@"responseStatus"];
+                    id info = root[@"responseData"];
+                    id translated = [info isKindOfClass:NSDictionary.class] ? info[@"translatedText"] : nil;
+                    BOOL ok = status == nil || ([status isKindOfClass:NSNumber.class] && [status integerValue] == 200);
+                    if (ok && [translated isKindOfClass:NSString.class] && [translated length] &&
+                        [translated rangeOfString:@"MYMEMORY WARNING"].location == NSNotFound &&
+                        ![translated isEqualToString:text]) {
+                        result = decodeHTMLEntities(translated);
+                    }
+                }
+            }
+            [session finishTasksAndInvalidate];
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
+        }];
+    [task resume];
+}
+
+static void translateTextGoogle(NSString *text, void (^completion)(NSString *)) {
     NSURLComponents *parts = [NSURLComponents componentsWithString:@"https://translate.googleapis.com/translate_a/single"];
     parts.queryItems = @[
         [NSURLQueryItem queryItemWithName:@"client" value:@"gtx"],
@@ -54,6 +138,13 @@ static void translateTextHTTP(NSString *text, void (^completion)(NSString *)) {
             dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
         }];
     [task resume];
+}
+
+static void translateTextHTTP(NSString *text, void (^completion)(NSString *)) {
+    translateTextMyMemory(text, ^(NSString *result) {
+        if (result.length) { completion(result); return; }
+        translateTextGoogle(text, completion);
+    });
 }
 
 static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
@@ -266,26 +357,10 @@ static void detachTranslation(UITableViewCell *cell) {
     objc_setAssociatedObject(cell, &translatedStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static BOOL nativeTranslationPresent(UITableViewCell *cell) {
-    if (LTNativeTranslationAvailable(cell)) return YES;
-    for (NSString *key in @[@"translateButton", @"translateNewLineButton", @"audioTranslateButton"]) {
-        UIView *view = LTObject(cell, key);
-        if ([view isKindOfClass:UIView.class] && [view isDescendantOfView:cell] &&
-            !view.hidden && view.alpha > 0.01 && CGRectGetWidth(view.bounds) > 0) return YES;
-    }
-    return NO;
-}
-
 static void updateTranslation(UITableViewCell *cell) {
     if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
-    // When TikTok already renders its own translate control, keep it and drop ours.
-    if (nativeTranslationPresent(cell)) {
-        maskNative(cell, NO);
-        setShortcut(cell, NO);
-        UIButton *custom = objc_getAssociatedObject(cell, &translationKey);
-        if (custom.superview) [custom removeFromSuperview];
-        return;
-    }
+    // TikTok's native control is suppressed while this option is on; keep one
+    // custom button and mask any native view still present from before a toggle.
     BOOL bridge = LTCommentTranslationSource(cell).length > 0;
     if (!bridge) {
         detachTranslation(cell);

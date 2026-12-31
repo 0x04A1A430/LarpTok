@@ -74,9 +74,31 @@ static inline BOOL LTCommentOwnsMethod(Class cls, SEL sel) {
 // selectors instead of only two fixed class names.
 static inline void LTScanCommentVideoHooks(BOOL (^keepVideo)(void)) {
     if (!keepVideo) return;
-    // Hook only the known owners; scanning every loaded class stalls the first sheet layout.
     Class manager = NSClassFromString(@"TTKPlayInteractionVideoTransformManager");
     Class arch = NSClassFromString(@"TTKCommentArchViewComponent");
     if (manager) LTGateCommentShrink(manager, @"shouldShrinkInComment", keepVideo);
     if (arch) LTInstallCommentMotion(arch, keepVideo);
+    static int scans;
+    if (scans++ >= 4) return;
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return;
+    Class *classes = malloc((size_t)count * sizeof(Class));
+    if (!classes) return;
+    count = objc_getClassList(classes, count);
+    SEL shrink = NSSelectorFromString(@"shouldShrinkInComment");
+    SEL refit = NSSelectorFromString(@"p_containerResizeRefitsVideoShrink");
+    SEL motion = NSSelectorFromString(@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:");
+    for (int i = 0; i < count; i++) {
+        Class cls = classes[i];
+        const char *name = class_getName(cls);
+        if (!name || (!strstr(name, "Comment") && !strstr(name, "Video") &&
+                      !strstr(name, "PlayInteraction") && !strstr(name, "Arch"))) continue;
+        if (LTCommentOwnsMethod(cls, shrink))
+            LTGateCommentShrink(cls, @"shouldShrinkInComment", keepVideo);
+        if (LTCommentOwnsMethod(cls, refit))
+            LTGateCommentShrink(cls, @"p_containerResizeRefitsVideoShrink", keepVideo);
+        if (LTCommentOwnsMethod(cls, motion))
+            LTInstallCommentMotion(cls, keepVideo);
+    }
+    free(classes);
 }

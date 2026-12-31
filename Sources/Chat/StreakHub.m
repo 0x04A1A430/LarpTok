@@ -5,16 +5,23 @@
 static NSString *currentAccount;
 static NSMutableDictionary *entries;
 
+extern void LTStreakScanInbox(void);
+
 static void selectAccount(NSString *account) {
     if (![currentAccount isEqual:account]) {
         currentAccount = account.copy;
-        entries = [NSMutableDictionary dictionary];
+        entries = LTLoadStreakEntries(NSUserDefaults.standardUserDefaults, currentAccount,
+                                      NSDate.date.timeIntervalSince1970);
     }
 }
 
 NSMutableDictionary *LTStreakEntries(NSString *account) {
     selectAccount(account);
     return entries;
+}
+
+void LTStreakClearSavedEntries(void) {
+    if (currentAccount.length) LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, currentAccount, @{});
 }
 
 @interface LTStreakHubController : UITableViewController
@@ -97,6 +104,9 @@ NSMutableDictionary *LTStreakEntries(NSString *account) {
     BOOL automatic = LTEnabled(@"chat.streakAuto");
     if (!LTEnabled(@"chat.streakReminder") && !automatic) [entries removeAllObjects];
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    if (account.length) LTStreakScanInbox();
+    LTPruneStreaks(entries, locks, now);
+    if (account.length) LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
     self.muted = account ? LTStreakLedger(NSUserDefaults.standardUserDefaults, LTStreakMuteKey(account), now) : nil;
     NSArray *rows = LTStreakRows(entries, locks, now, limit, self.rows, automatic);
     BOOL configured = account && [NSUserDefaults.standardUserDefaults dictionaryForKey:LTStreakRulesKey(account)].count;

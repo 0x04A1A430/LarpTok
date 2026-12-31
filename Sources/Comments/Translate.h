@@ -66,15 +66,11 @@ static inline BOOL LTInstallTranslateButton(Class cls, NSUserDefaults *prefs, BO
     Method method = LTMethod(cls, sel, "B16@0:8");
     if (!method || !LTMethod(cls, NSSelectorFromString(@"didTapTranslateButton"), "v16@0:8")) return NO;
     IMP prior = method_getImplementation(method);
-    static char checking;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(id cell) {
-        if (((_Bool(*)(id,SEL))prior)(cell, sel)) return 1;
-        if (![prefs boolForKey:@"larptok.comments.translate"] || objc_getAssociatedObject(cell, &checking)) return 0;
-        // All three layouts can ask about one another. Only consider native
-        // visibility when checking the other buttons on this cell.
-        objc_setAssociatedObject(cell, &checking, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        @try { return LTNeedsTranslateButton(cell, audio); }
-        @finally { objc_setAssociatedObject(cell, &checking, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        _Bool native = ((_Bool(*)(id,SEL))prior)(cell, sel);
+        if (![prefs boolForKey:@"larptok.comments.translate"]) return native;
+        // The custom button handles translation; hide TikTok's duplicate.
+        return 0;
     }), method_getTypeEncoding(method));
     return YES;
 }

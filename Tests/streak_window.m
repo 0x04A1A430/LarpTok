@@ -21,11 +21,15 @@ static void checkRenewal(void) {
     model.intervalSecondOfOneDay = 86400;
     model.conversationID = @"chat";
     model.validityPeriod = 1;
-    assert(!LTStreakNeedsMessage(model, @"chat", now, end));
+    assert(!LTStreakNeedsMessage(model, @"chat", now, end)); // selfTimestamp is zero
     model.selfTimestamp = now - 86400;
     assert(LTStreakNeedsMessage(model, @"chat", now, end));
     assert(!LTStreakNeedsMessage(model, @"other", now, end));
-    assert(!LTStreakNeedsMessage(model, @"chat", now - 1, end));
+    // Auto-renew opens as soon as the next day window starts, even if TikTok's
+    // reminder banner is scheduled later in the window.
+    model.remindAtTime = end - 1000;
+    assert(LTStreakNeedsMessage(model, @"chat", end - 86400, end));
+    assert(!LTStreakNeedsMessage(model, @"chat", end - 86401, end));
     assert(!LTStreakNeedsMessage(model, @"chat", end, end));
     assert(!LTStreakNeedsMessage(model, @"chat", now, end + 1));
     model.selfTimestamp = now - 20;
@@ -33,6 +37,7 @@ static void checkRenewal(void) {
     model.selfTimestamp = now - 86400;
     model.validityPeriod = 0;
     assert(!LTStreakNeedsMessage(model, @"chat", now, end));
+    model.validityPeriod = 1;
     assert(!LTStreakMessage(@"    ") && !LTStreakMessage(@"a\nb"));
     assert(!LTStreakMessage([@"x" stringByPaddingToLength:121 withString:@"x" startingAtIndex:0]));
     assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", @"  🔥 "));
@@ -47,11 +52,34 @@ static void checkRenewal(void) {
     [prefs removeObjectForKey:LTChatKey];
     assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
     assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
+    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now + 30, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now + 31, end));
     assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", nil));
     assert(!LTStreakRule(prefs, @"me", @"chat", @"peer"));
     assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", @"hi"));
-    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86399, end + 86400));
-    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86400, end + 86400));
+    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86399, end + 86400));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86400, end + 86400));
+    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86430, end + 86400));
+
+    // At most five attempts per window, then wait for the next window.
+    NSUserDefaults *retry = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+    [retry setBool:YES forKey:@"larptok.chat.streakAuto"];
+    assert(LTSetStreakRule(retry, @"me", @"chat", @"peer", @"hi"));
+    for (NSInteger i = 0; i < 5; i++)
+        assert(LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now + i * 30, end));
+    assert(!LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now + 150, end));
+
+    // Persisted entries survive restarts but skip expired and locked chats.
+    NSUserDefaults *store = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+    NSDictionary *row = @{@"title": @"@peer", @"chat": @"chat", @"end": @(end), @"peer": @"peer", @"start": @(now)};
+    LTSaveStreakEntries(store, @"me", @{@"chat": row});
+    assert([LTLoadStreakEntries(store, @"me", now)[@"chat"] isEqual:row]);
+    assert(!LTLoadStreakEntries(store, @"me", end).count);
+    [store setObject:@{@"enabled": @YES, @"selected": @YES, @"entries": @[@"chat"]} forKey:LTChatKey];
+    assert(!LTLoadStreakEntries(store, @"me", now).count);
+    [store removeObjectForKey:LTChatKey];
+    LTSaveStreakEntries(store, @"me", @{});
+    assert(![store dictionaryForKey:LTStreakEntriesKey(@"me")]);
 }
 
 int main(void) {
