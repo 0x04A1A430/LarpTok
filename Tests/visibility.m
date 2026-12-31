@@ -105,7 +105,7 @@ int main(void) {
         assert(![cell shouldShowTranslateButton] && [cell shouldShowAudioTranslateButton]);
         cell.nativeAudio = 0;
         cell.isTranslatable = 0;
-        assert([LTCommentTranslationSource(cell) isEqual:@"transcript"]);
+        assert(!LTCommentTranslationSource(cell));
         cell.commentASRTranslatbale = 0;
         assert([LTCommentTranslationSource(cell) isEqual:@"transcript"]);
         assert(!LTNativeTranslationAvailable(cell));
@@ -114,10 +114,10 @@ int main(void) {
         cell.content = @"  Привет!\n";
         assert([LTCommentTranslationSource(cell) isEqual:@"Привет!"]);
         cell.newLine = 1;
-        assert([LTCommentTranslationSource(cell) isEqual:@"Привет!"]);
+        assert(!LTCommentTranslationSource(cell));
         cell.newLine = 0;
         cell.shouldShowCommentTranslationLabel = 1;
-        assert([LTCommentTranslationSource(cell) isEqual:@"Привет!"]);
+        assert(!LTCommentTranslationSource(cell));
         cell.shouldShowCommentTranslationLabel = 0;
         cell.isTranslateDNTMatched = 1;
         assert(!LTCommentTranslationSource(cell));

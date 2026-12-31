@@ -1,59 +1,16 @@
 #import "../Runtime.h"
 #import "Translate.h"
 
+@protocol LTTranslationPresenter
++ (void)translateText:(NSString *)text from:(UIViewController *)parent completion:(void (^)(NSString *))completion;
+@end
+
+static Class<LTTranslationPresenter> presenter;
 static char translationKey, nativeAlphaKey, translatedStateKey;
 
-static NSString *translationLanguage(void) {
-    NSString *preferred = NSLocale.preferredLanguages.firstObject ?: @"en";
-    NSString *code = [[preferred componentsSeparatedByCharactersInSet:
-        [NSCharacterSet characterSetWithCharactersInString:@"-_"]] firstObject].lowercaseString;
-    if (!code.length) return @"en";
-    if ([code isEqual:@"zh"]) {
-        return ([preferred rangeOfString:@"TW" options:NSCaseInsensitiveSearch].location != NSNotFound ||
-                [preferred rangeOfString:@"HK" options:NSCaseInsensitiveSearch].location != NSNotFound) ? @"zh-TW" : @"zh-CN";
-    }
-    return code;
-}
-
-static void translateTextHTTP(NSString *text, void (^completion)(NSString *)) {
-    NSURLComponents *parts = [NSURLComponents componentsWithString:@"https://translate.googleapis.com/translate_a/single"];
-    parts.queryItems = @[
-        [NSURLQueryItem queryItemWithName:@"client" value:@"gtx"],
-        [NSURLQueryItem queryItemWithName:@"sl" value:@"auto"],
-        [NSURLQueryItem queryItemWithName:@"tl" value:translationLanguage()],
-        [NSURLQueryItem queryItemWithName:@"dt" value:@"t"],
-        [NSURLQueryItem queryItemWithName:@"q" value:text]
-    ];
-    NSURL *url = parts.URL;
-    if (!url) { completion(nil); return; }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"GET";
-    request.timeoutInterval = 10;
-    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    config.timeoutIntervalForRequest = 10;
-    config.timeoutIntervalForResource = 15;
-    config.URLCache = nil;
-    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request
-        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSString *result = nil;
-            if (!error && data.length && [response isKindOfClass:NSHTTPURLResponse.class] &&
-                ((NSHTTPURLResponse *)response).statusCode == 200) {
-                id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-                if ([root isKindOfClass:NSArray.class] && [root count] && [root[0] isKindOfClass:NSArray.class]) {
-                    NSMutableString *joined = [NSMutableString string];
-                    for (id part in (NSArray *)root[0]) {
-                        if ([part isKindOfClass:NSArray.class] && [part count] &&
-                            [part[0] isKindOfClass:NSString.class]) [joined appendString:part[0]];
-                    }
-                    if (joined.length) result = joined.copy;
-                }
-            }
-            [session finishTasksAndInvalidate];
-            dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
-        }];
-    [task resume];
+static BOOL hasTranslator(void) {
+    return presenter && class_getClassMethod(presenter,
+        NSSelectorFromString(@"translateText:from:completion:")) != NULL;
 }
 
 static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
@@ -66,13 +23,8 @@ static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     if (state) {
         UIView *label = state[@"label"];
         NSString *original = state[@"original"];
-        NSAttributedString *attributed = state[@"attributed"];
         if (label && original) {
-            if (attributed && [label isKindOfClass:UILabel.class])
-                ((UILabel *)label).attributedText = attributed;
-            else if (attributed && [label isKindOfClass:UITextView.class])
-                ((UITextView *)label).attributedText = attributed;
-            else if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = original;
+            if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = original;
             else if ([label isKindOfClass:UITextView.class]) ((UITextView *)label).text = original;
             else [label setValue:original forKey:@"text"];
             [label invalidateIntrinsicContentSize];
@@ -84,12 +36,21 @@ static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     }
     NSString *text = LTCommentTranslationSource(cell);
     if (!text.length) return NO;
+    if (!hasTranslator()) {
+        if (LTNativeTranslationAvailable(cell)) {
+            SEL action = NSSelectorFromString(@"didTapTranslateButton");
+            Method method = LTMethod(cell.class, action, "v16@0:8");
+            if (!method) return NO;
+            ((void (*)(id, SEL))method_getImplementation(method))(cell, action);
+            LTRecord(@"comments.translate", 1);
+            return YES;
+        }
+        return NO;
+    }
     __weak UITableViewCell *weakCell = cell;
-    translateTextHTTP(text, ^(NSString *result) {
+    [presenter translateText:text from:top completion:^(NSString *result) {
         UITableViewCell *target = weakCell;
         if (!target || !result.length) return;
-        // Cell reuse while the network request is in flight must not rewrite a different comment.
-        if (![LTCommentTranslationSource(target) isEqualToString:text]) return;
         UIView *label = nil;
         NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:target.contentView];
         NSUInteger visited = 0;
@@ -107,22 +68,18 @@ static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
         }
         if (!label) return;
         NSString *original = [label isKindOfClass:UILabel.class] ?
-            (((UILabel *)label).attributedText.string ?: ((UILabel *)label).text) :
-            ([label isKindOfClass:UITextView.class] ? (((UITextView *)label).attributedText.string ?: ((UITextView *)label).text) : nil);
+            (((UILabel *)label).text ?: ((UILabel *)label).attributedText.string) :
+            ([label isKindOfClass:UITextView.class] ? ((UITextView *)label).text : nil);
         if (!original.length) return;
-        NSAttributedString *attributed = nil;
-        if ([label isKindOfClass:UILabel.class]) attributed = ((UILabel *)label).attributedText.copy;
-        else if ([label isKindOfClass:UITextView.class]) attributed = ((UITextView *)label).attributedText.copy;
         if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = result;
         else if ([label isKindOfClass:UITextView.class]) ((UITextView *)label).text = result;
         else [label setValue:result forKey:@"text"];
         [label invalidateIntrinsicContentSize];
-        NSMutableDictionary *saved = [@{@"label": label, @"original": original} mutableCopy];
-        if (attributed) saved[@"attributed"] = attributed;
-        objc_setAssociatedObject(target, &translatedStateKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(target, &translatedStateKey,
+            [@{@"label": label, @"original": original} mutableCopy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [target setNeedsLayout];
         LTRecord(@"comments.translate", 1);
-    });
+    }];
     LTRecord(@"comments.translate", 1);
     return YES;
 }
@@ -268,8 +225,9 @@ static void detachTranslation(UITableViewCell *cell) {
 
 static void updateTranslation(UITableViewCell *cell) {
     if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
-    BOOL bridge = LTCommentTranslationSource(cell).length > 0;
-    if (!bridge) {
+    BOOL bridge = hasTranslator() && LTCommentTranslationSource(cell).length;
+    BOOL native = !bridge && LTNativeTranslationAvailable(cell);
+    if (!bridge && !native) {
         detachTranslation(cell);
         return;
     }
@@ -302,6 +260,10 @@ static void updateTranslation(UITableViewCell *cell) {
 }
 
 BOOL LTInstallSystemCommentTranslation(Class cls) {
+    if (@available(iOS 18.0, *)) {
+        Class bridge = NSClassFromString(@"LTCommentTranslationPresenter");
+        if ([bridge respondsToSelector:@selector(translateText:from:completion:)]) presenter = bridge;
+    }
     NSHashTable *cells = NSHashTable.weakObjectsHashTable;
     Class swift = NSClassFromString(@"_TtC17TikTokCommentImpl23TTKCommentTableViewCell");
     BOOL installed = NO;

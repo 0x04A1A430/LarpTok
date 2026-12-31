@@ -41,8 +41,7 @@ static inline BOOL LTInstallCommentMotion(Class cls, BOOL (^keepVideo)(void)) {
     if (LTTakeVideoHook(cls, move)) {
         void (*original)(id, SEL, double, double, double) = (void *)method_getImplementation(method);
         IMP hook = imp_implementationWithBlock(^(id owner, double duration, double from, double to) {
-            if (keepVideo()) original(owner, move, 0, from, from);
-            else original(owner, move, duration, from, to);
+            if (!keepVideo()) original(owner, move, duration, from, to);
         });
         class_replaceMethod(cls, move, hook, method_getTypeEncoding(method));
     }
@@ -75,10 +74,6 @@ static inline BOOL LTCommentOwnsMethod(Class cls, SEL sel) {
 // selectors instead of only two fixed class names.
 static inline void LTScanCommentVideoHooks(BOOL (^keepVideo)(void)) {
     if (!keepVideo) return;
-    // Scanning every loaded class is expensive; run it once, not on each sheet layout.
-    static BOOL scanned;
-    if (scanned) return;
-    scanned = YES;
     SEL shrink = NSSelectorFromString(@"shouldShrinkInComment");
     SEL move = NSSelectorFromString(@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:");
     SEL refit = NSSelectorFromString(@"p_containerResizeRefitsVideoShrink");

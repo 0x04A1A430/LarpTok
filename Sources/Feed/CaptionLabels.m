@@ -145,50 +145,7 @@ static void suppressMediaBadge(UILabel *label) {
     }
 }
 
-static void stretchDescription(UIView *root) {
-    if (![root isKindOfClass:UIView.class] || !root.window) return;
-    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
-    NSUInteger visited = 0;
-    while (pending.count && visited++ < 120) {
-        UIView *view = pending.firstObject;
-        [pending removeObjectAtIndex:0];
-        if ([view isKindOfClass:UILabel.class]) {
-            NSString *name = NSStringFromClass(view.class) ?: @"";
-            if ([name containsString:@"Description"] || [name containsString:@"Folding"] ||
-                [name containsString:@"Caption"]) {
-                UILabel *label = (UILabel *)view;
-                BOOL changed = NO;
-                if (label.numberOfLines != 0) { label.numberOfLines = 0; changed = YES; }
-                CGFloat width = CGRectGetWidth(label.bounds);
-                if (width > 0 && label.preferredMaxLayoutWidth != width) {
-                    label.preferredMaxLayoutWidth = width;
-                    changed = YES;
-                }
-                if ([label contentCompressionResistancePriorityForAxis:UILayoutConstraintAxisVertical] < UILayoutPriorityRequired) {
-                    [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-                    changed = YES;
-                }
-                if (changed) [label invalidateIntrinsicContentSize];
-            }
-        }
-        if (pending.count < 100) [pending addObjectsFromArray:view.subviews];
-    }
-}
-
-static void bindDescriptionStretch(void) {
-    for (NSString *name in @[@"AWEPlayInteractionDescriptionElement", @"AWEPlayInteractionDescriptionLabel",
-                             @"AWEPlayInteractionDescriptionTailLabel"]) {
-        Class cls = NSClassFromString(name);
-        if (!cls) continue;
-        LTAfter(name, @"layoutSubviews", ^(UIView *view) { stretchDescription(view); });
-        LTAfter(name, @"didMoveToWindow", ^(UIView *view) {
-            if (view.window) stretchDescription(view);
-        });
-    }
-}
-
 void LTInstallCaptionLabels(void) {
-    bindDescriptionStretch();
     NSArray *tag = @[@"viewIfLoaded", @"tagView"];
     bindLabels(@"TTKPlayInteractionPaidPartnershipLabelElement", tag, @[@"fcpDecisionCompleted"]);
     bindLabels(@"TTKPlayInteractionPaidPartnershipTagElement",

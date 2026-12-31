@@ -35,7 +35,9 @@ static inline NSArray *LTTranslationActions(NSArray *current, id action, BOOL en
 
 static inline NSString *LTCommentTranslationSource(id cell) {
     id model = LTObject(cell, @"commentModel");
-    if (!model || LTFlag(model, @"isTranslateDNTMatched") || LTFlag(cell, @"isAnyPartTranslating")) return nil;
+    if (!model || LTFlag(model, @"isTranslateDNTMatched") || LTFlag(cell, @"isAnyPartTranslating") ||
+        LTFlag(cell, @"shouldShowTranslateButton") || LTFlag(cell, @"shouldShowAudioTranslateButton") ||
+        LTFlag(cell, @"shouldShowTranslateNewLineButton") || LTFlag(cell, @"shouldShowCommentTranslationLabel")) return nil;
     NSString *text = LTObject(model, @"content");
     if (![text isKindOfClass:NSString.class] || ![text stringByTrimmingCharactersInSet:
         NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
