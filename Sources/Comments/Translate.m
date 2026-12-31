@@ -8,6 +8,11 @@
 static Class<LTTranslationPresenter> presenter;
 static char translationKey, nativeAlphaKey, translatedStateKey;
 
+static BOOL hasTranslator(void) {
+    return presenter && class_getClassMethod(presenter,
+        NSSelectorFromString(@"translateText:from:completion:")) != NULL;
+}
+
 static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     if (!cell.window.isKeyWindow || cell.isEditing || !sender.window || sender.hidden ||
         (sender != cell && ![sender isDescendantOfView:cell]) || !LTEnabled(@"comments.translate")) return NO;
@@ -31,7 +36,7 @@ static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     }
     NSString *text = LTCommentTranslationSource(cell);
     if (!text.length) return NO;
-    if (!presenter || ![presenter respondsToSelector:@selector(translateText:from:completion:)]) {
+    if (!hasTranslator()) {
         if (LTNativeTranslationAvailable(cell)) {
             SEL action = NSSelectorFromString(@"didTapTranslateButton");
             Method method = LTMethod(cell.class, action, "v16@0:8");
@@ -220,8 +225,7 @@ static void detachTranslation(UITableViewCell *cell) {
 
 static void updateTranslation(UITableViewCell *cell) {
     if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
-    BOOL bridge = presenter && [presenter respondsToSelector:@selector(translateText:from:completion:)] &&
-        LTCommentTranslationSource(cell).length;
+    BOOL bridge = hasTranslator() && LTCommentTranslationSource(cell).length;
     BOOL native = !bridge && LTNativeTranslationAvailable(cell);
     if (!bridge && !native) {
         detachTranslation(cell);
