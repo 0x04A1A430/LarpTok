@@ -154,6 +154,7 @@ static CGFloat photoEdge(UIView *view, UIView *host, UILabel *ignored, CGFloat e
     }
     NSString *base = _handle ?: label.text;
     if (!base.length) { [self restore]; return; }
+    hidePhotoBadges(_layoutView ?: host, host, label, 0);
     CGRect anchor = [label convertRect:label.bounds toView:host];
     CGRect safe = [host.window convertRect:host.window.safeAreaLayoutGuide.layoutFrame toView:host];
     CGFloat left = CGRectGetMinX(anchor), center = CGRectGetMidY(anchor);
@@ -360,20 +361,101 @@ static void installFollowing(void) {
     }), method_getTypeEncoding(method));
 }
 
-// The photo tag is not needed: photo posts are identifiable from the author row.
-static void suppressPhotoBadge(void) {
-    Class cls = NSClassFromString(@"AWEFeedPhotoAlbumTagView");
+static NSMutableSet *hookedPhotoBadges;
+static CFAbsoluteTime lastPhotoBadgeScan;
+
+static BOOL photoBadgeClass(Class cls) {
+    for (Class type = cls; type && type != UIView.class; type = class_getSuperclass(type)) {
+        const char *name = class_getName(type);
+        if (name && (strstr(name, "PhotoAlbumTag") || strstr(name, "PhotoTagView") ||
+                     strstr(name, "PhotoBadge") || strstr(name, "AlbumTagView"))) return YES;
+    }
+    return NO;
+}
+
+static BOOL photoBadgeText(NSString *raw) {
+    NSString *text = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString;
+    return [@[@"photo", @"photos", @"фото", @"фотографии", @"фотография"] containsObject:text];
+}
+
+static void hookPhotoBadgeClass(Class cls) {
     if (![cls isSubclassOfClass:UIView.class]) return;
+    if (!hookedPhotoBadges) hookedPhotoBadges = [NSMutableSet set];
+    NSString *key = NSStringFromClass(cls);
+    if (!key.length || [hookedPhotoBadges containsObject:key]) return;
     SEL hidden = @selector(setHidden:);
     Method method = LTMethod(cls, hidden, "v20@0:8B16");
     if (!method) return;
     void (*original)(id, SEL, _Bool) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, hidden, imp_implementationWithBlock(^(UIView *view, __unused _Bool flag) {
         original(view, hidden, true);
+        if (view.alpha != 0) view.alpha = 0;
     }), method_getTypeEncoding(method));
-    LTAfter(@"AWEFeedPhotoAlbumTagView", @"didMoveToWindow", ^(UIView *view) {
-        if (view.window && !view.hidden) view.hidden = YES;
+    [hookedPhotoBadges addObject:key];
+    LTAfter(key, @"didMoveToWindow", ^(UIView *view) {
+        if (view.window && (!view.hidden || view.alpha != 0)) { view.alpha = 0; view.hidden = YES; }
     });
+}
+
+// The photo tag is not needed: photo posts are identifiable from the author row.
+// TikTok has used several class names for this pill, and some builds render it
+// with a plain UILabel. Hook every loaded matching class and also hide matching
+// labels/pills inside the author area on each layout pass.
+static void suppressPhotoBadge(void) {
+    for (NSString *name in @[@"AWEFeedPhotoAlbumTagView", @"AWEPlayInteractionPhotoAlbumTagView",
+                             @"AWEPhotoAlbumTagView", @"TTKPhotoAlbumTagView", @"AWEPhotoTagView"])
+        hookPhotoBadgeClass(NSClassFromString(name));
+    CFAbsoluteTime stamp = CFAbsoluteTimeGetCurrent();
+    if (stamp - lastPhotoBadgeScan < 2) return;
+    lastPhotoBadgeScan = stamp;
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return;
+    __unsafe_unretained Class *classes = (__unsafe_unretained Class *)malloc((size_t)count * sizeof(Class));
+    if (!classes) return;
+    count = objc_getClassList(classes, count);
+    for (int i = 0; i < count; i++) {
+        Class cls = classes[i];
+        const char *name = class_getName(cls);
+        if (name && (strstr(name, "PhotoAlbumTag") || strstr(name, "PhotoTagView") ||
+                     strstr(name, "PhotoBadge") || strstr(name, "AlbumTagView")) && photoBadgeClass(cls))
+            hookPhotoBadgeClass(cls);
+    }
+    free(classes);
+}
+
+static void hidePhotoBadgeView(UIView *badge, UIView *host) {
+    if (!badge || badge == host) return;
+    badge.hidden = YES;
+    badge.alpha = 0;
+    UIView *parent = badge.superview;
+    for (int depth = 0; depth < 2 && parent && parent != host; depth++) {
+        if ([parent isKindOfClass:UIControl.class] || [parent isKindOfClass:UIScrollView.class] ||
+            [parent isKindOfClass:UIWindow.class]) break;
+        CGFloat height = CGRectGetHeight(parent.bounds), width = CGRectGetWidth(parent.bounds);
+        if (height <= 0 || height > 44 || width <= 0 || width > 180) break;
+        BOOL otherText = NO;
+        for (UIView *sibling in parent.subviews) {
+            if (sibling == badge || ![sibling isKindOfClass:UILabel.class]) continue;
+            UILabel *label = (UILabel *)sibling;
+            NSString *text = label.text.length ? label.text : label.attributedText.string;
+            if (text.length && !photoBadgeText(text)) { otherText = YES; break; }
+        }
+        if (otherText) break;
+        parent.hidden = YES;
+        parent.alpha = 0;
+        parent = parent.superview;
+    }
+}
+
+static void hidePhotoBadges(UIView *view, UIView *host, UIView *ignored, unsigned depth) {
+    if (!view || view == ignored || depth > 7) return;
+    if (photoBadgeClass(object_getClass(view))) { hidePhotoBadgeView(view, host); return; }
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *label = (UILabel *)view;
+        NSString *text = label.text.length ? label.text : label.attributedText.string;
+        if (photoBadgeText(text)) { hidePhotoBadgeView(label, host); return; }
+    }
+    for (UIView *child in view.subviews) hidePhotoBadges(child, host, ignored, depth + 1);
 }
 
 void LTInstallDisplay(void) {
@@ -403,6 +485,8 @@ void LTInstallDisplay(void) {
     }
     for (NSString *event in @[@"layoutSubviews", @"didMoveToWindow"])
         LTAfter(@"AWEPlayInteractionAuthorView", event, ^(id view) {
+            suppressPhotoBadge();
+            hidePhotoBadges(view, view, nil, 0);
             LTAuthorRow *row = objc_getAssociatedObject(view, &layoutKey);
             [row place];
         });

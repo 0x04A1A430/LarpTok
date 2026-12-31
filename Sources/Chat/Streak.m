@@ -153,7 +153,7 @@ static BOOL ltHarvestModel(id model, NSString *chat, NSString *title, NSString *
     if (LTFlag(model, @"isFakeModel") || LTFlag(model, @"isEmptyModel")) return NO;
     NSTimeInterval end = LTStreakTime(model, @"endAtTime");
     NSTimeInterval start = LTStreakTime(model, @"remindAtTime");
-    if (!(end > now) || end > now + 86400 || ![LTFlag(model, @"validityPeriod")]) return NO;
+    if (!(end > now) || end > now + 86400 || !LTFlag(model, @"validityPeriod")) return NO;
     if (!(start > 0) || start >= end) start = end - 86400;
     if (end - start > 86400) start = end - 86400;
     NSDictionary *locks = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey];
