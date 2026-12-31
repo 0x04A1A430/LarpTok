@@ -9,19 +9,10 @@
 #import "../Feed/Author.h"
 #import "../Post/Formats.h"
 
-extern NSURL *LTStickerURL(id comment);
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
-static char stickerKey, stickerOpenedKey, stickerTapKey, stickerTargetKey;
+static char stickerKey, stickerTapKey;
 static BOOL showStickers, showPhotos, showFlags, styleEnabled;
-
-@interface LTStickerTap : NSObject
-@property(nonatomic, copy) dispatch_block_t fire;
-- (void)tapped;
-@end
-@implementation LTStickerTap
-- (void)tapped { if (self.fire) self.fire(); }
-@end
 
 static void readCellOptions(void) {
     showStickers = LTEnabled(@"comments.sticker");
@@ -29,14 +20,6 @@ static void readCellOptions(void) {
     showFlags = LTEnabled(@"comments.flags");
     styleEnabled = LTEnabled(@"comments.typography");
 }
-static CGRect mediaRect(UIView *cell, NSString *getter) {
-    UIView *view = LTObject(cell, getter);
-    if (![view isKindOfClass:UIView.class] || ![view isDescendantOfView:cell]) return CGRectZero;
-    for (UIView *node = view; node && node != cell; node = node.superview)
-        if (node.hidden || node.alpha < 0.01) return CGRectZero;
-    return CGRectIntersection(cell.bounds, [view convertRect:view.bounds toView:cell]);
-}
-
 static char detailButtonKey, detailPhotosKey;
 static NSHashTable<UIView *> *commentCells;
 static NSHashTable<UIViewController *> *detailControllers;
@@ -82,61 +65,18 @@ static void styleCell(UIView *cell, BOOL enabled) {
 }
 
 static void stickerButton(UIView *cell, id model) {
+    (void)model;
     UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
-    if (!model || !showStickers) { button.hidden = YES; return; }
-    NSURL *url = LTStickerURL(model);
-    if (!url) { button.hidden = YES; return; }
-    UIView *previewView = LTObject(cell, @"stickerPreview");
-    CGRect preview = mediaRect(cell, @"stickerPreview");
-    if (CGRectIsNull(preview) || CGRectGetWidth(preview) < 32 || CGRectGetHeight(preview) < 32) {
-        button.hidden = YES;
-        return;
+    if (button) {
+        [button removeFromSuperview];
+        objc_setAssociatedObject(cell, &stickerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    // Keep the save control out of the comment until the user taps the sticker
-    // to open it. A plain tap on the preview reveals the button in place.
-    if ([previewView isKindOfClass:UIView.class] &&
-        !objc_getAssociatedObject(previewView, &stickerTapKey)) {
-        __weak UIView *weakCell = cell;
-        LTStickerTap *target = [LTStickerTap new];
-        target.fire = ^{
-            UIView *source = weakCell;
-            if (!source) return;
-            objc_setAssociatedObject(source, &stickerOpenedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [source setNeedsLayout];
-        };
-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:target action:@selector(tapped)];
-        tap.cancelsTouchesInView = NO;
-        tap.delaysTouchesEnded = NO;
-        [previewView addGestureRecognizer:tap];
-        objc_setAssociatedObject(previewView, &stickerTapKey, tap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(tap, &stickerTargetKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIView *preview = LTObject(cell, @"stickerPreview");
+    id tap = preview ? objc_getAssociatedObject(preview, &stickerTapKey) : nil;
+    if ([tap isKindOfClass:UIGestureRecognizer.class] && ((UIGestureRecognizer *)tap).view == preview) {
+        [preview removeGestureRecognizer:tap];
+        objc_setAssociatedObject(preview, &stickerTapKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (!objc_getAssociatedObject(cell, &stickerOpenedKey)) { button.hidden = YES; return; }
-    if (!button) {
-        __weak UIView *weakCell = cell;
-        UIAction *save = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"arrow.down.to.line"]
-            identifier:nil handler:^(UIAction *action) {
-                UIView *source = weakCell;
-                UIButton *sender = action.sender;
-                if (!source.window.isKeyWindow || sender.hidden || sender.superview != source || !LTEnabled(@"comments.sticker")) return;
-                NSURL *current = LTStickerURL(LTCellComment(source));
-                if (!current) { [source setNeedsLayout]; return; }
-                LTRecord(@"comments.sticker", 1);
-                LTExportFiles(LTTopController(source.window), @[current], @"Sticker", LTImage);
-            }];
-        button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
-        LTStyleDownloadButton(button);
-        objc_setAssociatedObject(cell, &stickerKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (button.superview != cell) [cell addSubview:button];
-    NSString *label = LTTitle(@"Сохранить стикер", @"Save sticker");
-    if (![button.accessibilityLabel isEqual:label]) button.accessibilityLabel = label;
-    CGFloat size = MIN(44, MIN(CGRectGetWidth(preview), CGRectGetHeight(preview)));
-    CGRect frame = CGRectMake(CGRectGetMaxX(preview) - size, CGRectGetMinY(preview), size, size);
-    if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
-    UIView *front = cell.subviews.lastObject;
-    if (front != button && front != objc_getAssociatedObject(cell, &stickerKey)) [cell bringSubviewToFront:button];
-    if (button.hidden) button.hidden = NO;
 }
 
 static void resetButton(UIButton *button) {
@@ -145,7 +85,6 @@ static void resetButton(UIButton *button) {
 }
 
 static void resetMedia(UIView *cell) {
-    objc_setAssociatedObject(cell, &stickerOpenedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     resetButton(objc_getAssociatedObject(cell, &stickerKey));
 }
 
@@ -304,7 +243,7 @@ static void flagForCell(id cell) {
 }
 
 static NSHashTable<UIView *> *panels;
-static char blurKey;
+static char blurKey, backgroundBoundsKey, backgroundModeKey, backgroundPercentKey;
 
 static UIVisualEffectView *ensureBlur(UIView *view) {
     UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
@@ -397,14 +336,54 @@ static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
     for (UIView *child in view.subviews) walkBackgrounds(child, root, depth + 1);
 }
 
+static UIView *commentsSheetSurface(UIView *root) {
+    if (![root isKindOfClass:UIView.class] || !root.window) return nil;
+    CGFloat fullWidth = CGRectGetWidth(root.window.bounds);
+    CGFloat fullHeight = CGRectGetHeight(root.window.bounds);
+    BOOL fullScreen = CGRectGetWidth(root.bounds) >= fullWidth * 0.95 &&
+                      CGRectGetHeight(root.bounds) >= fullHeight * 0.75;
+    if (!fullScreen) return root;
+    NSMutableArray<UIView *> *pending = root.subviews.mutableCopy;
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 300) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        if (([view isKindOfClass:UITableView.class] || [view isKindOfClass:UICollectionView.class] ||
+             [view isKindOfClass:UIScrollView.class]) && !view.hidden && view.window &&
+            CGRectGetHeight(view.bounds) >= 80) return view;
+        [pending addObjectsFromArray:view.subviews];
+    }
+    return nil;
+}
+
 static void background(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
-    [panels addObject:view];
-    if (LTEnabled(@"comments.transparent")) {
-        UIVisualEffectView *blur = ensureBlur(view);
-        if (!CGRectEqualToRect(blur.frame, view.bounds)) blur.frame = view.bounds;
+    UIView *surface = commentsSheetSurface(view);
+    // Never put the blur over the full-screen root: that covers the video too.
+    if (!surface) return;
+    [panels addObject:surface];
+    BOOL transparent = LTEnabled(@"comments.transparent");
+    NSNumber *percent = @([NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"]);
+    NSValue *bounds = [NSValue valueWithCGRect:surface.bounds];
+    NSValue *lastBounds = objc_getAssociatedObject(surface, &backgroundBoundsKey);
+    NSNumber *lastMode = objc_getAssociatedObject(surface, &backgroundModeKey);
+    NSNumber *lastPercent = objc_getAssociatedObject(surface, &backgroundPercentKey);
+    if (lastBounds && lastMode && lastPercent && [lastBounds isEqual:bounds] &&
+        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent]) return;
+    objc_setAssociatedObject(surface, &backgroundBoundsKey, bounds, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(surface, &backgroundModeKey, @(transparent), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(surface, &backgroundPercentKey, percent, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (transparent) {
+        UIVisualEffectView *blur = ensureBlur(surface);
+        if (!CGRectEqualToRect(blur.frame, surface.bounds)) blur.frame = surface.bounds;
+    } else {
+        UIVisualEffectView *blur = objc_getAssociatedObject(surface, &blurKey);
+        if (blur) {
+            [blur removeFromSuperview];
+            objc_setAssociatedObject(surface, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
     }
-    walkBackgrounds(view, view, 0);
+    walkBackgrounds(surface, surface, 0);
 }
 
 static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
@@ -546,7 +525,6 @@ void LTInstallComments(void) {
         return YES;
     };
     BOOL installed = LTInstallVideoPosition(manager, keepVideo);
-    LTScanCommentVideoHooks(keepVideo);
     LTRecord(@"comments.keepVideo", installed ? 0 : -1);
     NSDictionary *guides = @{
         @"TTKCommentGuideComponent": @[@"shouldShowDoubleTapGestureGuide", @"p_shouldShowGestureGuide"],
@@ -574,9 +552,7 @@ void LTInstallComments(void) {
     installDetailPhotoButton();
     LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
-        {
-            LTScanCommentVideoHooks(^BOOL{ return LTEnabled(@"comments.keepVideo"); });
-        }
+        LTScanCommentVideoHooks(^BOOL{ return LTEnabled(@"comments.keepVideo"); });
         background(LTObject(controller, @"viewIfLoaded"));
     });
     LTAfter(@"TTKCommentAdaptiveContainerViewController", @"viewDidLayoutSubviews", ^(id controller) {

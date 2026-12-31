@@ -3,8 +3,9 @@
 
 static UIColor *heartColor;
 static NSHashTable<UIImageView *> *icons;
+static NSHashTable<UILabel *> *counts;
 static NSSet<NSString *> *containers;
-static char redKey, originalKey, appliedKey;
+static char redKey, originalKey, appliedKey, originalTextColorKey;
 
 // Only inspect small bitmaps under like controls. A recycled white outline
 // must stay white even when the previous item in that cell was liked.
@@ -53,15 +54,27 @@ static void paint(UIImageView *icon, BOOL refresh) {
     if (current != (mapped ?: source)) icon.image = mapped ?: source;
 }
 
+static void paintCount(UILabel *label) {
+    if (!label || !heartColor) return;
+    UIColor *saved = objc_getAssociatedObject(label, &originalTextColorKey);
+    if (!saved) {
+        saved = label.textColor ?: UIColor.secondaryLabelColor;
+        objc_setAssociatedObject(label, &originalTextColorKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [counts addObject:label];
+    }
+    if (![label.textColor isEqual:heartColor]) label.textColor = heartColor;
+}
+
 static void visit(UIView *root, unsigned depth) {
     if (!heartColor || ![root isKindOfClass:UIView.class]) return;
     if ([root isKindOfClass:UIImageView.class]) paint((UIImageView *)root, NO);
+    if ([root isKindOfClass:UILabel.class]) paintCount((UILabel *)root);
     if (depth) for (UIView *child in root.subviews) visit(child, depth - 1);
 }
 
 void LTCaptureHeart(UIView *view) {
-    if ([containers containsObject:NSStringFromClass(view.class)]) visit(view, 4);
-    else if ([view isKindOfClass:UITableViewCell.class]) visit(LTObject(view, @"likeButton"), 2);
+    if ([containers containsObject:NSStringFromClass(view.class)]) visit(view, 6);
+    else if ([view isKindOfClass:UITableViewCell.class]) visit(LTObject(view, @"likeButton"), 4);
 }
 
 static void syncLike(id element) {
@@ -70,8 +83,21 @@ static void syncLike(id element) {
     visit(LTObject(element, @"standardPortraitButtonView"), 4);
 }
 
+static UIView *findLikeControl(UIView *root, unsigned depth) {
+    if (![root isKindOfClass:UIView.class]) return nil;
+    NSString *name = NSStringFromClass(root.class).lowercaseString;
+    if ([name containsString:@"like"]) return root;
+    if (!depth) return nil;
+    for (UIView *child in root.subviews) {
+        UIView *found = findLikeControl(child, depth - 1);
+        if (found) return found;
+    }
+    return nil;
+}
+
 static void installLikeViews(void) {
     icons = [NSHashTable weakObjectsHashTable];
+    counts = [NSHashTable weakObjectsHashTable];
     containers = [NSSet setWithArray:@[
         @"_TtC24TikTokFeedInteractionBiz23PlayInteractionLikeView",
         @"TTKStoryLikeButton", @"TTKCommentInteractionLikeView",
@@ -79,12 +105,15 @@ static void installLikeViews(void) {
     ]];
     for (NSString *name in containers) {
         if ([NSClassFromString(name) isSubclassOfClass:UIView.class])
-            LTAfter(name, @"layoutSubviews", ^(id view) { visit(view, 4); });
+            LTAfter(name, @"layoutSubviews", ^(id view) { visit(view, 6); });
     }
-    for (NSString *name in @[@"AWECommentPanelBaseCell", @"_TtC17TikTokCommentImpl23TTKCommentTableViewCell"]) {
+    for (NSString *name in @[@"AWECommentPanelBaseCell", @"_TtC17TikTokCommentImpl23TTKCommentTableViewCell",
+                             @"_TtC17TikTokCommentImpl28TTKCommentCollectionViewCell"]) {
         LTAfter(name, @"layoutSubviews", ^(id cell) {
+            if (!heartColor) return;
             UIView *like = LTObject(cell, @"likeButton");
-            if (heartColor) visit(like ?: cell, like ? 5 : 3);
+            if (!like) like = findLikeControl(cell, 4);
+            if (like) visit(like, 6);
         });
     }
     for (NSString *event in @[@"containerWillDisplay", @"componentViewDidLoad", @"mountStateDidUpdate"]) {
@@ -114,4 +143,11 @@ void LTRefreshHearts(UIColor *color) {
     heartColor = color;
     if (color && !icons) installLikeViews();
     for (UIImageView *icon in icons.allObjects) paint(icon, YES);
+    for (UILabel *label in counts.allObjects) {
+        UIColor *saved = objc_getAssociatedObject(label, &originalTextColorKey);
+        if (saved) {
+            label.textColor = color ?: saved;
+            if (!color) objc_setAssociatedObject(label, &originalTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
 }
