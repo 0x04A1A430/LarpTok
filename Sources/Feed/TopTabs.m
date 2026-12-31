@@ -11,7 +11,7 @@ static void readTabs(void) {
     mask = (LTEnabled(@"hide.communityTab") ? LTTopCommunity : 0) |
            (LTEnabled(@"hide.followingTab") ? LTTopFollowing : 0) |
            (LTEnabled(@"hide.forYouTab") ? LTTopForYou : 0);
-    lockSwipe = LTEnabled(@"display.lockFeedSwipe");
+    lockSwipe = YES;
 }
 
 static void hidePart(UIView *view, BOOL hide) {
@@ -67,7 +67,7 @@ static void installPagerPan(void) {
     if (!valid) return;
     _Bool (*original)(id, SEL, id) = (void *)method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(UIScrollView *scroll, id gesture) {
-        if (lockSwipe && NSThread.isMainThread && gesture == scroll.panGestureRecognizer) {
+        if (NSThread.isMainThread && gesture == scroll.panGestureRecognizer) {
             for (UIViewController *owner in feeds) {
                 if (!LTIsFeedPagerPan(owner, scroll, gesture)) continue;
                 LTRecord(@"display.lockFeedSwipe", 1);

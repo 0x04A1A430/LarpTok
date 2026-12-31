@@ -4,17 +4,19 @@ import Translation
 import UIKit
 
 @available(iOS 17.4, *)
-private struct TranslationAnchor: View {
+private struct LTInlineTranslationTask: View {
     let text: String
-    let closed: () -> Void
-    @State private var showing = false
+    let finish: (String?) -> Void
 
     var body: some View {
         Color.clear
-            .translationPresentation(isPresented: $showing, text: text)
-            .onAppear { showing = true }
-            .onChange(of: showing) { _, visible in
-                if !visible { closed() }
+            .translationTask(source: nil, target: nil) { session in
+                do {
+                    let response = try await session.translate(text)
+                    await MainActor.run { finish(response.targetText) }
+                } catch {
+                    await MainActor.run { finish(nil) }
+                }
             }
     }
 }
@@ -23,22 +25,31 @@ private struct TranslationAnchor: View {
 @MainActor
 @objc(LTCommentTranslationPresenter)
 final class LTCommentTranslationPresenter: NSObject {
-    @objc(presentFrom:text:source:)
-    static func present(from parent: UIViewController, text: String, source: UIView) {
-        guard source.window != nil, parent.viewIfLoaded?.window === source.window,
-              !parent.children.contains(where: { $0 is UIHostingController<TranslationAnchor> }) else { return }
-        let anchor = TranslationAnchor(text: text) { [weak parent] in
-            guard let host = parent?.children.first(where: { $0 is UIHostingController<TranslationAnchor> }) else { return }
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
+    @objc(translateText:from:completion:)
+    static func translate(_ text: String, from parent: UIViewController, completion: @escaping (String?) -> Void) {
+        guard let root = parent.viewIfLoaded, root.window != nil else {
+            completion(nil)
+            return
         }
-        let host = UIHostingController(rootView: anchor)
-        parent.addChild(host)
+        var hostRef: UIHostingController<LTInlineTranslationTask>?
+        let finish: (String?) -> Void = { [weak parent] result in
+            if let host = hostRef {
+                host.willMove(toParent: nil)
+                host.view.removeFromSuperview()
+                host.removeFromParent()
+            }
+            hostRef = nil
+            completion(result)
+            _ = parent
+        }
+        let host = UIHostingController(rootView: LTInlineTranslationTask(text: text, finish: finish))
+        hostRef = host
         host.view.backgroundColor = .clear
-        host.view.frame = source.convert(source.bounds, to: parent.view)
+        host.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        host.view.alpha = 0.01
         host.view.isUserInteractionEnabled = false
-        parent.view.addSubview(host.view)
+        parent.addChild(host)
+        root.addSubview(host.view)
         host.didMove(toParent: parent)
     }
 }

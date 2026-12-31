@@ -83,6 +83,88 @@ static inline NSArray<NSURL *> *LTCommentPhotoURLsInObject(id root) {
     return @[];
 }
 
+// Resolve the photo currently on screen in an expanded comment photo viewer.
+// Viewers keep the photo list on the model, while the visible page lives on a
+// paging controller or scroll view. Only fall back to the first photo when the
+// viewer exposes no usable index at all.
+static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSURL *> *all) {
+    if (!all.count) return @[];
+    if (all.count == 1) return @[all.firstObject];
+    NSMutableArray *pending = [NSMutableArray arrayWithObject:controller ?: NSNull.null];
+    NSMutableSet *seen = [NSMutableSet set];
+    NSUInteger selected = NSNotFound;
+    NSArray<NSString *> *indexGetters = @[@"currentIndex", @"currentImageIndex", @"index", @"selectedIndex",
+        @"currentPage", @"pageIndex", @"currentPhotoIndex", @"selectedIndexPath"];
+    for (NSUInteger head = 0; head < pending.count && head < 96 && selected == NSNotFound; head++) {
+        id object = pending[head];
+        if (!object || [object isKindOfClass:NSNull.class]) continue;
+        NSNumber *ident = @((uintptr_t)(__bridge void *)object);
+        if ([seen containsObject:ident]) continue;
+        [seen addObject:ident];
+        for (NSString *name in indexGetters) {
+            id value = LTObject(object, name);
+            NSInteger valueIndex = NSNotFound;
+            if ([value isKindOfClass:NSNumber.class]) valueIndex = [(NSNumber *)value integerValue];
+            else if ([value isKindOfClass:NSIndexPath.class]) valueIndex = [(NSIndexPath *)value item] >= 0 ?
+                [(NSIndexPath *)value item] : [(NSIndexPath *)value row];
+            else if ([value isKindOfClass:NSString.class]) valueIndex = [(NSString *)value integerValue];
+            if (valueIndex != NSNotFound && valueIndex >= 0 && (NSUInteger)valueIndex < all.count) {
+                selected = (NSUInteger)valueIndex;
+                break;
+            }
+        }
+        if (selected != NSNotFound) break;
+        if ([object isKindOfClass:UIViewController.class]) {
+            UIViewController *vc = object;
+            for (UIView *view in vc.viewIfLoaded.subviews) [pending addObject:view];
+        }
+        if ([object isKindOfClass:UIView.class]) {
+            for (UIView *child in ((UIView *)object).subviews) [pending addObject:child];
+        }
+        if ([object isKindOfClass:UIPageViewController.class]) {
+            id current = ((UIPageViewController *)object).viewControllers.firstObject;
+            if (current) [pending insertObject:current atIndex:0];
+        }
+        if ([object isKindOfClass:UICollectionView.class]) {
+            NSArray<NSIndexPath *> *visible = [((UICollectionView *)object) indexPathsForVisibleItems];
+            NSIndexPath *path = nil;
+            for (NSIndexPath *candidate in visible) {
+                if (!path || candidate.item < path.item) path = candidate;
+            }
+            if (path && (NSUInteger)path.item < all.count) selected = (NSUInteger)path.item;
+        }
+        if ([object isKindOfClass:UIScrollView.class]) {
+            UIScrollView *scroll = (UIScrollView *)object;
+            CGFloat pageWidth = scroll.bounds.size.width;
+            CGFloat pageHeight = scroll.bounds.size.height;
+            if (scroll.pagingEnabled && pageWidth > 1 && scroll.contentSize.width > pageWidth * 1.5) {
+                NSInteger page = (NSInteger)llround(scroll.contentOffset.x / pageWidth);
+                if (page >= 0 && (NSUInteger)page < all.count) selected = (NSUInteger)page;
+            } else if (scroll.pagingEnabled && pageHeight > 1 && scroll.contentSize.height > pageHeight * 1.5) {
+                NSInteger page = (NSInteger)llround(scroll.contentOffset.y / pageHeight);
+                if (page >= 0 && (NSUInteger)page < all.count) selected = (NSUInteger)page;
+            }
+        }
+        if (pending.count < 64) {
+            for (Class cls = object_getClass(object); cls && cls != NSObject.class; cls = class_getSuperclass(cls)) {
+                unsigned int count = 0;
+                Ivar *ivars = class_copyIvarList(cls, &count);
+                for (unsigned int i = 0; i < count && pending.count < 64; i++) {
+                    const char *encoding = ivar_getTypeEncoding(ivars[i]);
+                    if (!encoding || encoding[0] != '@') continue;
+                    id child = object_getIvar(object, ivars[i]);
+                    if (child && child != object && ![child isKindOfClass:NSNull.class] &&
+                        ![child isKindOfClass:NSString.class] && ![child isKindOfClass:NSNumber.class])
+                        [pending addObject:child];
+                }
+                free(ivars);
+            }
+        }
+    }
+    if (selected == NSNotFound) selected = 0;
+    return @[all[MIN(selected, all.count - 1)]];
+}
+
 // Collection cells receive configWithComment: but expose no commentModel getter.
 // Only keep a reference for the current binding, never after prepareForReuse.
 static char LTBoundCommentKey;

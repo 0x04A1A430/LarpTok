@@ -31,6 +31,7 @@ static char toastWidthKey;
     UIActivityIndicatorView *_spinner;
     UILabel *_titleLabel;
     UILabel *_messageLabel;
+    UIProgressView *_progressBar;
     UIStackView *_actions;
     UIView *_spacer;
     BOOL _dismissed;
@@ -143,6 +144,13 @@ static UIStackView *stackForWindow(UIWindow *window) {
     _messageLabel.numberOfLines = 0;
     _messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
 
+    _progressBar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    _progressBar.progressTintColor = UIColor.whiteColor;
+    _progressBar.trackTintColor = [UIColor colorWithWhite:1 alpha:0.25];
+    _progressBar.hidden = YES;
+    _progressBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [_progressBar.heightAnchor constraintEqualToConstant:4].active = YES;
+
     _spacer = [UIView new];
     [_spacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [_spacer setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -159,6 +167,7 @@ static UIStackView *stackForWindow(UIWindow *window) {
     _content.translatesAutoresizingMaskIntoConstraints = NO;
     [_content addArrangedSubview:_header];
     [_content addArrangedSubview:_messageLabel];
+    [_content addArrangedSubview:_progressBar];
     [_content addArrangedSubview:_actions];
     [_blur.contentView addSubview:_content];
     [NSLayoutConstraint activateConstraints:@[
@@ -231,6 +240,14 @@ static UIStackView *stackForWindow(UIWindow *window) {
     if (_dismissed) return;
     _messageLabel.text = message.length ? message : nil;
     _messageLabel.hidden = message.length == 0;
+}
+
+- (void)updateProgress:(double)value {
+    if (_dismissed) return;
+    if (!isfinite(value)) return;
+    double clamped = fmax(0.0, fmin(1.0, value));
+    _progressBar.hidden = NO;
+    [_progressBar setProgress:(float)clamped animated:NO];
 }
 
 - (void)dismiss {

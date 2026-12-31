@@ -2,9 +2,53 @@
 #import "../Runtime/Visibility.h"
 #import "Activity.h"
 #import "Emoji.h"
+#import "../Feed/Author.h"
 
 static char recallKey;
 static BOOL showRecalled;
+
+static id chatPeer(id owner) {
+    id conversation = LTObject(owner, @"conversation") ?: LTObject(owner, @"chatModel");
+    for (NSString *key in @[@"peerUser", @"otherUser", @"user", @"sender", @"contact"])
+        if (LTObject(conversation, key)) return LTObject(conversation, key);
+    for (NSString *key in @[@"peerUser", @"otherUser", @"user", @"contact"])
+        if (LTObject(owner, key)) return LTObject(owner, key);
+    return nil;
+}
+
+static void rewriteChatIdentity(id owner) {
+    if (!NSThread.isMainThread || !LTEnabled(@"display.handle")) return;
+    UIViewController *page = [owner isKindOfClass:UIViewController.class] ? owner : nil;
+    id peer = chatPeer(owner);
+    NSString *handle = LTAuthorHandle(peer);
+    if (!handle.length || !page) return;
+    NSString *title = [@"@" stringByAppendingString:handle];
+    UINavigationItem *item = page.navigationItem;
+    if (item.title.length && ![item.title isEqual:title]) item.title = title;
+    UINavigationBar *bar = page.navigationController.navigationBar;
+    if (!bar) return;
+    NSMutableArray<UIView *> *pending = bar.subviews.mutableCopy;
+    while (pending.count) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        if ([view isKindOfClass:UILabel.class]) {
+            UILabel *label = (UILabel *)view;
+            NSString *old = LTObject(peer, @"displayName") ?: LTObject(peer, @"nickname");
+            if ([label.text isKindOfClass:NSString.class] &&
+                ((old.length && [label.text isEqual:old]) || [label.text hasPrefix:@"@"] || label == bar.topItem.titleView))
+                label.text = title;
+        }
+        [pending addObjectsFromArray:view.subviews];
+    }
+}
+
+static void installChatIdentity(void) {
+    for (NSString *name in @[@"AWEIMChatRoomViewController", @"AWEIMChatRoomV2ViewController",
+                             @"AWEIMChatRoomBaseViewController", @"AWEIMChatRoomDMMediaDetailCellController"]) {
+        LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) { rewriteChatIdentity(owner); });
+        LTAfter(name, @"viewWillAppear:", ^(id owner) { rewriteChatIdentity(owner); });
+    }
+}
 
 static void markRecalled(UIView *cell, BOOL reuse) {
     UIImageView *badge = objc_getAssociatedObject(cell, &recallKey);
@@ -41,6 +85,7 @@ static void markRecalled(UIView *cell, BOOL reuse) {
 }
 
 void LTInstallChatOptions(void) {
+    installChatIdentity();
     NSString *cell = @"AWEIMMessageBaseCellView";
     showRecalled = LTEnabled(@"chat.recalled");
     NSHashTable<UIView *> *attached = [NSHashTable weakObjectsHashTable];

@@ -32,8 +32,11 @@ static BOOL installChannel(NSString *name) {
     return YES;
 }
 
+extern void LTInstallShortLinkPasteboard(void);
+
 void LTInstallEmbedLinks(void) {
     BOOL legacy = installChannel(@"AWECopyLinkShareChannel");
     BOOL current = installChannel(@"TTKShareCopyChannel");
+    LTInstallShortLinkPasteboard();
     LTRecord(@"media.embedLinks", legacy || current ? 0 : -1);
 }

@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "StreakAuto.h"
+#import "../Feed/Author.h"
 
 extern UIViewController *LTVisibleChatPage(NSString *identifier);
 extern void LTShowStreakHub(void);
@@ -174,8 +175,10 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
         } else {
             NSString *peer = page ? directPeer(page, account, chat) : entries[chat][@"peer"];
             id contact = peer.length ? LTObject(LTObject(page, @"conversation"), @"peerUser") : nil;
-            NSString *title = LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
-                              page.navigationItem.title ?: page.title ?: entries[chat][@"title"];
+            NSString *handle = LTAuthorHandle(contact);
+            NSString *title = handle.length ? [@"@" stringByAppendingString:handle] :
+                              (LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
+                               page.navigationItem.title ?: page.title ?: entries[chat][@"title"]);
             if (![title isKindOfClass:NSString.class] || !title.length)
                 title = LTTitle(@"Чат без названия", @"Untitled chat");
             NSDictionary *row = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end), @"peer": peer ?: @"",

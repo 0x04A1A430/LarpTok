@@ -35,7 +35,8 @@ static inline id LTAuthorTextLabel(id button) {
 }
 
 static inline NSString *LTAuthorHandle(id user) {
-    for (NSString *key in @[@"uniqueIDForShow", @"mentionUniqueID", @"tiktokDisplayID"]) {
+    for (NSString *key in @[@"uniqueIDForShow", @"mentionUniqueID", @"tiktokDisplayID",
+                            @"uniqueId", @"uniqueID", @"username", @"userName"]) {
         id raw = LTObject(user, key);
         if (![raw isKindOfClass:NSString.class]) continue;
         NSString *value = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];

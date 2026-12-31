@@ -50,10 +50,10 @@ int main(void) {
         [prefs setBool:NO forKey:@"larptok.hide.survey"];
         assert([view canShow] && [VisibilityFixture gesture] && [view other] == 7);
         assert(LTInstallCommentTranslation(CommentFixture.class, prefs));
-        assert(LTTranslationOrigin(40, 78, 8, 108, NO) == 84);
-        assert(isnan(LTTranslationOrigin(40, 78, 8, 107, NO)));
-        assert(LTTranslationOrigin(38, 76, 8, 108, YES) == 8);
-        assert(isnan(LTTranslationOrigin(37, 76, 8, 108, YES)));
+        assert(LTTranslationOrigin(40, 78, 8, 108, NO) == 82);
+        assert(isnan(LTTranslationOrigin(40, 78, 8, 99, NO)));
+        assert(LTTranslationOrigin(38, 76, 8, 108, YES) == 16);
+        assert(isnan(LTTranslationOrigin(29, 76, 8, 108, YES)));
         assert(isnan(LTTranslationOrigin(80, 80, 8, 320, NO)));
         assert(isnan(LTTranslationOrigin(20, NAN, 8, 320, NO)));
         id native = [NSMutableString stringWithString:@"Translate"];

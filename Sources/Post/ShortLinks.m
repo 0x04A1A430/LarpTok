@@ -96,6 +96,86 @@ void LTShortLinkResolve(NSString *url, void (^completion)(NSString *)) {
     [task resume];
 }
 
+static BOOL writingShortLink;
+static NSInteger lastPasteboardStamp = -1;
+static NSString *lastPasteboardURL;
+
+static void replaceShortLink(UIPasteboard *board, NSString *url, NSString *itemID, BOOL embed, NSInteger stamp) {
+    LTShortLinkResolve(url, ^(NSString *resolved) {
+        if (![resolved isKindOfClass:NSString.class] || [resolved isEqual:url] || !LTShortLinkValid(resolved)) return;
+        if (board.changeCount != stamp) return;
+        NSString *current = board.string ?: board.URL.absoluteString;
+        if (![current isEqual:url]) return;
+        writingShortLink = YES;
+        if (embed && [itemID isKindOfClass:NSString.class] && itemID.length) {
+            NSDictionary *item = LTShortLinkPlayerItem(resolved, url, itemID);
+            if (item) {
+                board.items = @[item];
+                LTRecord(@"media.embedCopied", 1);
+                writingShortLink = NO;
+                return;
+            }
+        }
+        board.string = resolved;
+        writingShortLink = NO;
+    });
+}
+
+// Called after TikTok or our own code writes the pasteboard. Only the exact
+// clipboard value written by that operation is replaced; later user copies win.
+static void offerShortLink(NSString *url, NSInteger stamp) {
+    if (writingShortLink || !LTShortLinkEligible(url) || LTShortLinkValid(url)) return;
+    UIPasteboard *board = UIPasteboard.generalPasteboard;
+    if (lastPasteboardStamp == stamp && [lastPasteboardURL isEqual:url]) return;
+    lastPasteboardStamp = stamp;
+    lastPasteboardURL = [url copy];
+    replaceShortLink(board, url, nil, NO, stamp);
+}
+
+static void installPasteboardHook(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class cls = UIPasteboard.class;
+        NSArray<NSString *> *selectors = @[@"setString:", @"setURL:", @"setItems:", @"setItems:options:"];
+        for (NSString *name in selectors) {
+            SEL sel = NSSelectorFromString(name);
+            Method method = class_getInstanceMethod(cls, sel);
+            if (!method) continue;
+            void (*original)(id, SEL, ...) = (void *)method_getImplementation(method);
+            const char *types = method_getTypeEncoding(method);
+            if ([name isEqual:@"setString:"]) {
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSString *value) {
+                    original(board, sel, value);
+                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string, board.changeCount);
+                }), types);
+            } else if ([name isEqual:@"setURL:"]) {
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSURL *value) {
+                    original(board, sel, value);
+                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string ?: board.URL.absoluteString, board.changeCount);
+                }), types);
+            } else if ([name isEqual:@"setItems:"]) {
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSArray *items) {
+                    original(board, sel, items);
+                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string ?: board.URL.absoluteString, board.changeCount);
+                }), types);
+            } else {
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSArray *items, NSDictionary *options) {
+                    original(board, sel, items, options);
+                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string ?: board.URL.absoluteString, board.changeCount);
+                }), types);
+            }
+        }
+    });
+}
+
+void LTInstallShortLinkPasteboard(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ installPasteboardHook(); });
+        return;
+    }
+    installPasteboardHook();
+}
+
 void LTShortLinkCopy(NSString *url, NSString *itemID, BOOL embed) {
     if (![url isKindOfClass:NSString.class] || !url.length) return;
     if (!NSThread.isMainThread) {
@@ -103,20 +183,8 @@ void LTShortLinkCopy(NSString *url, NSString *itemID, BOOL embed) {
         return;
     }
     UIPasteboard *board = UIPasteboard.generalPasteboard;
+    writingShortLink = YES;
     board.string = url;
-    NSInteger stamp = board.changeCount;
-    LTShortLinkResolve(url, ^(NSString *resolved) {
-        if (![resolved isKindOfClass:NSString.class] || [resolved isEqual:url] || !LTShortLinkValid(resolved)) return;
-        if (board.changeCount != stamp) return;
-        if (![board.string isEqual:url]) return;
-        if (embed && [itemID isKindOfClass:NSString.class] && itemID.length) {
-            NSDictionary *item = LTShortLinkPlayerItem(resolved, url, itemID);
-            if (item) {
-                board.items = @[item];
-                LTRecord(@"media.embedCopied", 1);
-                return;
-            }
-        }
-        board.string = resolved;
-    });
+    writingShortLink = NO;
+    replaceShortLink(board, url, itemID, embed, board.changeCount);
 }

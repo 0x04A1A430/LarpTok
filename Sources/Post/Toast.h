@@ -22,5 +22,6 @@
            progress:(BOOL)progress
             actions:(NSArray<LTToastAction *> *)actions;
 - (void)updateMessage:(NSString *)message;
+- (void)updateProgress:(double)value;
 - (void)dismiss;
 @end

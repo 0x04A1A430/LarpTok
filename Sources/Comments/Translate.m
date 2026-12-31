@@ -2,12 +2,11 @@
 #import "Translate.h"
 
 @protocol LTTranslationPresenter
-+ (void)presentFrom:(UIViewController *)parent text:(NSString *)text source:(UIView *)source;
++ (void)translateText:(NSString *)text from:(UIViewController *)parent completion:(void (^)(NSString *))completion;
 @end
 
-// The Objective-C-only build has no SwiftUI translation sheet.
 static Class<LTTranslationPresenter> presenter;
-static char translationKey, nativeAlphaKey, maskedDotKey;
+static char translationKey, nativeAlphaKey, translatedStateKey;
 
 static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     if (!cell.window.isKeyWindow || cell.isEditing || !sender.window || sender.hidden ||
@@ -15,16 +14,67 @@ static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
     UIViewController *top = LTTopController(cell.window);
     if (!top || top.isBeingDismissed || top.isBeingPresented ||
         ![cell isDescendantOfView:top.viewIfLoaded]) return NO;
-    if (LTNativeTranslationAvailable(cell)) {
-        SEL action = NSSelectorFromString(@"didTapTranslateButton");
-        Method method = LTMethod(cell.class, action, "v16@0:8");
-        if (!method) return NO;
-        ((void (*)(id, SEL))method_getImplementation(method))(cell, action);
-    } else {
-        NSString *text = LTCommentTranslationSource(cell);
-        if (!presenter || !text.length) return NO;
-        [presenter presentFrom:top text:text source:sender];
+    NSMutableDictionary *state = objc_getAssociatedObject(cell, &translatedStateKey);
+    if (state) {
+        UIView *label = state[@"label"];
+        NSString *original = state[@"original"];
+        if (label && original) {
+            if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = original;
+            else if ([label isKindOfClass:UITextView.class]) ((UITextView *)label).text = original;
+            else [label setValue:original forKey:@"text"];
+            [label invalidateIntrinsicContentSize];
+            [cell setNeedsLayout];
+            objc_setAssociatedObject(cell, &translatedStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            LTRecord(@"comments.translate", 2);
+            return YES;
+        }
     }
+    NSString *text = LTCommentTranslationSource(cell);
+    if (!text.length) return NO;
+    if (!presenter || ![presenter respondsToSelector:@selector(translateText:from:completion:)]) {
+        if (LTNativeTranslationAvailable(cell)) {
+            SEL action = NSSelectorFromString(@"didTapTranslateButton");
+            Method method = LTMethod(cell.class, action, "v16@0:8");
+            if (!method) return NO;
+            ((void (*)(id, SEL))method_getImplementation(method))(cell, action);
+            LTRecord(@"comments.translate", 1);
+            return YES;
+        }
+        return NO;
+    }
+    __weak UITableViewCell *weakCell = cell;
+    [presenter translateText:text from:top completion:^(NSString *result) {
+        UITableViewCell *target = weakCell;
+        if (!target || !result.length) return;
+        UIView *label = nil;
+        NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:target.contentView];
+        NSUInteger visited = 0;
+        while (pending.count && visited++ < 160 && !label) {
+            UIView *view = pending.firstObject;
+            [pending removeObjectAtIndex:0];
+            NSString *value = nil;
+            if ([view isKindOfClass:UILabel.class]) value = ((UILabel *)view).attributedText.string ?: ((UILabel *)view).text;
+            else if ([view isKindOfClass:UITextView.class]) value = ((UITextView *)view).text;
+            if (value.length && ([value isEqual:text] || [value containsString:text])) {
+                label = view;
+                break;
+            }
+            [pending addObjectsFromArray:view.subviews];
+        }
+        if (!label) return;
+        NSString *original = [label isKindOfClass:UILabel.class] ?
+            (((UILabel *)label).text ?: ((UILabel *)label).attributedText.string) :
+            ([label isKindOfClass:UITextView.class] ? ((UITextView *)label).text : nil);
+        if (!original.length) return;
+        if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = result;
+        else if ([label isKindOfClass:UITextView.class]) ((UITextView *)label).text = result;
+        else [label setValue:result forKey:@"text"];
+        [label invalidateIntrinsicContentSize];
+        objc_setAssociatedObject(target, &translatedStateKey,
+            [@{@"label": label, @"original": original} mutableCopy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [target setNeedsLayout];
+        LTRecord(@"comments.translate", 1);
+    }];
     LTRecord(@"comments.translate", 1);
     return YES;
 }
@@ -40,9 +90,9 @@ static BOOL translateCell(UITableViewCell *cell, UIView *sender) {
         if ([node isKindOfClass:UIControl.class] || [node isKindOfClass:UITextView.class]) return NO;
         for (UIGestureRecognizer *other in node.gestureRecognizers) {
             if (other == self || !other.enabled) continue;
-            if (other.state == UIGestureRecognizerStateBegan || other.state == UIGestureRecognizerStateChanged ||
-                ([other isKindOfClass:UITapGestureRecognizer.class] &&
-                 ((UITapGestureRecognizer *)other).numberOfTouchesRequired == 2)) return NO;
+            if (other.state == UIGestureRecognizerStateBegan || other.state == UIGestureRecognizerStateChanged) return NO;
+            if ([other isKindOfClass:UITapGestureRecognizer.class] &&
+                ((UITapGestureRecognizer *)other).numberOfTouchesRequired == 2) return NO;
         }
     }
     return YES;
@@ -93,33 +143,10 @@ static BOOL visibleInCell(UIView *view, UITableViewCell *cell) {
     return NO;
 }
 
-static BOOL dotVisibleInCell(UIView *view, UITableViewCell *cell) {
-    if (![view isKindOfClass:UIView.class] || CGRectIsEmpty(view.bounds)) return NO;
-    NSNumber *saved = objc_getAssociatedObject(cell, &maskedDotKey);
-    for (UIView *node = view; node; node = node.superview) {
-        if (node == cell) return YES;
-        if (node.hidden) return NO;
-        if (node.alpha < 0.01 && !(node == view && saved)) return NO;
-    }
-    return NO;
-}
-
-static void maskDot(UITableViewCell *cell, BOOL mask) {
-    UIView *dot = LTObject(cell, @"currentReplyLineLastView");
-    if (![dot isKindOfClass:UIView.class] || ![dot isDescendantOfView:cell]) return;
-    NSNumber *saved = objc_getAssociatedObject(cell, &maskedDotKey);
-    if (mask) {
-        if (!saved)
-            objc_setAssociatedObject(cell, &maskedDotKey, @(dot.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (dot.alpha != 0) dot.alpha = 0;
-    } else if (saved) {
-        if (dot.alpha == 0) dot.alpha = saved.doubleValue;
-        objc_setAssociatedObject(cell, &maskedDotKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-}
-
-static BOOL collisions(UITableViewCell *cell, CGRect frame, NSArray<NSString *> *keys, UIView *ignore) {
-    CGRect padded = CGRectInset(frame, -3, 0);
+static BOOL collision(UITableViewCell *cell, CGRect frame, UIView *ignore) {
+    CGRect padded = CGRectInset(frame, -2, -1);
+    static NSArray<NSString *> *keys;
+    if (!keys) keys = @[@"likeButton", @"dislikeButton", @"timeLabel", @"currentReplyLineLastView"];
     for (NSString *key in keys) {
         UIView *neighbor = LTObject(cell, key);
         if (!visibleInCell(neighbor, cell) || neighbor == ignore || [ignore isDescendantOfView:neighbor]) continue;
@@ -128,58 +155,46 @@ static BOOL collisions(UITableViewCell *cell, CGRect frame, NSArray<NSString *> 
     return NO;
 }
 
-static CGRect translationFrame(UITableViewCell *cell, UIButton *button, BOOL *usesDot) {
-    if (usesDot) *usesDot = NO;
+static CGRect translationFrame(UITableViewCell *cell, UIButton *button) {
     CGRect content = [cell.contentView convertRect:cell.contentView.bounds toView:cell];
-    UIView *dot = LTObject(cell, @"currentReplyLineLastView");
-    if (dotVisibleInCell(dot, cell)) {
-        CGRect anchor = [dot convertRect:dot.bounds toView:cell];
-        if (!CGRectIsEmpty(anchor)) {
-            CGRect frame = CGRectMake(CGRectGetMidX(anchor) - LTTranslationWidth / 2.0,
-                                      CGRectGetMidY(anchor) - LTTranslationHeight / 2.0,
-                                      LTTranslationWidth, LTTranslationHeight);
-            if (CGRectContainsRect(content, frame) && CGRectContainsRect(cell.bounds, frame) &&
-                !collisions(cell, frame, @[@"likeButton", @"dislikeButton", @"timeLabel"], nil)) {
-                if (usesDot) *usesDot = YES;
-                return frame;
-            }
-        }
-    }
     UIView *reply = LTObject(cell, @"replyLabel");
     if (!visibleInCell(reply, cell)) reply = LTObject(cell, @"replyButton");
     if (!visibleInCell(reply, cell)) return CGRectNull;
     CGRect anchor = [reply convertRect:reply.bounds toView:cell];
     BOOL rtl = reply.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     CGFloat x = LTTranslationOrigin(CGRectGetMinX(anchor), CGRectGetMaxX(anchor),
-                                     CGRectGetMinX(content) + 4, CGRectGetMaxX(content) - 4, rtl);
+                                     CGRectGetMinX(content) + 2, CGRectGetMaxX(content) - 2, rtl);
     if (!isfinite(x)) return CGRectNull;
-    CGRect frame = CGRectMake(x, CGRectGetMidY(anchor) - LTTranslationHeight / 2.0,
-                              LTTranslationWidth, LTTranslationHeight);
-    if (!CGRectContainsRect(content, frame) || !CGRectContainsRect(cell.bounds, frame)) return CGRectNull;
-    if (collisions(cell, frame, @[@"likeButton", @"dislikeButton", @"currentReplyLineLastView", @"timeLabel"], reply))
-        return CGRectNull;
-    NSArray *nativeButtons = @[LTObject(cell, @"translateButton") ?: NSNull.null,
-                               LTObject(cell, @"translateNewLineButton") ?: NSNull.null,
-                               LTObject(cell, @"audioTranslateButton") ?: NSNull.null];
-    for (UIView *neighbor in reply.superview.subviews) {
-        if (neighbor == reply || neighbor == button || neighbor == dot || neighbor.hidden ||
-            neighbor.alpha < 0.01 || [nativeButtons containsObject:neighbor]) continue;
-        // Decorative cards and non-interactive wrappers should not hide the button.
-        if (![neighbor isKindOfClass:UIControl.class] && ![neighbor isKindOfClass:UILabel.class]) continue;
-        if (CGRectIntersectsRect(CGRectInset(frame, -3, 0), [neighbor convertRect:neighbor.bounds toView:cell]))
-            return CGRectNull;
+    CGFloat y = CGRectGetMidY(anchor) - LTTranslationHeight / 2.0;
+    CGRect frame = CGRectMake(x, y, LTTranslationWidth, LTTranslationHeight);
+    // Slide past nearby metadata instead of drawing over Reply/time or controls.
+    for (int pass = 0; pass < 6 && !CGRectContainsRect(content, frame); pass++) {
+        x = rtl ? x + 4 : x - 4;
+        frame.origin.x = x;
     }
-    return frame;
+    for (int pass = 0; pass < 8; pass++) {
+        if (CGRectContainsRect(content, frame) && CGRectContainsRect(cell.bounds, frame) &&
+            !collision(cell, frame, reply)) return frame;
+        UIView *hits = nil;
+        for (NSString *key in @[@"timeLabel", @"likeButton", @"dislikeButton", @"currentReplyLineLastView"]) {
+            UIView *neighbor = LTObject(cell, key);
+            if (!visibleInCell(neighbor, cell) || neighbor == reply) continue;
+            CGRect rect = [neighbor convertRect:neighbor.bounds toView:cell];
+            if (CGRectIntersectsRect(CGRectInset(frame, -2, -1), rect)) { hits = neighbor; break; }
+        }
+        if (!hits) break;
+        CGRect rect = [hits convertRect:hits.bounds toView:cell];
+        frame.origin.x = rtl ? CGRectGetMinX(rect) - LTTranslationGap - LTTranslationWidth :
+                               CGRectGetMaxX(rect) + LTTranslationGap;
+    }
+    return CGRectNull;
 }
 
-// Leave TikTok's layout constraints and original target/actions intact. A cell can
-// switch between the inline, newline and audio controls without being recycled.
 static void maskNative(UITableViewCell *cell, BOOL mask) {
     NSMapTable<UIView *, NSNumber *> *saved = objc_getAssociatedObject(cell, &nativeAlphaKey);
     if (!mask) {
-        for (UIView *view in saved) {
+        for (UIView *view in saved)
             if (view.alpha == 0) view.alpha = [saved objectForKey:view].doubleValue;
-        }
         if (saved) objc_setAssociatedObject(cell, &nativeAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
@@ -197,35 +212,34 @@ static void maskNative(UITableViewCell *cell, BOOL mask) {
 
 static void detachTranslation(UITableViewCell *cell) {
     maskNative(cell, NO);
-    maskDot(cell, NO);
     setShortcut(cell, NO);
     UIButton *button = objc_getAssociatedObject(cell, &translationKey);
     if (button.superview) [button removeFromSuperview];
+    objc_setAssociatedObject(cell, &translatedStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void updateTranslation(UITableViewCell *cell) {
     if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
-    BOOL native = LTNativeTranslationAvailable(cell);
-    if (!native && (!presenter || !LTCommentTranslationSource(cell).length)) {
+    BOOL bridge = presenter && [presenter respondsToSelector:@selector(translateText:from:completion:)] &&
+        LTCommentTranslationSource(cell).length;
+    BOOL native = !bridge && LTNativeTranslationAvailable(cell);
+    if (!bridge && !native) {
         detachTranslation(cell);
         return;
     }
     UIButton *button = objc_getAssociatedObject(cell, &translationKey);
-    BOOL usesDot = NO;
-    CGRect frame = translationFrame(cell, button, &usesDot);
+    CGRect frame = translationFrame(cell, button);
     if (CGRectIsNull(frame)) {
         maskNative(cell, NO);
-        maskDot(cell, NO);
         setShortcut(cell, NO);
         if (button.superview) [button removeFromSuperview];
         return;
     }
-    maskNative(cell, native);
-    maskDot(cell, usesDot);
+    maskNative(cell, YES);
     setShortcut(cell, YES);
     if (!button) {
         __weak UITableViewCell *weakCell = cell;
-        UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:13
+        UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:11
             weight:UIImageSymbolWeightMedium];
         UIImage *icon = [UIImage systemImageNamed:@"character.bubble" withConfiguration:size];
         UIAction *translate = [UIAction actionWithTitle:@"" image:icon identifier:nil handler:^(UIAction *action) {
@@ -238,12 +252,13 @@ static void updateTranslation(UITableViewCell *cell) {
     button.accessibilityLabel = LTTitle(@"Перевести комментарий", @"Translate comment");
     if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
     if (button.superview != cell) [cell addSubview:button];
+    if (cell.subviews.lastObject != button) [cell bringSubviewToFront:button];
 }
 
 BOOL LTInstallSystemCommentTranslation(Class cls) {
     if (@available(iOS 17.4, *)) {
         Class bridge = NSClassFromString(@"LTCommentTranslationPresenter");
-        if ([bridge respondsToSelector:@selector(presentFrom:text:source:)]) presenter = bridge;
+        if ([bridge respondsToSelector:@selector(translateText:from:completion:)]) presenter = bridge;
     }
     NSHashTable *cells = NSHashTable.weakObjectsHashTable;
     Class swift = NSClassFromString(@"_TtC17TikTokCommentImpl23TTKCommentTableViewCell");

@@ -95,7 +95,6 @@
         }];
         return;
     }
-    if (LTEnabled(@"media.share")) { [self share]; return; }
     if (self.type == LTAudio) {
         UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
             initForExportingURLs:self.files asCopy:YES];
@@ -108,7 +107,10 @@
     LTSaveToPhotos(self.files.copy, self.type == LTVideo, LTEnabled(@"media.author"), ^(NSString *failure) {
         if (!failure) {
             LTRecord(@"media.photos", self.files.count);
-            [self cleanup];
+            // Share only after Photos has actually accepted the media, so the
+            // sheet never appears ahead of the saved file.
+            if (LTEnabled(@"media.share")) [self share];
+            else [self cleanup];
             return;
         }
         LTRecord(@"media.photosError", 1);
@@ -240,6 +242,16 @@
     NSURL *url = request.URL;
     completion([url.scheme.lowercaseString isEqual:@"https"] && url.host.length &&
                !url.user && !url.password ? request : nil);
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
+    didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
+    totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    if (self.cancelled || totalBytesExpectedToWrite <= 0) return;
+    double file = (double)totalBytesWritten / (double)totalBytesExpectedToWrite;
+    double overall = ((double)self.index + fmax(0.0, fmin(1.0, file))) /
+        (double)MAX((NSUInteger)1, self.urls.count);
+    [self.progress updateProgress:overall];
 }
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task

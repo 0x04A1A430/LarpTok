@@ -156,6 +156,7 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *placed;
 @property(nonatomic, strong) NSHashTable<UIView *> *hidden;
 @property(nonatomic, strong) NSMapTable<UIView *, UIColor *> *backgrounds;
+@property(nonatomic, strong) NSMapTable<UIView *, id> *layerColors;
 @property(nonatomic) NSInteger selected;
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL floating;
@@ -211,6 +212,7 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
         _frames = [NSMapTable weakToStrongObjectsMapTable];
         _placed = [NSMapTable weakToStrongObjectsMapTable];
         _backgrounds = [NSMapTable weakToStrongObjectsMapTable];
+        _layerColors = [NSMapTable weakToStrongObjectsMapTable];
         _hidden = [NSHashTable weakObjectsHashTable];
         _selected = -1;
         if (!style.enabled) return self;
@@ -304,9 +306,20 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 
 - (void)clearBackdrop:(UIView *)view {
     UIColor *color = view.backgroundColor;
-    if (!color || [color isEqual:UIColor.clearColor]) return;
-    [self.backgrounds setObject:color forKey:view];
-    view.backgroundColor = UIColor.clearColor;
+    if (color && ![color isEqual:UIColor.clearColor] && CGColorGetAlpha(color.CGColor) > 0.001) {
+        if (![self.backgrounds objectForKey:view]) {
+            // Do not resurrect a colour the app originally had when we can keep the
+            // opaque chrome invisible across repeated layout passes.
+            [self.backgrounds setObject:color forKey:view];
+        }
+        view.backgroundColor = UIColor.clearColor;
+    }
+    CGColorRef layerColor = view.layer.backgroundColor;
+    if (layerColor && CGColorGetAlpha(layerColor) > 0.001) {
+        if (![self.layerColors objectForKey:view])
+            [self.layerColors setObject:(__bridge id)layerColor forKey:view];
+        view.layer.backgroundColor = UIColor.clearColor.CGColor;
+    }
 }
 
 - (void)removeChrome:(UIView *)view buttons:(NSArray<UIButton *> *)buttons {
@@ -321,17 +334,42 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
     [self conceal:view];
 }
 
+- (BOOL)holdsVisibleButton:(UIView *)view {
+    for (UIButton *button in self.visible) {
+        if (button == view || [button isDescendantOfView:view]) return YES;
+    }
+    return NO;
+}
+
+- (void)stripBackdropTree:(UIView *)view {
+    for (UIView *child in view.subviews.copy) {
+        if (child == self.surface || child == self.fade || child == self.highlight) continue;
+        if ([child isKindOfClass:UIControl.class] || [child isKindOfClass:UILabel.class] ||
+            [child isKindOfClass:UIImageView.class]) continue;
+        if ([self holdsVisibleButton:child]) {
+            [self clearBackdrop:child];
+            [self stripBackdropTree:child];
+        } else {
+            [self conceal:child];
+        }
+    }
+}
+
 - (void)clearChrome:(UITabBar *)bar {
     [self clearBackdrop:bar];
     for (NSString *key in @[@"backgroundView", @"bgView", @"separatorLine", @"liquidGlassSnapshotHostView"]) {
         UIView *back = LTObject(bar, key);
         if (![back isKindOfClass:UIView.class] || back == bar || ![back isDescendantOfView:bar]) continue;
         [self removeChrome:back buttons:self.visible];
+        if ([back isKindOfClass:UIView.class] && back.superview == bar) [self stripBackdropTree:back];
     }
-    for (UIView *view in bar.subviews) {
-        if ([NSStringFromClass(view.class) isEqualToString:@"_UIBarBackground"] ||
-            [view isKindOfClass:NSClassFromString(@"TTKTabBarBlurView")]) [self removeChrome:view buttons:self.visible];
-    }
+    // iOS 26 and TikTok's profile/inbox bars can wrap the floating capsule in
+    // extra platter/background containers that are not one of the old keys.
+    // Strip every non-button backdrop, not only a short list of class names.
+    [self stripBackdropTree:bar];
+    NSString *parentName = NSStringFromClass(bar.superview.class) ?: @"";
+    if (bar.superview && [parentName containsString:@"TabBar"] &&
+        ![bar.superview isKindOfClass:UIWindow.class]) [self clearBackdrop:bar.superview];
 }
 
 - (void)cancelPending {
@@ -352,6 +390,10 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
     }
     for (UIView *view in self.backgrounds) {
         if ([view.backgroundColor isEqual:UIColor.clearColor]) view.backgroundColor = [self.backgrounds objectForKey:view];
+    }
+    for (UIView *view in self.layerColors) {
+        if (!view.layer.backgroundColor || CGColorGetAlpha(view.layer.backgroundColor) < 0.001)
+            view.layer.backgroundColor = (__bridge CGColorRef)[self.layerColors objectForKey:view];
     }
     objc_setAssociatedObject(bar, &glassKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }

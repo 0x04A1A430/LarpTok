@@ -12,8 +12,16 @@
 extern NSURL *LTStickerURL(id comment);
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
-static char stickerKey;
+static char stickerKey, stickerOpenedKey, stickerTapKey, stickerTargetKey;
 static BOOL showStickers, showPhotos, showFlags, styleEnabled;
+
+@interface LTStickerTap : NSObject
+@property(nonatomic, copy) dispatch_block_t fire;
+- (void)tapped;
+@end
+@implementation LTStickerTap
+- (void)tapped { if (self.fire) self.fire(); }
+@end
 
 static void readCellOptions(void) {
     showStickers = LTEnabled(@"comments.sticker");
@@ -78,11 +86,32 @@ static void stickerButton(UIView *cell, id model) {
     if (!model || !showStickers) { button.hidden = YES; return; }
     NSURL *url = LTStickerURL(model);
     if (!url) { button.hidden = YES; return; }
+    UIView *previewView = LTObject(cell, @"stickerPreview");
     CGRect preview = mediaRect(cell, @"stickerPreview");
     if (CGRectIsNull(preview) || CGRectGetWidth(preview) < 32 || CGRectGetHeight(preview) < 32) {
         button.hidden = YES;
         return;
     }
+    // Keep the save control out of the comment until the user taps the sticker
+    // to open it. A plain tap on the preview reveals the button in place.
+    if ([previewView isKindOfClass:UIView.class] &&
+        !objc_getAssociatedObject(previewView, &stickerTapKey)) {
+        __weak UIView *weakCell = cell;
+        LTStickerTap *target = [LTStickerTap new];
+        target.fire = ^{
+            UIView *source = weakCell;
+            if (!source) return;
+            objc_setAssociatedObject(source, &stickerOpenedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [source setNeedsLayout];
+        };
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:target action:@selector(tapped)];
+        tap.cancelsTouchesInView = NO;
+        tap.delaysTouchesEnded = NO;
+        [previewView addGestureRecognizer:tap];
+        objc_setAssociatedObject(previewView, &stickerTapKey, tap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(tap, &stickerTargetKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!objc_getAssociatedObject(cell, &stickerOpenedKey)) { button.hidden = YES; return; }
     if (!button) {
         __weak UIView *weakCell = cell;
         UIAction *save = [UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:@"arrow.down.to.line"]
@@ -116,6 +145,7 @@ static void resetButton(UIButton *button) {
 }
 
 static void resetMedia(UIView *cell) {
+    objc_setAssociatedObject(cell, &stickerOpenedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     resetButton(objc_getAssociatedObject(cell, &stickerKey));
 }
 
@@ -144,10 +174,11 @@ static void updateDetailButton(UIViewController *controller, BOOL rescan) {
                 UIButton *sender = action.sender;
                 if (!host || !host.window.isKeyWindow || sender.hidden || sender.superview != host ||
                     !LTEnabled(@"comments.photo")) return;
-                NSArray<NSURL *> *current = LTCommentPhotoURLsInObject(owner);
-                if (!current.count) current = objc_getAssociatedObject(host, &detailPhotosKey);
+                NSArray<NSURL *> *all = LTCommentPhotoURLsInObject(owner);
+                if (!all.count) all = objc_getAssociatedObject(host, &detailPhotosKey);
+                NSArray<NSURL *> *current = LTCommentCurrentPhoto(owner, all);
                 if (!current.count) { [host setNeedsLayout]; return; }
-                LTRecord(@"comments.photo", current.count);
+                LTRecord(@"comments.photo", 1);
                 LTExportFiles(LTTopController(host.window), current, @"Comment", LTImage);
             }];
         button = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:save];
@@ -155,10 +186,9 @@ static void updateDetailButton(UIViewController *controller, BOOL rescan) {
         objc_setAssociatedObject(view, &detailButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (button.superview != view) [view addSubview:button];
-    NSString *label = urls.count == 1 ? LTTitle(@"Сохранить фото", @"Save photo") :
-        [NSString stringWithFormat:LTTitle(@"Сохранить все фото (%lu)", @"Save all photos (%lu)"), (unsigned long)urls.count];
+    NSString *label = LTTitle(@"Сохранить фото", @"Save photo");
     if (![button.accessibilityLabel isEqual:label]) button.accessibilityLabel = label;
-    CGRect frame = CGRectMake(CGRectGetMaxX(safe) - 56, CGRectGetMinY(safe) + 54, 44, 44);
+    CGRect frame = CGRectMake(CGRectGetMaxX(safe) - 16 - 44, CGRectGetMinY(safe) + 54, 44, 44);
     if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
     if (view.subviews.lastObject != button) [view bringSubviewToFront:button];
     if (button.hidden) button.hidden = NO;
@@ -274,6 +304,23 @@ static void flagForCell(id cell) {
 }
 
 static NSHashTable<UIView *> *panels;
+static char blurKey;
+
+static UIVisualEffectView *ensureBlur(UIView *view) {
+    UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
+    if (!blur || blur.superview != view) {
+        if (blur) [blur removeFromSuperview];
+        blur = [[UIVisualEffectView alloc] initWithEffect:
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+        blur.userInteractionEnabled = NO;
+        blur.accessibilityElementsHidden = YES;
+        blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        blur.frame = view.bounds;
+        [view insertSubview:blur atIndex:0];
+        objc_setAssociatedObject(view, &blurKey, blur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return blur;
+}
 
 static void applySurface(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
@@ -288,6 +335,11 @@ static void applySurface(UIView *view) {
         applied = nil;
     }
     if (!LTEnabled(@"comments.transparent")) {
+        UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
+        if (blur) {
+            [blur removeFromSuperview];
+            objc_setAssociatedObject(view, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         if (prior) {
             view.backgroundColor = prior;
             objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -304,6 +356,8 @@ static void applySurface(UIView *view) {
     CGFloat alpha = CGColorGetAlpha(prior.CGColor) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
     if (![color isEqual:view.backgroundColor]) view.backgroundColor = color;
+    UIVisualEffectView *blur = ensureBlur(view);
+    if (!CGRectEqualToRect(blur.frame, view.bounds)) blur.frame = view.bounds;
     if (![applied isEqual:color])
         objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -346,6 +400,10 @@ static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
 static void background(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
     [panels addObject:view];
+    if (LTEnabled(@"comments.transparent")) {
+        UIVisualEffectView *blur = ensureBlur(view);
+        if (!CGRectEqualToRect(blur.frame, view.bounds)) blur.frame = view.bounds;
+    }
     walkBackgrounds(view, view, 0);
 }
 
@@ -418,11 +476,9 @@ void LTInstallComments(void) {
                                          @"maxInputCount", prefs);
     LTRecord(@"comments.longInput", limit && editor && inputCount ? 0 : -1);
     Class cells = object_getClass(NSClassFromString(@"TTKCommentNewCellABTestConfig"));
-    // Both renderers use the same style, so no renderer switch is needed.
-    LTRecord(@"comments.spacing", LTCommentSpacing(cells, prefs) ? 0 : -1);
-    LTOverrideFlag(cells, @"commentPanelEnableNewFont", @"comments.typography", YES, prefs);
-    LTOverrideFlag(cells, @"commentEnableMoreSpaceBetweenParagraph", @"comments.typography", YES, prefs);
-    LTOverrideFlag(cells, @"usesLegacyDisplayEfficiencyPadding", @"comments.typography", NO, prefs);
+    // Keep TikTok's native comment metrics. Forcing the new font/spacing A/B
+    // flags together mangles action rows and replies on 48.3.0.
+    LTRecord(@"comments.spacing", 0);
     LTOverrideFlag(cells, @"commentAutoTranslationButtonAvoidLikeButton", @"comments.typography", YES, prefs);
     LTOverrideFlag(cells, @"longCommentShowAllEnable", @"comments.expand", YES, prefs);
     BOOL post = LTOverrideFlag(replies, @"isAddAsPostOn", @"comments.replyPost", YES, prefs);
@@ -447,7 +503,9 @@ void LTInstallComments(void) {
         if (bar.window) [inputBars addObject:bar];
         else [inputBars removeObject:bar];
     });
-    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.comments.transparency": @38}];
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{
+        @"larptok.comments.transparency": @38, @"larptok.comments.keepVideo": @YES
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTOptionChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if ([note.object isEqual:@"comments.voice"] || [note.object isEqual:@"comments.photoInput"] ||
@@ -516,9 +574,7 @@ void LTInstallComments(void) {
     installDetailPhotoButton();
     LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
-        static BOOL scanned;
-        if (!scanned) {
-            scanned = YES;
+        {
             LTScanCommentVideoHooks(^BOOL{ return LTEnabled(@"comments.keepVideo"); });
         }
         background(LTObject(controller, @"viewIfLoaded"));

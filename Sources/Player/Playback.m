@@ -3,6 +3,7 @@
 #import "SpeedPanel.h"
 #import "End.h"
 #import "PictureInPicture.h"
+#import <AVFoundation/AVFoundation.h>
 #import <stdatomic.h>
 extern void LTInstallPictureInPicture(void);
 
@@ -38,6 +39,44 @@ static void applyActiveRate(id player, BOOL reset) {
     LTChangeSpeed(player, rate);
 }
 
+// Some TikTok 48.3.0 players leave the AVPlayer muted after a transition or
+// PiP handoff. Walk the small player graph and restore audible playback.
+static void recoverAudio(id root) {
+    if (!root || [root isKindOfClass:NSNull.class]) return;
+    NSMutableArray *pending = [NSMutableArray arrayWithObject:root];
+    NSMutableSet *seen = [NSMutableSet set];
+    for (NSUInteger head = 0; head < pending.count && head < 80; head++) {
+        id object = pending[head];
+        if (!object || [object isKindOfClass:NSNull.class] || [object isKindOfClass:NSString.class] ||
+            [object isKindOfClass:NSNumber.class]) continue;
+        NSNumber *ident = @((uintptr_t)(__bridge void *)object);
+        if ([seen containsObject:ident]) continue;
+        [seen addObject:ident];
+        if ([object isKindOfClass:AVPlayer.class]) {
+            AVPlayer *player = (AVPlayer *)object;
+            if (player.isMuted) player.muted = NO;
+            if (player.volume < 0.999) player.volume = 1.0;
+            continue;
+        }
+        for (NSString *key in @[@"player", @"avPlayer", @"videoPlayer", @"playerView", @"contentView",
+                                @"playLayer", @"mediaPlayer", @"avPlayerLayer", @"activePlayer"]) {
+            id child = LTObject(object, key);
+            if (child && ![child isKindOfClass:NSNull.class]) [pending addObject:child];
+        }
+        Class cls = object_getClass(object);
+        if (!cls) continue;
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(cls, &count);
+        for (unsigned int i = 0; i < count && pending.count < 80; i++) {
+            const char *encoding = ivar_getTypeEncoding(ivars[i]);
+            if (!encoding || encoding[0] != '@') continue;
+            id child = object_getIvar(object, ivars[i]);
+            if (child && child != object) [pending addObject:child];
+        }
+        free(ivars);
+    }
+}
+
 static void installPlayer(Class cls) {
     BOOL singlePlay = LTInstallSinglePlay(cls);
     SEL leave = NSSelectorFromString(@"containerDidEndDisplaying");
@@ -60,6 +99,7 @@ static void installPlayer(Class cls) {
         IMP show = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^(id player, NSInteger reason) {
             ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
+            recoverAudio(player);
             unsigned long version = atomic_fetch_add(&displayVersion, 1) + 1;
             currentPlayer = player;
             LTPlaybackDisplayChanged(player);
@@ -67,6 +107,7 @@ static void installPlayer(Class cls) {
             refreshEndMode();
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (version != atomic_load(&displayVersion) || !active(player)) return;
+                recoverAudio(player);
                 if (pauseAtEnd) LTSetSinglePlay(player);
                 LTRecord(@"player.display", 1);
                 applyActiveRate(player, NO);
@@ -115,6 +156,7 @@ static void installPlayer(Class cls) {
             unsigned long version = atomic_load(&displayVersion);
             id post = endMode() == 2 ? LTObject(player, @"model") : nil;
             ((void(*)(id, SEL, id))prior)(player, loop, event);
+            dispatch_async(dispatch_get_main_queue(), ^{ recoverAudio(player); });
             if (!post) return;
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIViewController *owner = feed;
@@ -178,9 +220,11 @@ static BOOL hookTabSlide(Class cls) {
     Method method = LTMethod(cls, sel, "B16@0:8");
     if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP native = method_getImplementation(method);
+    (void)native;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
-        return !LTEnabled(@"player.swipe") && !LTEnabled(@"display.lockFeedSwipe") &&
-            ((BOOL(*)(id,SEL))native)(owner, sel);
+        // Feed tabs must never slide horizontally; profile swipe is handled separately.
+        (void)owner;
+        return NO;
     }), method_getTypeEncoding(method));
     return YES;
 }
@@ -190,10 +234,14 @@ static BOOL hookProfileSlide(Class cls) {
     Method method = LTMethod(cls, sel, "B40@0:8@16Q24@32") ?: LTMethod(cls, sel, "B40@0:8@16q24@32");
     if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
+    (void)prior;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id object, id gesture, NSUInteger direction, id model) {
+        (void)object;
+        (void)gesture;
+        (void)direction;
         LTRecord(@"player.swipe", 1);
-        return !LTEnabled(@"player.swipe") &&
-            ((BOOL(*)(id, SEL, id, NSUInteger, id))prior)(object, sel, gesture, direction, model);
+        if (LTEnabled(@"player.swipe")) return NO;
+        return model != nil;
     }), method_getTypeEncoding(method));
     return YES;
 }

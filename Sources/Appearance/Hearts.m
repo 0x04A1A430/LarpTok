@@ -39,7 +39,11 @@ static void paint(UIImageView *icon, BOOL refresh) {
     UIImage *last = objc_getAssociatedObject(icon, &appliedKey);
     if (!refresh && current == last) return;
     UIImage *source = last && current == last ? objc_getAssociatedObject(icon, &originalKey) : current;
-    UIImage *mapped = heartColor && redHeart(source)
+    BOOL tinted = source.renderingMode == UIImageRenderingModeAlwaysTemplate;
+    CGFloat tr = 0, tg = 0, tb = 0, ta = 0;
+    BOOL redTint = [icon.tintColor getRed:&tr green:&tg blue:&tb alpha:&ta] &&
+        ta > 0.2 && tr > 0.65 && tg < 0.45 && tb < 0.55;
+    UIImage *mapped = heartColor && (redHeart(source) || (tinted && redTint))
         ? [source imageWithTintColor:heartColor renderingMode:UIImageRenderingModeAlwaysOriginal] : nil;
     if (!mapped && !last) return;
     objc_setAssociatedObject(icon, &originalKey, mapped ? source : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -79,7 +83,8 @@ static void installLikeViews(void) {
     }
     for (NSString *name in @[@"AWECommentPanelBaseCell", @"_TtC17TikTokCommentImpl23TTKCommentTableViewCell"]) {
         LTAfter(name, @"layoutSubviews", ^(id cell) {
-            if (heartColor) visit(LTObject(cell, @"likeButton"), 2);
+            UIView *like = LTObject(cell, @"likeButton");
+            if (heartColor) visit(like ?: cell, like ? 5 : 3);
         });
     }
     for (NSString *event in @[@"containerWillDisplay", @"componentViewDidLoad", @"mountStateDidUpdate"]) {

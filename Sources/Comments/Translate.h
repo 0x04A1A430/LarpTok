@@ -4,7 +4,7 @@
 
 #include <math.h>
 
-enum { LTTranslationWidth = 24, LTTranslationHeight = 22, LTTranslationGap = 6 };
+enum { LTTranslationWidth = 18, LTTranslationHeight = 18, LTTranslationGap = 4 };
 
 // Never shift to a different line or squeeze into the Reply hit target.
 static inline double LTTranslationOrigin(double replyLeft, double replyRight, double left, double right, BOOL rtl) {

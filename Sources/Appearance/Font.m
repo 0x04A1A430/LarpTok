@@ -250,5 +250,9 @@ void LTInstallFont(void) {
                               @"TTKMutualConnectionLabel", @"TUXLabel"]) {
         if (installLabel(NSClassFromString(label), name)) installed = YES;
     }
+    // Cover screens TikTok renders with plain UIKit text classes.
+    for (Class cls in @[UILabel.class, UITextView.class, UITextField.class, UIButton.class]) {
+        if (installLabel(cls, name)) installed = YES;
+    }
     if (!installed) LTRecord(@"font", -1);
 }
