@@ -1,4 +1,5 @@
 #import "Runtime.h"
+#import "API/Version.h"
 #import "Runtime/Host.h"
 #import "Runtime/Launch.h"
 
@@ -306,7 +307,9 @@ static void LTLaunchModAuthorized(void) {
     LTInstallFeed();
     LTInstallUpdates();
     LTInstallDeveloperMenu();
-    if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"48.3.0"]) {
+    NSString *tiktokVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    if ([tiktokVersion isKindOfClass:NSString.class] &&
+        LTAtLeastVersion(tiktokVersion.UTF8String, "48.3.0")) {
         [NSUserDefaults.standardUserDefaults registerDefaults:@{
             @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
             @"larptok.tabs.inboxDot": @YES, @"larptok.hide.userSuggestions": @YES,
