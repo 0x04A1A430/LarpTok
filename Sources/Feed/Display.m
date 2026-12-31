@@ -66,7 +66,7 @@ static UILabel *overlay(UIView *view, const void *key, NSString *value) {
     return label;
 }
 
-static char rowKey, layoutKey;
+static char rowKey, layoutKey, nativeAlphaKey;
 
 @interface LTAuthorRow : NSObject
 @property(nonatomic, weak) UILabel *nativeName, *nativeTime;
@@ -217,7 +217,10 @@ static CGFloat photoEdge(UIView *view, UIView *host, UILabel *ignored, CGFloat e
     if (!CGRectEqualToRect(_name.frame, frame)) _name.frame = frame;
     if (_name.hidden) _name.hidden = NO;
     if (label.alpha > 0) { _nameAlpha = label.alpha; label.alpha = 0; }
-    if (_nativeTime.alpha > 0 && _time.text.length) { _timeAlpha = _nativeTime.alpha; _nativeTime.alpha = 0; }
+    if (_nativeTime.alpha > 0) {
+        if (!_timeAlpha) _timeAlpha = _nativeTime.alpha;
+        _nativeTime.alpha = 0;
+    }
     if (fit.showTime) {
         CGRect next = CGRectMake(CGRectGetMaxX(frame), center - ceil(stamp.height) / 2, ceil(stamp.width) + 1, ceil(stamp.height));
         if (!CGRectEqualToRect(_time.frame, next)) _time.frame = next;
@@ -237,6 +240,21 @@ static void clearRow(id owner) {
     objc_setAssociatedObject(owner, &rowKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static void applyNativeTimestamp(id owner) {
+    UILabel *nativeTime = LTObject(owner, @"timeStampLabel");
+    if (![nativeTime isKindOfClass:UILabel.class]) return;
+    NSNumber *saved = objc_getAssociatedObject(owner, &nativeAlphaKey);
+    if (!showDate) {
+        if (nativeTime.alpha > 0) {
+            objc_setAssociatedObject(owner, &nativeAlphaKey, @(nativeTime.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            nativeTime.alpha = 0;
+        }
+    } else if (saved) {
+        if (nativeTime.alpha == 0) nativeTime.alpha = saved.doubleValue;
+        objc_setAssociatedObject(owner, &nativeAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 static void displayName(id owner, id post) {
     UIView *host = LTObject(owner, @"viewIfLoaded");
     UILabel *label = LTAuthorTextLabel(LTObject(owner, @"authorButton"));
@@ -246,9 +264,9 @@ static void displayName(id owner, id post) {
     NSTimeInterval delay = 0;
     NSString *stamp = showDate ? LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
                                                  NSTimeZone.localTimeZone, &delay) : nil;
-    if (!handle && !flag && !stamp) { clearRow(owner); return; }
+    if (!handle && !flag && !stamp) { clearRow(owner); applyNativeTimestamp(owner); return; }
     UIView *layout = LTObject(owner, @"authorView") ?: host;
-    UILabel *nativeTime = stamp ? LTObject(owner, @"timeStampLabel") : nil;
+    UILabel *nativeTime = LTObject(owner, @"timeStampLabel");
     if (![nativeTime isKindOfClass:UILabel.class]) nativeTime = nil;
     LTAuthorRow *row = objc_getAssociatedObject(owner, &rowKey);
     if (!row || row.host != host || row.layoutView != layout || row.nativeName != label || row.nativeTime != nativeTime) {
@@ -270,6 +288,7 @@ static void displayName(id owner, id post) {
     if (!handle && !flag && !suffix.length) { clearRow(owner); return; }
     row.time.text = suffix;
     [row place];
+    applyNativeTimestamp(owner);
     scheduleTimeUpdate(delay);
 }
 
