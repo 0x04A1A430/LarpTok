@@ -9,6 +9,7 @@ static BOOL showLikes, showDate;
 static NSTimer *timeUpdate;
 
 static void metadata(id owner);
+static void hidePhotoBadges(UIView *view, UIView *host, UIView *ignored, unsigned depth);
 
 static void scheduleTimeUpdate(NSTimeInterval delay) {
     if (delay <= 0 || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
