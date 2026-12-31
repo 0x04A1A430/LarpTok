@@ -82,7 +82,7 @@ static inline void LTScanCommentVideoHooks(BOOL (^keepVideo)(void)) {
     if (scans++ >= 4) return;
     int count = objc_getClassList(NULL, 0);
     if (count <= 0) return;
-    Class *classes = malloc((size_t)count * sizeof(Class));
+    __unsafe_unretained Class *classes = (__unsafe_unretained Class *)malloc((size_t)count * sizeof(Class));
     if (!classes) return;
     count = objc_getClassList(classes, count);
     SEL shrink = NSSelectorFromString(@"shouldShrinkInComment");
