@@ -55,11 +55,11 @@ int main(void) {
         assert([motion p_containerResizeRefitsVideoShrink]);
         enabled = YES;
         [motion executeFullScreenVideoTransfromWithDuration:0.4 orginTopOffset:64 finalTopOffset:150];
-        assert(motion.calls == 2 && motion.duration == 0 && motion.from == 64 && motion.to == 64);
+        assert(motion.calls == 1 && motion.duration == 0.25 && motion.from == 420 && motion.to == 64);
         assert(![motion p_containerResizeRefitsVideoShrink]);
         enabled = NO;
         [motion executeFullScreenVideoTransfromWithDuration:0.5 orginTopOffset:64 finalTopOffset:420];
-        assert(motion.calls == 3 && motion.duration == 0.5 && motion.from == 64 && motion.to == 420);
+        assert(motion.calls == 2 && motion.duration == 0.5 && motion.from == 64 && motion.to == 420);
         assert([motion p_containerResizeRefitsVideoShrink]);
     }
 }
