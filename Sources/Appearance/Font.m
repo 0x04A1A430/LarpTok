@@ -170,7 +170,7 @@ static void notice(NSString *text) {
 }
 @end
 
-static UIFont *replacement(NSString *name, UIFont *font) {
+static UIFont *replacementBody(NSString *name, UIFont *font) {
     if (![font isKindOfClass:UIFont.class]) return nil;
     if ([font.fontName isEqual:name]) return nil;
     NSString *face = font.fontName.lowercaseString;
@@ -186,6 +186,17 @@ static UIFont *replacement(NSString *name, UIFont *font) {
     // A custom family often has only a regular face. Keep the custom font
     // for bold/italic text instead of silently falling back to system type.
     return variant && (variant.fontDescriptor.symbolicTraits & traits) == traits ? variant : custom;
+}
+
+static UIFont *replacement(NSString *name, UIFont *font) {
+    // UIFont system factories are hooked below and replacement itself asks
+    // UIFont for a descriptor font. Re-enter through those hooks is fatal.
+    static _Thread_local BOOL replacing;
+    if (replacing) return nil;
+    replacing = YES;
+    UIFont *result = replacementBody(name, font);
+    replacing = NO;
+    return result;
 }
 
 static NSMutableSet<NSString *> *labelClasses;

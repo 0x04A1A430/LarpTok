@@ -175,8 +175,10 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 - (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar;
 @end
 
-static UIImage *sampleBarColors(UIWindow *window) {
+static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
     if (![window isKindOfClass:UIWindow.class] || CGRectIsEmpty(window.bounds)) return nil;
+    CGFloat sampleY = fmax(0, CGRectGetMinY(barFrame) - 8);
+    if (sampleY >= CGRectGetMaxY(window.bounds)) return nil;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
     format.scale = 1;
     format.opaque = YES;
@@ -184,7 +186,8 @@ static UIImage *sampleBarColors(UIWindow *window) {
     UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         CGContextRef context = ctx.CGContext;
         CGContextSaveGState(context);
-        CGContextScaleCTM(context, 2.0 / window.bounds.size.width, 1.0 / window.bounds.size.height);
+        CGContextScaleCTM(context, 2.0 / window.bounds.size.width, 1.0);
+        CGContextTranslateCTM(context, 0, -sampleY);
         [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:NO];
         CGContextRestoreGState(context);
     }];
@@ -549,11 +552,18 @@ static void layoutGlass(UITabBar *bar) {
     state.fill.frame = state.surface.contentView.bounds;
     CFTimeInterval now = CACurrentMediaTime();
     if (!state.fill.contents || now - state.fillTime > 0.4) {
-        UIImage *colors = sampleBarColors(bar.window);
-        if (colors) {
-            state.fill.contents = (__bridge id)colors.CGImage;
-            state.fillTime = now;
-        }
+        state.fillTime = now;
+        UIWindow *window = bar.window;
+        CGRect barFrame = [bar convertRect:bar.bounds toView:window];
+        __weak LTGlassState *weakState = state;
+        // Snapshot after layout completes; rendering the hierarchy inside
+        // layoutSubviews re-enters the bar layout and can deadlock/crash.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LTGlassState *strong = weakState;
+            if (!strong.surface.superview) return;
+            UIImage *colors = sampleBarColors(window, barFrame);
+            if (colors) strong.fill.contents = (__bridge id)colors.CGImage;
+        });
     }
     if (state.capsuleCorners) {
         if (state.surface.layer.cornerRadius != 0) state.surface.layer.cornerRadius = 0;
