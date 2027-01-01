@@ -151,7 +151,7 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @property(nonatomic, strong) UIVisualEffectView *fade;
 @property(nonatomic) CGFloat fadeStrength;
 @property(nonatomic, strong) UIVisualEffectView *surface;
-@property(nonatomic, strong) CALayer *fill;
+@property(nonatomic, strong) UIView *backdrop;
 @property(nonatomic) CFTimeInterval fillTime;
 @property(nonatomic, strong) UIView *highlight;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *frames;
@@ -252,10 +252,11 @@ static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
         _appliedTint = style.tint;
         [self updateColors];
         [_surface.contentView addSubview:_highlight];
-        _fill = [CALayer layer];
-        _fill.contentsGravity = kCAGravityResize;
-        _fill.opacity = 0.9;
-        [_surface.contentView.layer insertSublayer:_fill below:_highlight.layer];
+        _backdrop = [UIView new];
+        _backdrop.userInteractionEnabled = NO;
+        _backdrop.accessibilityElementsHidden = YES;
+        _backdrop.layer.contentsGravity = kCAGravityResize;
+        _backdrop.layer.masksToBounds = YES;
     }
     return self;
 }
@@ -368,7 +369,7 @@ static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
 
 - (void)stripBackdropTree:(UIView *)view {
     for (UIView *child in view.subviews.copy) {
-        if (child == self.surface || child == self.fade || child == self.highlight) continue;
+        if (child == self.surface || child == self.fade || child == self.highlight || child == self.backdrop) continue;
         if ([child isKindOfClass:UIControl.class] || [child isKindOfClass:UILabel.class] ||
             [child isKindOfClass:UIImageView.class]) continue;
         if ([self holdsVisibleButton:child]) {
@@ -407,6 +408,7 @@ static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
     self.busy = YES;
     [self cancelPending];
     [self.fade removeFromSuperview];
+    [self.backdrop removeFromSuperview];
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) if (view.hidden) view.hidden = NO;
     for (UIView *view in self.frames) {
@@ -509,6 +511,7 @@ static void layoutGlass(UITabBar *bar) {
         state.visible = @[];
         state.selected = -1;
         [state.fade removeFromSuperview];
+        [state.backdrop removeFromSuperview];
         [state.surface removeFromSuperview];
         if (floating) [state clearChrome:bar];
         state.busy = NO;
@@ -545,13 +548,13 @@ static void layoutGlass(UITabBar *bar) {
         g = LTScrollingBar(g, (int)buttons.count);
     }
     [state clearChrome:bar];
-    if (!state.surface.superview) [bar insertSubview:state.surface atIndex:0];
-    [state layoutFade:bar];
+    if (!state.backdrop.superview) [bar insertSubview:state.backdrop atIndex:0];
+    state.backdrop.frame = bar.bounds;
+    if (!state.surface.superview) [bar insertSubview:state.surface atIndex:1];
     CGRect capsule = CGRectMake(g.left, g.top, g.width, g.height);
     if (needsFrame(state.surface, capsule)) state.surface.frame = capsule;
-    state.fill.frame = state.surface.contentView.bounds;
     CFTimeInterval now = CACurrentMediaTime();
-    if (!state.fill.contents || now - state.fillTime > 0.4) {
+    if (!state.backdrop.layer.contents || now - state.fillTime > 0.4) {
         state.fillTime = now;
         UIWindow *window = bar.window;
         CGRect barFrame = [bar convertRect:bar.bounds toView:window];
@@ -560,9 +563,9 @@ static void layoutGlass(UITabBar *bar) {
         // layoutSubviews re-enters the bar layout and can deadlock/crash.
         dispatch_async(dispatch_get_main_queue(), ^{
             LTGlassState *strong = weakState;
-            if (!strong.surface.superview) return;
+            if (!strong.backdrop.superview) return;
             UIImage *colors = sampleBarColors(window, barFrame);
-            if (colors) strong.fill.contents = (__bridge id)colors.CGImage;
+            if (colors) strong.backdrop.layer.contents = (__bridge id)colors.CGImage;
         });
     }
     if (state.capsuleCorners) {
