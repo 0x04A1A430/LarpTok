@@ -69,11 +69,11 @@ int main(void) {
         cell.isTranslatable = 1;
         assert(![cell shouldShowTranslateButton]);
         [prefs setBool:YES forKey:@"larptok.comments.translate"];
-        // Option on: TikTok native button is suppressed so only the custom one shows.
+        // Our custom button was removed; TikTok's native button must stay visible.
         cell.nativeButton = 1;
-        assert(![cell shouldShowTranslateButton]);
+        assert([cell shouldShowTranslateButton]);
         cell.nativeAudio = 1;
-        assert(![cell shouldShowAudioTranslateButton]);
+        assert([cell shouldShowAudioTranslateButton]);
         cell.nativeButton = 0;
         cell.nativeAudio = 0;
         cell.isTranslateDNTMatched = 1;
