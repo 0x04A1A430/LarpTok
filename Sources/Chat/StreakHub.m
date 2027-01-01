@@ -196,8 +196,8 @@ void LTStreakClearSavedEntries(void) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (LTEnabled(@"chat.streakAuto"))
-        return LTTitle(@"Выберите «Все» и заново откройте нужную личную переписку с активной серией. Вернитесь сюда и нажмите на чат. Автопродление действует только в открытом чате. Может понадобиться ответ собеседника.",
-                       @"Select All, reopen a direct chat with an active streak, then return here and tap that chat. Auto-renewal works only while that chat is open. Your contact may also need to reply.");
+        return LTTitle(@"Выберите «Все» и заново откройте нужную личную переписку с активной серией. Вернитесь сюда и нажмите на чат. Автопродление работает в приложении само: одна отправка за окно серии, без повторов при входе в чат. Может понадобиться ответ собеседника.",
+                       @"Select All, reopen a direct chat with an active streak, then return here and tap that chat. Auto-renewal sends automatically while the app is active: once per streak window, no repeat on chat re-entry. Your contact may also need to reply.");
     if (!LTEnabled(@"chat.streakReminder"))
         return LTTitle(@"Включите напоминания об истекающих сериях в настройках чатов.",
                        @"Enable streak reminders in chat settings.");
@@ -237,8 +237,8 @@ void LTStreakClearSavedEntries(void) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     NSString *chat = entry[@"chat"], *peer = entry[@"peer"];
     NSDictionary *rule = LTStreakRule(prefs, account, chat, peer);
-    NSString *body = LTTitle(@"Этот текст будет автоматически отправлен в открытом чате в период напоминания. До 120 знаков. Одна попытка в 24 часа, без повтора при ошибке.",
-                             @"This text will be sent automatically in the open chat during its reminder window. Up to 120 characters. One attempt per 24 hours, no retry on error.");
+    NSString *body = LTTitle(@"Этот текст будет автоматически отправлен в этот чат в период напоминания, пока приложение открыто. До 120 знаков. Одна отправка за окно серии, без повторов при входе в чат.",
+                             @"This text will be sent automatically to this chat during its reminder window while the app is active. Up to 120 characters. One send per streak window, no repeat on chat re-entry.");
     NSString *recipient = [NSString stringWithFormat:@"%@ · ID %@", entry[@"title"], peer];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:recipient message:body
         preferredStyle:UIAlertControllerStyleAlert];

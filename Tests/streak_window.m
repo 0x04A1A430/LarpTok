@@ -51,23 +51,29 @@ static void checkRenewal(void) {
     assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
     [prefs removeObjectForKey:LTChatKey];
     assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
+    assert(LTStreakSendClaimed(prefs, @"me", @"chat", end));
+    assert(!LTStreakSendClaimed(prefs, @"me", @"chat", end + 1));
     assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now, end));
-    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now + 30, end));
-    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now + 31, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now + 30, end));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"🔥", now + 86399, end));
     assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", nil));
     assert(!LTStreakRule(prefs, @"me", @"chat", @"peer"));
     assert(LTSetStreakRule(prefs, @"me", @"chat", @"peer", @"hi"));
     assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86399, end + 86400));
+    assert(LTStreakSendClaimed(prefs, @"me", @"chat", end + 86400));
+    assert(!LTStreakSendClaimed(prefs, @"me", @"chat", end));
     assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86400, end + 86400));
-    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86430, end + 86400));
+    assert(!LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 86500, end + 86400));
+    assert(LTClaimStreakSend(prefs, @"me", @"chat", @"peer", @"hi", now + 90000, end + 2 * 86400));
 
-    // At most five attempts per window, then wait for the next window.
+    // Re-entry after an accepted send and the old live model must not resend.
     NSUserDefaults *retry = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
     [retry setBool:YES forKey:@"larptok.chat.streakAuto"];
     assert(LTSetStreakRule(retry, @"me", @"chat", @"peer", @"hi"));
-    for (NSInteger i = 0; i < 5; i++)
-        assert(LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now + i * 30, end));
-    assert(!LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now + 150, end));
+    assert(LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now, end));
+    assert(LTStreakSendClaimed(retry, @"me", @"chat", end));
+    assert(!LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now + 1, end));
+    assert(!LTClaimStreakSend(retry, @"me", @"chat", @"peer", @"hi", now + 30, end));
 
     // Persisted entries survive restarts but skip expired and locked chats.
     NSUserDefaults *store = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];

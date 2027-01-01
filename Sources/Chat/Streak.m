@@ -13,20 +13,31 @@ static __weak id currentStreak;
 static __weak UIViewController *currentPage;
 static __weak id currentModel;
 static __weak id streakSection;
+static NSMutableDictionary<NSString *, NSDictionary *> *conversationRetries;
 static CFAbsoluteTime lastInboxScan;
+static void refreshReminders(void);
 
 static BOOL tracking(void) {
     return LTEnabled(@"chat.streakReminder") || LTEnabled(@"chat.streakAuto");
 }
 
-static NSString *directPeer(UIViewController *page, NSString *account, NSString *chat) {
-    id conversation = LTObject(page, @"conversation");
-    NSString *peer = LTObject(conversation, @"peerUserID");
-    if (![peer isKindOfClass:NSString.class] || !peer.length || [peer isEqual:account] ||
-        ![account isEqual:LTObject(conversation, @"currentUserID")] ||
-        ![chat isEqual:LTChatID(page)] || LTFlag(conversation, @"isSpamConversation") ||
-        LTFlag(conversation, @"isClientMockGenerated") || LTFlag(conversation, @"isPreviewMode") ||
-        LTFlag(conversation, @"isPermanentBanned") || LTFlag(page, @"didLeaveConversation")) return nil;
+static NSString *ltStreakString(id value) {
+    if ([value isKindOfClass:NSString.class] && [value length] && [value length] <= 256) return [value copy];
+    if ([value isKindOfClass:NSNumber.class]) return [(NSNumber *)value stringValue];
+    return nil;
+}
+
+static NSString *ltConversationPeer(id conversation, NSString *account, NSString *chat) {
+    if (!conversation || !account.length || !chat.length) return nil;
+    NSString *peer = ltStreakString(LTObject(conversation, @"peerUserID"));
+    if (!peer.length) peer = ltStreakString(LTObject(LTObject(conversation, @"peerUser"), @"userID"));
+    NSString *current = ltStreakString(LTObject(conversation, @"currentUserID"));
+    NSString *conversationID = ltStreakString(LTObject(conversation, @"conversationID"));
+    if (!conversationID.length) conversationID = ltStreakString(LTObject(conversation, @"conversationId"));
+    if (!peer.length || [peer isEqual:account] || ![account isEqual:current] ||
+        (conversationID.length && ![chat isEqual:conversationID]) ||
+        LTFlag(conversation, @"isSpamConversation") || LTFlag(conversation, @"isClientMockGenerated") ||
+        LTFlag(conversation, @"isPreviewMode") || LTFlag(conversation, @"isPermanentBanned")) return nil;
     Class cls = NSClassFromString(@"AWEIMChatModel");
     SEL session = NSSelectorFromString(@"oneToOneSessionIDOfPeerID:currentUserID:");
     Method getter = LTMethod(object_getClass(cls), session, "@32@0:8q16q24");
@@ -36,10 +47,9 @@ static NSString *directPeer(UIViewController *page, NSString *account, NSString 
     return [chat isEqual:expected] ? peer.copy : nil;
 }
 
-static NSString *ltStreakString(id value) {
-    if ([value isKindOfClass:NSString.class] && [value length] && [value length] <= 256) return [value copy];
-    if ([value isKindOfClass:NSNumber.class]) return [(NSNumber *)value stringValue];
-    return nil;
+static NSString *directPeer(UIViewController *page, NSString *account, NSString *chat) {
+    if (![chat isEqual:LTChatID(page)] || LTFlag(page, @"didLeaveConversation")) return nil;
+    return ltConversationPeer(LTObject(page, @"conversation"), account, chat);
 }
 
 static NSString *ltStreakChatID(id object) {
@@ -70,6 +80,118 @@ static NSString *ltStreakPeer(id object) {
     }
     id user = ltStreakPeerUser(object);
     return ltStreakString(LTObject(user, @"userID")) ?: ltStreakString(LTObject(user, @"uid"));
+}
+
+static BOOL ltStreakSignatureAccepts(id target, SEL selector, char result, const char *args) {
+    if (!target || !selector || ![target respondsToSelector:selector]) return NO;
+    NSMethodSignature *signature = [target methodSignatureForSelector:selector];
+    size_t count = args ? strlen(args) : 0;
+    if (!signature || signature.numberOfArguments != count + 2) return NO;
+    const char *returnType = signature.methodReturnType;
+    while (returnType && *returnType && strchr("rnNoORV", *returnType)) returnType++;
+    if (result && (!returnType || returnType[0] != result)) return NO;
+    for (size_t i = 0; i < count; i++) {
+        const char *argument = [signature getArgumentTypeAtIndex:i + 2];
+        while (argument && *argument && strchr("rnNoORV", *argument)) argument++;
+        char type = argument ? argument[0] : 0;
+        if (args[i] == 'q') {
+            if (!type || !strchr("qQlLiIsScCB", type)) return NO;
+        } else if (type != args[i]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+static id ltStreakCall(id target, NSString *selectorName) {
+    SEL selector = NSSelectorFromString(selectorName);
+    if (!ltStreakSignatureAccepts(target, selector, '@', "")) return nil;
+    IMP implementation = class_getMethodImplementation(object_getClass(target), selector);
+    if (!implementation) return nil;
+    @try {
+        return ((id (*)(id, SEL))implementation)(target, selector);
+    } @catch (__unused NSException *error) {
+        return nil;
+    }
+}
+
+static id ltStreakCallObject(id target, NSString *selectorName, id argument) {
+    SEL selector = NSSelectorFromString(selectorName);
+    if (!ltStreakSignatureAccepts(target, selector, '@', "@")) return nil;
+    IMP implementation = class_getMethodImplementation(object_getClass(target), selector);
+    if (!implementation) return nil;
+    @try {
+        return ((id (*)(id, SEL, id))implementation)(target, selector, argument);
+    } @catch (__unused NSException *error) {
+        return nil;
+    }
+}
+
+static id ltStreakCallObjects(id target, NSString *selectorName, id first, id second) {
+    SEL selector = NSSelectorFromString(selectorName);
+    if (!ltStreakSignatureAccepts(target, selector, '@', "@@")) return nil;
+    IMP implementation = class_getMethodImplementation(object_getClass(target), selector);
+    if (!implementation) return nil;
+    @try {
+        return ((id (*)(id, SEL, id, id))implementation)(target, selector, first, second);
+    } @catch (__unused NSException *error) {
+        return nil;
+    }
+}
+
+static id ltStreakCallLongLong(id target, NSString *selectorName, id argument, long long value) {
+    SEL selector = NSSelectorFromString(selectorName);
+    if (!ltStreakSignatureAccepts(target, selector, '@', "@q")) return nil;
+    IMP implementation = class_getMethodImplementation(object_getClass(target), selector);
+    if (!implementation) return nil;
+    @try {
+        return ((id (*)(id, SEL, id, long long))implementation)(target, selector, argument, value);
+    } @catch (__unused NSException *error) {
+        return nil;
+    }
+}
+
+static id ltStreakShared(NSArray<NSString *> *classes, NSArray<NSString *> *selectors) {
+    for (NSString *name in classes) {
+        Class cls = NSClassFromString(name);
+        if (!cls) continue;
+        for (NSString *selectorName in selectors) {
+            id value = ltStreakCall((id)cls, selectorName);
+            if (value) return value;
+        }
+    }
+    return nil;
+}
+
+static id ltResolveConversation(NSString *chat) {
+    if (!chat.length) return nil;
+    id cache = ltStreakShared(@[@"AWEIMCoreConversationUtil"],
+                              @[@"conversationCache", @"sharedInstance", @"shared"]);
+    for (id target in @[cache ?: NSNull.null, NSClassFromString(@"AWEIMCoreConversationUtil") ?: NSNull.null]) {
+        if (target == NSNull.null) continue;
+        id conversation = ltStreakCallObject(target, @"getConversationWithConversationId:", chat);
+        if (conversation) return conversation;
+    }
+    Class util = NSClassFromString(@"AWEIMCoreConversationUtil");
+    if (util) {
+        id conversation = ltStreakCallObjects((id)util, @"getConversationWithID:options:", chat, nil);
+        if (conversation) return conversation;
+    }
+    id manager = ltStreakShared(@[@"AWEIMConversationManager"], @[@"sharedInstance", @"sharedManager", @"shared"]);
+    for (id target in @[manager ?: NSNull.null, NSClassFromString(@"AWEIMConversationManager") ?: NSNull.null]) {
+        if (target == NSNull.null) continue;
+        for (NSString *selectorName in @[@"conversationWithID:", @"conversationForID:",
+                                         @"getConversationWithID:", @"conversationWithIdentifier:"]) {
+            id conversation = ltStreakCallObject(target, selectorName, chat);
+            if (conversation) return conversation;
+        }
+    }
+    Class utility = NSClassFromString(@"IESIMConversationUtility");
+    if (utility) {
+        id conversation = ltStreakCallObject((id)utility, @"conversationForIdentifier:", chat);
+        if (conversation) return conversation;
+    }
+    return nil;
 }
 
 static NSString *ltStreakTitle(id object, id peerUser, NSString *oldTitle) {
@@ -278,6 +400,15 @@ static NSInteger ltInboxStreakCount(id object, NSUInteger depth, NSMutableSet *s
     return 0;
 }
 
+static BOOL ltStreakEntryAdvanced(NSUserDefaults *prefs, NSString *account, NSDictionary *entries,
+                                  NSString *chat, NSTimeInterval end) {
+    if (!(end > 0) || !chat.length) return NO;
+    NSDictionary *old = entries[chat];
+    if ([old isKindOfClass:NSDictionary.class] &&
+        [old[@"start"] doubleValue] == end && [old[@"end"] doubleValue] > end) return YES;
+    return LTStreakSendClaimed(prefs, account, chat, end);
+}
+
 static BOOL ltHarvestLite(id chat, NSString *identifier, NSString *title, NSString *peer,
                           NSMutableDictionary *entries, NSString *account, NSTimeInterval now) {
     if (!chat || !identifier.length || !account.length || !entries) return NO;
@@ -286,7 +417,7 @@ static BOOL ltHarvestLite(id chat, NSString *identifier, NSString *title, NSStri
     NSDictionary *old = entries[identifier];
     NSTimeInterval end = [old[@"end"] doubleValue];
     NSTimeInterval start = [old[@"start"] doubleValue];
-    if (!(end > now) || end > now + 86400 || !(start > 0) || start >= end) {
+    if (!(end > now) || !(start > 0) || start >= end || end - start > 86400) {
         end = now + 86400;
         start = now;
     }
@@ -305,10 +436,12 @@ static BOOL ltHarvestModel(id model, NSString *chat, NSString *title, NSString *
     if (LTFlag(model, @"isFakeModel") || LTFlag(model, @"isEmptyModel")) return NO;
     NSTimeInterval end = LTStreakTime(model, @"endAtTime");
     NSTimeInterval start = LTStreakTime(model, @"remindAtTime");
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if (ltStreakEntryAdvanced(prefs, account, entries, chat, end)) return NO;
     if (!(end > now) || end > now + 86400 || !LTFlag(model, @"validityPeriod")) return NO;
     if (!(start > 0) || start >= end) start = end - 86400;
     if (end - start > 86400) start = end - 86400;
-    NSDictionary *locks = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey];
+    NSDictionary *locks = [prefs dictionaryForKey:LTChatKey];
     if (LTNeedsChatLock(locks, chat)) return NO;
     NSDictionary *old = entries[chat];
     if (!title.length) title = old[@"title"];
@@ -387,7 +520,206 @@ static void ltHarvestPage(UIViewController *page) {
     if (dirty) LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
 }
 
-static void renewVisibleChat(NSString *account, NSDictionary *entries, NSTimeInterval now) {
+static BOOL ltStreakModelUsable(id model, NSString *chat, NSTimeInterval now) {
+    if (!model || !chat.length || ![chat isEqual:ltStreakString(LTObject(model, @"conversationID"))]) return NO;
+    Class cls = object_getClass(model);
+    if (!LTMethod(cls, NSSelectorFromString(@"isEmptyModel"), "B16@0:8") ||
+        !LTMethod(cls, NSSelectorFromString(@"isFakeModel"), "B16@0:8")) return NO;
+    if (LTFlag(model, @"isFakeModel") || LTFlag(model, @"isEmptyModel")) return NO;
+    return LTStreakTime(model, @"endAtTime") > now;
+}
+
+static NSArray *ltStreakModelsForChat(NSString *chat) {
+    NSMutableArray *models = [NSMutableArray array];
+    if (!chat.length) return models;
+    id current = currentModel;
+    if (current) [models addObject:current];
+    id owner = currentStreak;
+    id ownerModel = owner ? LTObject(owner, @"streakModel") : nil;
+    if (ownerModel) [models addObject:ownerModel];
+    Class service = NSClassFromString(@"AWEStreakService");
+    if (service) {
+        for (NSString *selectorName in @[@"getStreakModelWithConversationID:scene:",
+                                         @"getServerStreakModelWithConversationID:scene:"]) {
+            for (long long scene = 0; scene <= 2; scene++) {
+                id model = ltStreakCallLongLong((id)service, selectorName, chat, scene);
+                if (model) [models addObject:model];
+            }
+        }
+    }
+    id conversation = ltResolveConversation(chat);
+    for (NSString *name in @[@"streakModel", @"streakInfo", @"streak"]) {
+        id model = ltStreakCall(conversation, name);
+        if (model && ![model isKindOfClass:NSString.class] && ![model isKindOfClass:NSNumber.class] &&
+            ![model isKindOfClass:NSDictionary.class] && ![model isKindOfClass:NSArray.class])
+            [models addObject:model];
+    }
+    return models;
+}
+
+static NSString *ltConversationRetryKey(NSString *account, NSString *chat, NSTimeInterval end) {
+    return [NSString stringWithFormat:@"%@|%@|%.0f", account, chat, end];
+}
+
+static void ltRequestConversationLoad(NSString *account, NSString *chat, NSTimeInterval end, NSTimeInterval now) {
+    if (!account.length || !chat.length || !(end > now)) return;
+    if (!conversationRetries) conversationRetries = [NSMutableDictionary dictionary];
+    NSString *key = ltConversationRetryKey(account, chat, end);
+    NSDictionary *state = conversationRetries[key];
+    if ([state isKindOfClass:NSDictionary.class] &&
+        ([state[@"next"] doubleValue] > now || [state[@"attempts"] integerValue] >= 3)) return;
+    NSInteger attempts = [state isKindOfClass:NSDictionary.class] ? [state[@"attempts"] integerValue] + 1 : 1;
+    conversationRetries[key] = @{@"attempts": @(attempts), @"next": @(now + 2.5), @"end": @(end)};
+    SEL selector = NSSelectorFromString(@"asyncGetConversationForIdentifier:completion:");
+    for (NSString *className in @[@"IESIMConversationUtility", @"AWEIMCoreConversationUtil"]) {
+        Class cls = NSClassFromString(className);
+        if (!cls || !ltStreakSignatureAccepts((id)cls, selector, 'v', "@@")) continue;
+        IMP implementation = class_getMethodImplementation(object_getClass((id)cls), selector);
+        if (!implementation) continue;
+        @try {
+            ((void (*)(id, SEL, id, void (^)(id)))implementation)((id)cls, selector, chat,
+                ^(__unused id conversation) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if ([account isEqual:LTStreakAccount()]) refreshReminders();
+                    });
+                });
+        } @catch (__unused NSException *error) {}
+        break;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([account isEqual:LTStreakAccount()]) refreshReminders();
+    });
+}
+
+static void ltAdvanceStreakEntry(NSString *account, NSMutableDictionary *entries, NSString *chat,
+                                 NSTimeInterval oldEnd, NSString *title, NSString *peer, NSTimeInterval now) {
+    if (!account.length || !chat.length || !entries || !(oldEnd > now)) return;
+    NSDictionary *old = [entries[chat] isKindOfClass:NSDictionary.class] ? entries[chat] : nil;
+    NSString *savedTitle = [old[@"title"] isKindOfClass:NSString.class] ? old[@"title"] : nil;
+    NSString *savedPeer = [old[@"peer"] isKindOfClass:NSString.class] ? old[@"peer"] : nil;
+    NSString *resolvedTitle = title.length ? title :
+        (savedTitle.length ? savedTitle : LTTitle(@"Чат без названия", @"Untitled chat"));
+    NSString *resolvedPeer = peer.length ? peer : (savedPeer ?: @"");
+    entries[chat] = @{@"title": resolvedTitle.copy, @"chat": chat.copy,
+                      @"end": @(oldEnd + 86400), @"peer": resolvedPeer.copy, @"start": @(oldEnd)};
+    LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
+}
+
+static BOOL ltBackgroundSend(NSString *account, NSString *chat, NSString *peer, NSString *text,
+                             NSTimeInterval end, NSTimeInterval now,
+                             NSMutableDictionary *entries, NSMutableSet *handled) {
+    if (!account.length || !chat.length || !peer.length || !text.length || !entries || !(end > now)) return NO;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    if (![account isEqual:LTStreakAccount()] ||
+        LTNeedsChatLock([prefs dictionaryForKey:LTChatKey], chat) ||
+        ![text isEqual:LTStreakRule(prefs, account, chat, peer)[@"text"]] ||
+        LTStreakSendClaimed(prefs, account, chat, end)) return NO;
+    id conversation = ltResolveConversation(chat);
+    NSString *conversationPeer = ltConversationPeer(conversation, account, chat);
+    if (!conversation || !conversationPeer.length || ![conversationPeer isEqual:peer]) {
+        ltRequestConversationLoad(account, chat, end, now);
+        return NO;
+    }
+    [conversationRetries removeObjectForKey:ltConversationRetryKey(account, chat, end)];
+    Class creator = NSClassFromString(@"AWEIMShareMessageCreater");
+    SEL make = NSSelectorFromString(@"generateTextSendModelWithText:");
+    Method factory = creator ? LTMethod(object_getClass(creator), make, "@24@0:8@16") : NULL;
+    if (!factory) { LTRecord(@"chat.streakAuto", -1); return NO; }
+    id payload = ((id (*)(id, SEL, id))method_getImplementation(factory))(creator, make, text);
+    Protocol *modelProtocol = NSProtocolFromString(@"AWEIMSendMessageModelProtocol");
+    if (!payload || !modelProtocol || ![payload conformsToProtocol:modelProtocol] ||
+        LTFlag(payload, @"skipRealSend")) {
+        LTRecord(@"chat.streakAuto", -1);
+        return NO;
+    }
+    id controller = ltStreakShared(@[@"AWEIMSendMessageController"],
+                                   @[@"sharedInstance", @"sharedController", @"shared"]);
+    if (!controller) { LTRecord(@"chat.streakAuto", -1); return NO; }
+    SEL primary = NSSelectorFromString(@"sendMessage:conversation:");
+    SEL alternate = NSSelectorFromString(@"p_sendMessage:toConversation:sentMessageDict:");
+    BOOL hasPrimary = ltStreakSignatureAccepts(controller, primary, '@', "@@");
+    BOOL hasAlternate = ltStreakSignatureAccepts(controller, alternate, 'v', "@@@");
+    if (!hasPrimary && !hasAlternate) { LTRecord(@"chat.streakAuto", -1); return NO; }
+    IMP primaryIMP = hasPrimary ? class_getMethodImplementation(object_getClass(controller), primary) : NULL;
+    IMP alternateIMP = hasAlternate ? class_getMethodImplementation(object_getClass(controller), alternate) : NULL;
+    if ((hasPrimary && !primaryIMP) || (hasAlternate && !alternateIMP)) {
+        LTRecord(@"chat.streakAuto", -1);
+        return NO;
+    }
+    if (![account isEqual:LTStreakAccount()] ||
+        LTNeedsChatLock([prefs dictionaryForKey:LTChatKey], chat) ||
+        ![text isEqual:LTStreakRule(prefs, account, chat, peer)[@"text"]] ||
+        LTStreakSendClaimed(prefs, account, chat, end) ||
+        !LTClaimStreakSend(prefs, account, chat, peer, text, now, end)) return NO;
+    if (handled) [handled addObject:chat];
+    NSString *conversationTitle = ltStreakTitle(conversation, LTObject(conversation, @"peerUser"), entries[chat][@"title"]);
+    ltAdvanceStreakEntry(account, entries, chat, end, conversationTitle, peer, now);
+    LTRecord(@"chat.streakAutoRequested", 1);
+    BOOL sent = NO;
+    @try {
+        if (hasPrimary) {
+            id result = ((id (*)(id, SEL, id, id))primaryIMP)(controller, primary, payload, conversation);
+            sent = result != nil;
+            if (!sent && hasAlternate) {
+                ((void (*)(id, SEL, id, id, id))alternateIMP)(controller, alternate, payload, conversation, nil);
+                sent = YES;
+            }
+        } else if (hasAlternate) {
+            ((void (*)(id, SEL, id, id, id))alternateIMP)(controller, alternate, payload, conversation, nil);
+            sent = YES;
+        }
+    } @catch (__unused NSException *error) {
+        sent = NO;
+    }
+    if (!sent) { LTRecord(@"chat.streakAuto", -1); return NO; }
+    return YES;
+}
+
+static void renewConfiguredChats(NSString *account, NSMutableDictionary *entries, NSTimeInterval now,
+                                 NSSet *handled) {
+    if (!LTEnabled(@"chat.streakAuto") || !account.length || !entries) return;
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSDictionary *rules = [prefs dictionaryForKey:LTStreakRulesKey(account)];
+    if (![rules isKindOfClass:NSDictionary.class] || !rules.count) return;
+    NSDictionary *locks = [prefs dictionaryForKey:LTChatKey];
+    for (NSString *chat in rules.allKeys) {
+        if (![chat isKindOfClass:NSString.class] || !chat.length || chat.length > 256) continue;
+        if ([handled containsObject:chat] || LTNeedsChatLock(locks, chat)) continue;
+        NSDictionary *rule = rules[chat];
+        if (![rule isKindOfClass:NSDictionary.class]) continue;
+        NSString *peer = [rule[@"peer"] isKindOfClass:NSString.class] ? rule[@"peer"] : nil;
+        NSDictionary *validRule = LTStreakRule(prefs, account, chat, peer);
+        NSString *text = [validRule[@"text"] isKindOfClass:NSString.class] ? validRule[@"text"] : nil;
+        if (!peer.length || !text.length) continue;
+        NSArray *models = ltStreakModelsForChat(chat);
+        BOOL usable = NO, eligible = NO;
+        NSTimeInterval end = 0;
+        for (id model in models) {
+            if (!ltStreakModelUsable(model, chat, now)) continue;
+            usable = YES;
+            NSTimeInterval candidateEnd = LTStreakTime(model, @"endAtTime");
+            if (LTStreakNeedsMessage(model, chat, now, candidateEnd) &&
+                !LTStreakSendClaimed(prefs, account, chat, candidateEnd)) {
+                eligible = YES;
+                end = candidateEnd;
+                break;
+            }
+        }
+        if (!eligible && usable) continue;
+        if (!eligible) {
+            NSDictionary *row = [entries[chat] isKindOfClass:NSDictionary.class] ? entries[chat] : nil;
+            if (!row || ![row[@"peer"] isKindOfClass:NSString.class] || ![peer isEqual:row[@"peer"]]) continue;
+            NSTimeInterval entryEnd = [row[@"end"] doubleValue];
+            if (!(entryEnd > now) || entryEnd - 86400 > now ||
+                LTStreakSendClaimed(prefs, account, chat, entryEnd)) continue;
+            end = entryEnd;
+        }
+        ltBackgroundSend(account, chat, peer, text, end, now, entries, nil);
+    }
+}
+
+static void renewVisibleChat(NSString *account, NSMutableDictionary *entries, NSTimeInterval now,
+                             NSMutableSet *handled) {
     if (!LTEnabled(@"chat.streakAuto")) return;
     UIViewController *page = currentPage;
     id owner = currentStreak;
@@ -421,7 +753,7 @@ static void renewVisibleChat(NSString *account, NSDictionary *entries, NSTimeInt
     if (!factory || !submit) { LTRecord(@"chat.streakAuto", -1); return; }
     id payload = ((id (*)(id, SEL, id))method_getImplementation(factory))(creator, make, text);
     Protocol *type = NSProtocolFromString(@"AWEIMSendMessageModelProtocol");
-    if (!type || ![payload conformsToProtocol:type] || LTFlag(payload, @"skipRealSend")) {
+    if (!payload || !type || ![payload conformsToProtocol:type] || LTFlag(payload, @"skipRealSend")) {
         LTRecord(@"chat.streakAuto", -1);
         return;
     }
@@ -430,7 +762,12 @@ static void renewVisibleChat(NSString *account, NSDictionary *entries, NSTimeInt
         page != LTVisibleChatPage(chat) || ![page.viewIfLoaded isDescendantOfView:top.viewIfLoaded] ||
         ![account isEqual:LTStreakAccount()] || ![peer isEqual:directPeer(page, account, chat)] ||
         sender != LTObject(page, @"messageSender") || model != (LTObject(owner, @"streakModel") ?: currentModel) ||
+        LTStreakSendClaimed(prefs, account, chat, end) ||
         !LTClaimStreakSend(prefs, account, chat, peer, text, now, end)) return;
+    if (handled) [handled addObject:chat];
+    id conversation = LTObject(page, @"conversation");
+    NSString *title = ltStreakTitle(conversation, ltStreakPeerUser(conversation), entries[chat][@"title"]);
+    ltAdvanceStreakEntry(account, entries, chat, end, title, peer, now);
     LTRecord(@"chat.streakAutoRequested", 1);
     @try {
         ((void (*)(id, SEL, id))method_getImplementation(submit))(sender, send, payload);
@@ -470,17 +807,26 @@ static void refreshReminders(void) {
     pending = nil;
     if (!tracking() || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     NSString *account = LTStreakAccount();
+    if (!account.length) return;
     NSMutableDictionary *entries = LTStreakEntries(account);
-    if (!account || !entries.count) return;
+    if (!entries) return;
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     NSDictionary *locks = [prefs dictionaryForKey:LTChatKey];
-    NSTimeInterval next = LTPruneStreaks(entries, locks, now);
+    LTPruneStreaks(entries, locks, now);
+    if (currentPage) ltHarvestPage(currentPage);
+    NSMutableSet *handled = [NSMutableSet set];
     if (LTEnabled(@"chat.streakAuto")) {
-        for (NSDictionary *row in entries.allValues) {
-            NSTimeInterval autoStart = [row[@"end"] doubleValue] - 86400;
-            if (autoStart > now && (!next || autoStart < next)) next = autoStart;
-        }
+        renewVisibleChat(account, entries, now, handled);
+        renewConfiguredChats(account, entries, now, handled);
+    }
+    LTSaveStreakEntries(prefs, account, entries);
+    NSTimeInterval next = 0;
+    for (NSDictionary *row in entries.allValues) {
+        NSTimeInterval autoStart = [row[@"end"] doubleValue] - 86400;
+        if (autoStart > now && (!next || autoStart < next)) next = autoStart;
+        NSTimeInterval deadline = [row[@"end"] doubleValue];
+        if (deadline > now && (!next || deadline < next)) next = deadline;
     }
     if (next) {
         pending = [NSTimer scheduledTimerWithTimeInterval:next - now repeats:NO block:^(NSTimer *timer) {
@@ -488,14 +834,11 @@ static void refreshReminders(void) {
         }];
         pending.tolerance = 0.5;
     }
-    if (currentPage) ltHarvestPage(currentPage);
     UIViewController *top = LTTopController(nil);
     UIWindow *window = top.viewIfLoaded.window;
     if (!window.isKeyWindow || window.windowLevel != UIWindowLevelNormal ||
         window.windowScene.activationState != UISceneActivationStateForegroundActive ||
         top.isBeingDismissed || [top isKindOfClass:UIAlertController.class]) return;
-    LTSaveStreakEntries(prefs, account, entries);
-    renewVisibleChat(account, entries, now);
     if (!LTEnabled(@"chat.streakReminder")) return;
     NSArray *claimed = LTClaimStreakRows(prefs, account, entries.allValues, now);
     if (!claimed.count) return;
@@ -561,8 +904,12 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
         NSTimeInterval scheduled = 0;
         NSTimeInterval end = valid ? LTStreakDeadline(model, now, &scheduled) : 0;
         if (scheduled) end = LTStreakTime(model, @"endAtTime");
-        if (!end || LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) {
-            BOOL locked = LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat);
+        BOOL locked = LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat);
+        if (!locked && end > 0 && ltStreakEntryAdvanced(NSUserDefaults.standardUserDefaults, account, entries, chat, end)) {
+            if (page && !explicitUpdate) refreshReminders();
+            return;
+        }
+        if (!end || locked) {
             if (!locked && page && ltInboxStreakCount(page, 0, [NSMutableSet set]) > 0) {
                 // Keep the inbox-only row instead of deleting it when the chat
                 // opens without an eligible endAtTime model.

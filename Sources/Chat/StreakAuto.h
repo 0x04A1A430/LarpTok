@@ -53,14 +53,24 @@ static inline BOOL LTStreakNeedsMessage(id model, NSString *chat, NSTimeInterval
     return day >= 82800 && day <= 90000 && end - day <= now && mine > 0 && mine < end - day;
 }
 
-// Main queue only. Claim before trySendMessage: to survive synchronous callbacks and app
-// restarts. Failed attempts retry after 30 s, at most five times in one streak window.
+static inline NSString *LTStreakSendLedgerKey(NSString *account) {
+    return [@"larptok.streak.attempts." stringByAppendingString:(account ?: @"")];
+}
+
+static inline BOOL LTStreakSendClaimed(NSUserDefaults *prefs, NSString *account, NSString *chat, NSTimeInterval end) {
+    if (!prefs || !account.length || !chat.length || !(end > 0)) return NO;
+    NSDictionary *record = [prefs dictionaryForKey:LTStreakSendLedgerKey(account)][chat];
+    return [record isKindOfClass:NSDictionary.class] && [record[@"end"] doubleValue] == end;
+}
+
+// Main queue only. Claim before sending to survive synchronous callbacks and app
+// restarts. A chat gets one send per streak end; re-entry and retries never resend.
 static inline BOOL LTClaimStreakSend(NSUserDefaults *prefs, NSString *account, NSString *chat, NSString *peer,
                                     NSString *text, NSTimeInterval now, NSTimeInterval end) {
     if (![prefs boolForKey:@"larptok.chat.streakAuto"] || !(end > now && end <= now + 86400) ||
         LTNeedsChatLock([prefs dictionaryForKey:LTChatKey], chat) ||
         ![text isEqual:LTStreakRule(prefs, account, chat, peer)[@"text"]]) return NO;
-    NSString *key = [@"larptok.streak.attempts." stringByAppendingString:account];
+    NSString *key = LTStreakSendLedgerKey(account);
     NSDictionary *prior = [prefs dictionaryForKey:key];
     NSMutableDictionary *live = [NSMutableDictionary dictionary];
     for (NSString *identifier in prior) {
@@ -69,12 +79,8 @@ static inline BOOL LTClaimStreakSend(NSUserDefaults *prefs, NSString *account, N
         if (identifier.length && until > now && until <= now + 86400) live[identifier] = record;
     }
     NSDictionary *record = [live[chat] isKindOfClass:NSDictionary.class] ? live[chat] : nil;
-    NSInteger count = 0;
-    if (record && [record[@"end"] doubleValue] == end) {
-        if ([record[@"next"] doubleValue] > now || [record[@"count"] integerValue] >= 5) return NO;
-        count = [record[@"count"] integerValue];
-    }
-    live[chat] = @{@"end": @(end), @"next": @(now + 30), @"count": @(count + 1)};
+    if (record && [record[@"end"] doubleValue] == end) return NO;
+    live[chat] = @{@"end": @(end), @"at": @(now)};
     [prefs setObject:live forKey:key];
     return YES;
 }
