@@ -32,8 +32,10 @@ static inline BOOL LTGateCommentShrink(Class cls, NSString *name, BOOL (^keepVid
     return YES;
 }
 
-static inline BOOL LTGateCommentMove(Class cls, NSString *name, BOOL (^keepVideo)(void)) {
-    SEL move = NSSelectorFromString(name);
+static inline BOOL LTInstallCommentMotion(Class cls, BOOL (^keepVideo)(void)) {
+    // Both misspellings are part of TikTok's 48.3.0 selector. This moves the
+    // video separately from the interactive sheet and its completion blocks.
+    SEL move = NSSelectorFromString(@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:");
     Method method = LTMethod(cls, move, "v40@0:8d16d24d32");
     if (!method || !keepVideo) return NO;
     if (LTTakeVideoHook(cls, move)) {
@@ -43,22 +45,8 @@ static inline BOOL LTGateCommentMove(Class cls, NSString *name, BOOL (^keepVideo
         });
         class_replaceMethod(cls, move, hook, method_getTypeEncoding(method));
     }
+    LTGateCommentShrink(cls, @"p_containerResizeRefitsVideoShrink", keepVideo);
     return YES;
-}
-
-static inline BOOL LTInstallCommentMotion(Class cls, BOOL (^keepVideo)(void)) {
-    // TikTok 48.3 uses several spellings of the full-screen video motion
-    // selector; gate all of them so comments never move the video away.
-    BOOL moved = NO;
-    for (NSString *name in @[@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:",
-                             @"executeFullScreenVideoTransfromWithDuration:originTopOffset:finalTopOffset:",
-                             @"executeFullScreenVideoTransformWithDuration:originTopOffset:finalTopOffset:",
-                             @"executeFullScreenVideoTransformWithDuration:orginTopOffset:finalTopOffset:"])
-        moved |= LTGateCommentMove(cls, name, keepVideo);
-    BOOL refit = LTGateCommentShrink(cls, @"p_containerResizeRefitsVideoShrink", keepVideo);
-    refit |= LTGateCommentShrink(cls, @"containerResizeRefitsVideoShrink", keepVideo);
-    refit |= LTGateCommentShrink(cls, @"shouldShrinkVideoForComment", keepVideo);
-    return moved || refit;
 }
 
 static inline BOOL LTInstallVideoPosition(Class manager, BOOL (^keepVideo)(void)) {
@@ -97,25 +85,20 @@ static inline void LTScanCommentVideoHooks(BOOL (^keepVideo)(void)) {
     __unsafe_unretained Class *classes = (__unsafe_unretained Class *)malloc((size_t)count * sizeof(Class));
     if (!classes) return;
     count = objc_getClassList(classes, count);
-    NSArray<NSString *> *shrinkNames = @[@"shouldShrinkInComment", @"p_containerResizeRefitsVideoShrink",
-        @"containerResizeRefitsVideoShrink", @"shouldShrinkVideoForComment"];
-    NSArray<NSString *> *motionNames = @[@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:",
-        @"executeFullScreenVideoTransfromWithDuration:originTopOffset:finalTopOffset:",
-        @"executeFullScreenVideoTransformWithDuration:originTopOffset:finalTopOffset:",
-        @"executeFullScreenVideoTransformWithDuration:orginTopOffset:finalTopOffset:"];
+    SEL shrink = NSSelectorFromString(@"shouldShrinkInComment");
+    SEL refit = NSSelectorFromString(@"p_containerResizeRefitsVideoShrink");
+    SEL motion = NSSelectorFromString(@"executeFullScreenVideoTransfromWithDuration:orginTopOffset:finalTopOffset:");
     for (int i = 0; i < count; i++) {
         Class cls = classes[i];
         const char *name = class_getName(cls);
         if (!name || (!strstr(name, "Comment") && !strstr(name, "Video") &&
                       !strstr(name, "PlayInteraction") && !strstr(name, "Arch"))) continue;
-        for (NSString *gate in shrinkNames) {
-            SEL sel = NSSelectorFromString(gate);
-            if (LTCommentOwnsMethod(cls, sel)) LTGateCommentShrink(cls, gate, keepVideo);
-        }
-        for (NSString *motion in motionNames) {
-            SEL sel = NSSelectorFromString(motion);
-            if (LTCommentOwnsMethod(cls, sel)) LTGateCommentMove(cls, motion, keepVideo);
-        }
+        if (LTCommentOwnsMethod(cls, shrink))
+            LTGateCommentShrink(cls, @"shouldShrinkInComment", keepVideo);
+        if (LTCommentOwnsMethod(cls, refit))
+            LTGateCommentShrink(cls, @"p_containerResizeRefitsVideoShrink", keepVideo);
+        if (LTCommentOwnsMethod(cls, motion))
+            LTInstallCommentMotion(cls, keepVideo);
     }
     free(classes);
 }

@@ -441,6 +441,12 @@ static BOOL clearHeaderNode(UIView *node, UIView *skipped) {
     if ([node isKindOfClass:UIControl.class] || [node isKindOfClass:UILabel.class] ||
         [node isKindOfClass:UIImageView.class]) return NO;
     BOOL changed = NO;
+    if (node.backgroundColor && !CGColorEqualToColor(node.backgroundColor.CGColor, UIColor.clearColor.CGColor)) {
+        objc_setAssociatedObject(node, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(node, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        node.backgroundColor = UIColor.clearColor;
+        changed = YES;
+    }
     if (node.layer.cornerRadius > 0) { node.layer.cornerRadius = 0; changed = YES; }
     if (node.layer.shadowOpacity > 0) { node.layer.shadowOpacity = 0; changed = YES; }
     return changed;
@@ -478,10 +484,8 @@ static void styleCommentHeader(UIView *root, UIView *surface, BOOL transparent) 
             if (!panel || panel == root) continue;
             // Clear the full chain from the title label to the header container,
             // then every background/blur wrapper inside that container.
-            NSMutableArray<UIView *> *surfaceNodes = [NSMutableArray array];
             for (UIView *node = view.superview; node; node = node.superview) {
                 clearHeaderNode(node, view);
-                if (![surfaceNodes containsObject:node]) [surfaceNodes addObject:node];
                 if (node == panel) break;
             }
             NSMutableArray<UIView *> *nodes = [NSMutableArray arrayWithObject:panel];
@@ -492,10 +496,7 @@ static void styleCommentHeader(UIView *root, UIView *surface, BOOL transparent) 
                 [nodes removeObjectAtIndex:0];
                 NSUInteger nodeDepth = nodeDepths.firstObject.unsignedIntegerValue;
                 [nodeDepths removeObjectAtIndex:0];
-                if (node != view) {
-                    clearHeaderNode(node, view);
-                    if (![surfaceNodes containsObject:node]) [surfaceNodes addObject:node];
-                }
+                if (node != view) clearHeaderNode(node, view);
                 if (nodeDepth >= 4) continue;
                 for (UIView *child in node.subviews) {
                     if (child == view || nodes.count >= 220) continue;
@@ -503,30 +504,13 @@ static void styleCommentHeader(UIView *root, UIView *surface, BOOL transparent) 
                     [nodeDepths addObject:@(nodeDepth + 1)];
                 }
             }
-            // Header and body share one treatment: same tinted alpha and blur,
-            // and the panel itself gets the blur layer exactly like surface.
-            BOOL blurred = NO;
-            for (UIView *node in surfaceNodes) {
-                if (node == root || node == view || [node isKindOfClass:UIVisualEffectView.class]) continue;
-                if ([node isKindOfClass:UIControl.class] || [node isKindOfClass:UILabel.class] ||
-                    [node isKindOfClass:UIImageView.class]) continue;
-                BOOL isPanel = node == panel;
-                if (transparent) {
-                    if (!isPanel || [panel isDescendantOfView:surface]) {
-                        applySurface(node, NO);
-                        continue;
-                    }
-                    applySurface(node, YES);
-                    blurred = YES;
-                } else {
-                    applySurface(node, NO);
+            if (transparent) {
+                if (![panel isDescendantOfView:surface]) {
+                    UIVisualEffectView *blur = ensureBlur(panel);
+                    if (blur.hidden) blur.hidden = NO;
+                    if (!CGRectEqualToRect(blur.frame, panel.bounds)) blur.frame = panel.bounds;
                 }
-            }
-            if (transparent && ![panel isDescendantOfView:surface]) {
-                UIVisualEffectView *blur = ensureBlur(panel);
-                if (blur.hidden) blur.hidden = NO;
-                if (!CGRectEqualToRect(blur.frame, panel.bounds)) blur.frame = panel.bounds;
-            } else if (!transparent || [panel isDescendantOfView:surface]) {
+            } else {
                 UIVisualEffectView *blur = objc_getAssociatedObject(panel, &blurKey);
                 if (blur) {
                     [blur removeFromSuperview];

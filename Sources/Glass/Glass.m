@@ -151,8 +151,6 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @property(nonatomic, strong) UIVisualEffectView *fade;
 @property(nonatomic) CGFloat fadeStrength;
 @property(nonatomic, strong) UIVisualEffectView *surface;
-@property(nonatomic, strong) CALayer *fill;
-@property(nonatomic) CFTimeInterval fillTime;
 @property(nonatomic, strong) UIView *highlight;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *frames;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *placed;
@@ -174,22 +172,6 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @property(nonatomic, weak) UIPanGestureRecognizer *scrollPan;
 - (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar;
 @end
-
-static UIImage *sampleBarColors(UIWindow *window) {
-    if (![window isKindOfClass:UIWindow.class] || CGRectIsEmpty(window.bounds)) return nil;
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-    format.scale = 1;
-    format.opaque = YES;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(2, 1) format:format];
-    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        CGContextRef context = ctx.CGContext;
-        CGContextSaveGState(context);
-        CGContextScaleCTM(context, 2.0 / window.bounds.size.width, 1.0 / window.bounds.size.height);
-        [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:NO];
-        CGContextRestoreGState(context);
-    }];
-    return image;
-}
 
 @implementation LTGlassState
 + (void)feedPan:(UIPanGestureRecognizer *)pan {
@@ -249,10 +231,6 @@ static UIImage *sampleBarColors(UIWindow *window) {
         _appliedTint = style.tint;
         [self updateColors];
         [_surface.contentView addSubview:_highlight];
-        _fill = [CALayer layer];
-        _fill.contentsGravity = kCAGravityResize;
-        _fill.opacity = 0.9;
-        [_surface.contentView.layer insertSublayer:_fill below:_highlight.layer];
     }
     return self;
 }
@@ -546,15 +524,6 @@ static void layoutGlass(UITabBar *bar) {
     [state layoutFade:bar];
     CGRect capsule = CGRectMake(g.left, g.top, g.width, g.height);
     if (needsFrame(state.surface, capsule)) state.surface.frame = capsule;
-    state.fill.frame = state.surface.contentView.bounds;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (!state.fill.contents || now - state.fillTime > 0.4) {
-        UIImage *colors = sampleBarColors(bar.window);
-        if (colors) {
-            state.fill.contents = (__bridge id)colors.CGImage;
-            state.fillTime = now;
-        }
-    }
     if (state.capsuleCorners) {
         if (state.surface.layer.cornerRadius != 0) state.surface.layer.cornerRadius = 0;
     } else if (state.surface.layer.cornerRadius != g.height / 2) {
@@ -843,6 +812,95 @@ static UITabBar *visibleBar(void) {
     return nil;
 }
 
+static void extendLegacyVideo(Class adaptor) {
+    SEL extends = NSSelectorFromString(@"videoContainerExtendsUnderTabBar");
+    Method flag = LTMethod(adaptor, extends, "B16@0:8");
+    if (flag) {
+        _Bool (*original)(id, SEL) = (void *)method_getImplementation(flag);
+        class_replaceMethod(adaptor, extends, imp_implementationWithBlock(^_Bool(id owner) {
+            return visibleBar() != nil || original(owner, extends);
+        }), method_getTypeEncoding(flag));
+    }
+
+    // The non-dynamic strategy can reuse a frame computed before the tab
+    // bar was attached. Correct only the selected video's exact reservation.
+    SEL frame = NSSelectorFromString(@"getVideoContainerFrameNewStrategyWithModel:pageType:");
+    Method sizing = LTMethod(adaptor, frame, "{CGRect={CGPoint=dd}{CGSize=dd}}32@0:8@16q24");
+    if (sizing) {
+        CGRect (*original)(id, SEL, id, NSInteger) = (void *)method_getImplementation(sizing);
+        class_replaceMethod(adaptor, frame, imp_implementationWithBlock(^CGRect(id owner, id model, NSInteger page) {
+            CGRect result = original(owner, frame, model, page);
+            UITabBar *bar = visibleBar();
+            if (!bar || !model) return result;
+            UIViewController *feed = LTActiveFeed();
+            if (feed.viewIfLoaded.window != bar.window || feed.presentedViewController ||
+                LTObject(feed, @"currentAweme") != model || !LTFlag(feed, @"isCurrentFeedVCEqualsSelf")) return result;
+            CGSize screen = bar.window.bounds.size;
+            result.size.height += LTBarVideoExtension(result.origin.x, result.origin.y,
+                result.size.width, result.size.height, screen.width, screen.height,
+                bar.bounds.size.height, bar.window.safeAreaInsets.bottom);
+            return result;
+        }), method_getTypeEncoding(sizing));
+    }
+
+    Class container = NSClassFromString(@"TTKFeedInteractionPlayerContainerElement");
+    SEL reserve = NSSelectorFromString(@"p_shouldReserveSmallDeviceBottomSpaceForViewportSize:");
+    Method space = LTMethod(container, reserve, "B32@0:8{CGSize=dd}16");
+    if (!space) return;
+    _Bool (*original)(id, SEL, CGSize) = (void *)method_getImplementation(space);
+    class_replaceMethod(container, reserve, imp_implementationWithBlock(^_Bool(id element, CGSize size) {
+        if (!original(element, reserve, size)) return 0;
+        UITabBar *bar = visibleBar();
+        return !bar || !LTBarFullViewport(size.width, size.height, bar.bounds.size.width, bar.window.bounds.size.height);
+    }), method_getTypeEncoding(space));
+}
+
+static void adjustOffset(NSString *getter) {
+    Class service = NSClassFromString(@"AWEFeedModuleService");
+    SEL sel = NSSelectorFromString(getter);
+    Method m = LTMethod(service, sel, "d16@0:8");
+    if (!m) return;
+    double (*original)(id, SEL) = (void *)method_getImplementation(m);
+    IMP replacement = imp_implementationWithBlock(^double(id object) {
+        double value = original(object, sel);
+        UITabBar *bar = visibleBar();
+        if (bar && LTBarReservation(value, bar.bounds.size.height, bar.window.safeAreaInsets.bottom)) return 0;
+        return value;
+    });
+    class_replaceMethod(service, sel, replacement, method_getTypeEncoding(m));
+}
+
+static void extendVideo(void) {
+    adjustOffset(@"videoContentBottomOffset");
+    adjustOffset(@"coverImageBottomOffset");
+    Class cls = object_getClass(NSClassFromString(@"AWEFeedInteractionElementScreenAdaptor"));
+    extendLegacyVideo(cls);
+    // The dynamic player also reserves a separate fixed blur strip below
+    // the video. Only remove it when it matches the visible bar exactly.
+    SEL blur = NSSelectorFromString(@"p_dynamicLayoutFixedBottomBlurHeightForViewportWidth:pageScene:isLandscape:ignoringLandscapePlaybackSession:");
+    Method strip = LTMethod(cls, blur, "d40@0:8d16q24B32B36");
+    if (strip) {
+        double (*original)(id, SEL, double, NSInteger, _Bool, _Bool) = (void *)method_getImplementation(strip);
+        IMP hook = imp_implementationWithBlock(^double(id owner, double width, NSInteger scene, _Bool landscape, _Bool ignore) {
+            double height = original(owner, blur, width, scene, landscape, ignore);
+            UITabBar *bar = visibleBar();
+            if (!bar || landscape || !LTBarViewport(width, bar.bounds.size.width, bar.window.bounds.size.height))
+                return height;
+            return LTBarReservation(height, bar.bounds.size.height, bar.window.safeAreaInsets.bottom) ? 0 : height;
+        });
+        class_replaceMethod(cls, blur, hook, method_getTypeEncoding(strip));
+    }
+    SEL sel = NSSelectorFromString(@"p_dynamicLayoutContentExtendsToBottomForViewportWidth:");
+    Method m = LTMethod(cls, sel, "B24@0:8d16");
+    if (!m) return;
+    IMP prior = method_getImplementation(m);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(id owner, double width) {
+        UITabBar *bar = visibleBar();
+        if (bar && LTBarViewport(width, bar.bounds.size.width, bar.window.bounds.size.height)) return 1;
+        return ((_Bool (*)(id, SEL, double))prior)(owner, sel, width);
+    }), method_getTypeEncoding(m));
+}
+
 static void refreshChrome(UITabBar *bar) {
     LTGlassState *state = objc_getAssociatedObject(bar, &glassKey);
     if (!NSThread.isMainThread || !state.floating || state.busy || !state.visible ||
@@ -1056,6 +1114,7 @@ void LTInstallGlass(void) {
         @"larptok.glass.fade": @0.85, @"larptok.glass.tint": @0.18, @"larptok.glass.highlight": @0.24, @"larptok.glass.color": @0xffffff
     }];
     readStyle();
+    extendVideo();
     installDeferredSwitch();
     Method layout = LTMethod(cls, @selector(layoutSubviews), "v16@0:8");
     if (layout) {
