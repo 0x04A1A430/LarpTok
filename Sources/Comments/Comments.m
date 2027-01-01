@@ -432,6 +432,100 @@ static void clearAncestorColor(UIView *view) {
     objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static BOOL clearHeaderNode(UIView *node, UIView *skipped) {
+    if (![node isKindOfClass:UIView.class] || node == skipped || node.hidden) return NO;
+    if ([node isKindOfClass:UIVisualEffectView.class]) {
+        if (objc_getAssociatedObject(node.superview, &blurKey) != node) node.hidden = YES;
+        return YES;
+    }
+    if ([node isKindOfClass:UIControl.class] || [node isKindOfClass:UILabel.class] ||
+        [node isKindOfClass:UIImageView.class]) return NO;
+    BOOL changed = NO;
+    if (node.backgroundColor && !CGColorEqualToColor(node.backgroundColor.CGColor, UIColor.clearColor.CGColor)) {
+        objc_setAssociatedObject(node, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(node, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        node.backgroundColor = UIColor.clearColor;
+        changed = YES;
+    }
+    if (node.layer.cornerRadius > 0) { node.layer.cornerRadius = 0; changed = YES; }
+    if (node.layer.shadowOpacity > 0) { node.layer.shadowOpacity = 0; changed = YES; }
+    return changed;
+}
+
+static void styleCommentHeader(UIView *root, UIView *surface, BOOL transparent) {
+    if (![root isKindOfClass:UIView.class] || ![surface isKindOfClass:UIView.class] || !root.window) return;
+    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
+    NSMutableArray<NSNumber *> *depths = [NSMutableArray arrayWithObject:@0];
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 400) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        NSUInteger depth = depths.firstObject.unsignedIntegerValue;
+        [depths removeObjectAtIndex:0];
+        NSString *text = nil;
+        if ([view isKindOfClass:UILabel.class]) text = ((UILabel *)view).text;
+        else if ([view isKindOfClass:UIButton.class]) text = [((UIButton *)view) titleForState:UIControlStateNormal];
+        NSString *lower = text.lowercaseString ?: @"";
+        BOOL headerText = text.length && text.length <= 48 &&
+            ([lower containsString:@"comment"] || [lower containsString:@"коммент"]) &&
+            (([lower rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet].location != NSNotFound) ||
+             [view convertRect:view.bounds toView:root].origin.y < 180);
+        if (headerText) {
+            UIView *panel = nil;
+            UIView *cursor = view.superview;
+            for (int i = 0; i < 6 && cursor && cursor != root && cursor != surface; i++, cursor = cursor.superview) {
+                CGRect frame = [cursor convertRect:cursor.bounds toView:root];
+                if (frame.size.height > 0 && frame.size.height < root.bounds.size.height * 0.48 &&
+                    frame.size.width > 0 && frame.size.width <= root.bounds.size.width * 1.01)
+                    panel = cursor;
+                else if (panel) break;
+            }
+            if (!panel || panel == root) panel = view.superview;
+            if (!panel || panel == root) continue;
+            // Clear the full chain from the title label to the header container,
+            // then every background/blur wrapper inside that container.
+            for (UIView *node = view.superview; node; node = node.superview) {
+                clearHeaderNode(node, view);
+                if (node == panel) break;
+            }
+            NSMutableArray<UIView *> *nodes = [NSMutableArray arrayWithObject:panel];
+            NSMutableArray<NSNumber *> *nodeDepths = [NSMutableArray arrayWithObject:@0];
+            NSUInteger scanned = 0;
+            while (nodes.count && scanned++ < 220) {
+                UIView *node = nodes.firstObject;
+                [nodes removeObjectAtIndex:0];
+                NSUInteger nodeDepth = nodeDepths.firstObject.unsignedIntegerValue;
+                [nodeDepths removeObjectAtIndex:0];
+                if (node != view) clearHeaderNode(node, view);
+                if (nodeDepth >= 4) continue;
+                for (UIView *child in node.subviews) {
+                    if (child == view || nodes.count >= 220) continue;
+                    [nodes addObject:child];
+                    [nodeDepths addObject:@(nodeDepth + 1)];
+                }
+            }
+            if (transparent) {
+                if (![panel isDescendantOfView:surface]) {
+                    UIVisualEffectView *blur = ensureBlur(panel);
+                    if (blur.hidden) blur.hidden = NO;
+                    if (!CGRectEqualToRect(blur.frame, panel.bounds)) blur.frame = panel.bounds;
+                }
+            } else {
+                UIVisualEffectView *blur = objc_getAssociatedObject(panel, &blurKey);
+                if (blur) {
+                    [blur removeFromSuperview];
+                    objc_setAssociatedObject(panel, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        }
+        if (depth >= 10) continue;
+        for (UIView *child in view.subviews) {
+            if (pending.count >= 400) break;
+            [pending addObject:child]; [depths addObject:@(depth + 1)];
+        }
+    }
+}
+
 static void background(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
     UIView *surface = objc_getAssociatedObject(view, &sheetSurfaceKey);
@@ -454,22 +548,24 @@ static void background(UIView *view) {
     NSValue *lastBounds = objc_getAssociatedObject(surface, &backgroundBoundsKey);
     NSNumber *lastMode = objc_getAssociatedObject(surface, &backgroundModeKey);
     NSNumber *lastPercent = objc_getAssociatedObject(surface, &backgroundPercentKey);
-    if (lastBounds && lastMode && lastPercent && [lastBounds isEqual:bounds] &&
-        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent]) return;
-    objc_setAssociatedObject(surface, &backgroundBoundsKey, bounds, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(surface, &backgroundModeKey, @(transparent), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(surface, &backgroundPercentKey, percent, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (transparent) {
-        UIVisualEffectView *blur = ensureBlur(surface);
-        if (!CGRectEqualToRect(blur.frame, surface.bounds)) blur.frame = surface.bounds;
-    } else {
-        UIVisualEffectView *blur = objc_getAssociatedObject(surface, &blurKey);
-        if (blur) {
-            [blur removeFromSuperview];
-            objc_setAssociatedObject(surface, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!(lastBounds && lastMode && lastPercent && [lastBounds isEqual:bounds] &&
+        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent])) {
+        objc_setAssociatedObject(surface, &backgroundBoundsKey, bounds, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(surface, &backgroundModeKey, @(transparent), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(surface, &backgroundPercentKey, percent, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (transparent) {
+            UIVisualEffectView *blur = ensureBlur(surface);
+            if (!CGRectEqualToRect(blur.frame, surface.bounds)) blur.frame = surface.bounds;
+        } else {
+            UIVisualEffectView *blur = objc_getAssociatedObject(surface, &blurKey);
+            if (blur) {
+                [blur removeFromSuperview];
+                objc_setAssociatedObject(surface, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
         }
+        walkBackgrounds(surface, surface, 0);
     }
-    walkBackgrounds(surface, surface, 0);
+    styleCommentHeader(view, surface, transparent);
 }
 
 static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {

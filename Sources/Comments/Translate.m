@@ -329,38 +329,83 @@ static CGRect translationFrame(UITableViewCell *cell, UIButton *button) {
     return CGRectNull;
 }
 
+static BOOL looksLikeNativeTranslate(UIView *view, UIButton *custom) {
+    if (!view || view == custom || view.accessibilityElementsHidden) return NO;
+    NSString *cls = NSStringFromClass(view.class) ?: @"";
+    NSRange range = [cls rangeOfString:@"translate" options:NSCaseInsensitiveSearch];
+    if (range.location != NSNotFound && ![cls containsString:@"LTTranslation"]) return YES;
+    NSString *label = view.accessibilityLabel ?: @"";
+    NSString *lower = label.lowercaseString;
+    if (([lower containsString:@"translate"] || [lower containsString:@"перевест"] ||
+         [lower containsString:@"перевод"]) &&
+        ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UIImageView.class])) return YES;
+    if ([view isKindOfClass:UIButton.class]) {
+        UIButton *button = (UIButton *)view;
+        NSString *title = [button titleForState:UIControlStateNormal] ?: @"";
+        if ([title.lowercaseString containsString:@"translate"] ||
+            [title.lowercaseString containsString:@"перевест"]) return YES;
+    }
+    return NO;
+}
+
 static void maskNative(UITableViewCell *cell, BOOL mask) {
     NSMapTable<UIView *, NSNumber *> *saved = objc_getAssociatedObject(cell, &nativeAlphaKey);
     if (!mask) {
-        for (UIView *view in saved)
+        for (UIView *view in saved) {
             if (view.alpha == 0) view.alpha = [saved objectForKey:view].doubleValue;
+            view.userInteractionEnabled = YES;
+            view.accessibilityElementsHidden = NO;
+        }
         if (saved) objc_setAssociatedObject(cell, &nativeAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
-    for (NSString *key in @[@"translateButton", @"translateNewLineButton", @"audioTranslateButton"]) {
+    UIButton *custom = objc_getAssociatedObject(cell, &translationKey);
+    NSMutableArray<UIView *> *targets = [NSMutableArray array];
+    for (NSString *key in @[@"translateButton", @"translateNewLineButton", @"audioTranslateButton",
+                            @"translateBtn", @"translateIcon", @"translationButton"]) {
         UIView *view = LTObject(cell, key);
-        if (![view isKindOfClass:UIView.class] || ![view isDescendantOfView:cell] || view.alpha == 0) continue;
+        if ([view isKindOfClass:UIView.class] && [view isDescendantOfView:cell]) [targets addObject:view];
+    }
+    // Swift cells expose the native control under different property names and
+    // sometimes only in the view tree. Scan bounded subviews as well.
+    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:cell];
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 220) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        if (looksLikeNativeTranslate(view, custom)) [targets addObject:view];
+        for (UIView *child in view.subviews) [pending addObject:child];
+    }
+    for (UIView *view in targets) {
+        if (view == custom || view == cell || ![view isDescendantOfView:cell]) continue;
         if (!saved) {
             saved = NSMapTable.weakToStrongObjectsMapTable;
             objc_setAssociatedObject(cell, &nativeAlphaKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        [saved setObject:@(view.alpha) forKey:view];
-        view.alpha = 0;
+        if (view.alpha > 0.01) [saved setObject:@(view.alpha) forKey:view];
+        if (view.alpha != 0) view.alpha = 0;
+        view.userInteractionEnabled = NO;
+        view.accessibilityElementsHidden = YES;
     }
 }
 
 static void detachTranslation(UITableViewCell *cell) {
-    maskNative(cell, NO);
+    if (!LTEnabled(@"comments.translate")) maskNative(cell, NO);
     setShortcut(cell, NO);
     UIButton *button = objc_getAssociatedObject(cell, &translationKey);
     if (button.superview) [button removeFromSuperview];
     objc_setAssociatedObject(cell, &translatedStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static BOOL cellEditing(UIView *cell) {
+    return [cell isKindOfClass:UITableViewCell.class] && ((UITableViewCell *)cell).isEditing;
+}
+
 static void updateTranslation(UITableViewCell *cell) {
-    if (!LTEnabled(@"comments.translate") || cell.isEditing) { detachTranslation(cell); return; }
-    // TikTok's native control is suppressed while this option is on; keep one
-    // custom button and mask any native view still present from before a toggle.
+    if (!LTEnabled(@"comments.translate") || cellEditing(cell)) { detachTranslation(cell); return; }
+    // TikTok's native control is suppressed while this option is on, even when
+    // no custom button can be placed on this cell.
+    maskNative(cell, YES);
     BOOL bridge = LTCommentTranslationSource(cell).length > 0;
     if (!bridge) {
         detachTranslation(cell);
@@ -369,12 +414,10 @@ static void updateTranslation(UITableViewCell *cell) {
     UIButton *button = objc_getAssociatedObject(cell, &translationKey);
     CGRect frame = translationFrame(cell, button);
     if (CGRectIsNull(frame)) {
-        maskNative(cell, NO);
         setShortcut(cell, NO);
         if (button.superview) [button removeFromSuperview];
         return;
     }
-    maskNative(cell, YES);
     setShortcut(cell, YES);
     if (!button) {
         __weak UITableViewCell *weakCell = cell;
@@ -395,13 +438,27 @@ static void updateTranslation(UITableViewCell *cell) {
 }
 
 BOOL LTInstallSystemCommentTranslation(Class cls) {
-    NSHashTable *cells = NSHashTable.weakObjectsHashTable;
+    static NSHashTable *cells;
+    static NSMutableSet<NSString *> *hooked;
+    if (!cells) cells = NSHashTable.weakObjectsHashTable;
+    if (!hooked) hooked = [NSMutableSet set];
     Class swift = NSClassFromString(@"_TtC17TikTokCommentImpl23TTKCommentTableViewCell");
+    Class collection = NSClassFromString(@"_TtC17TikTokCommentImpl28TTKCommentCollectionViewCell");
     BOOL installed = NO;
-    for (Class type in @[cls ?: NSNull.class, swift ?: NSNull.class]) {
-        if (![type isSubclassOfClass:UITableViewCell.class] ||
-            (type != cls && cls && [type isSubclassOfClass:cls]) ||
-            !LTMethod(type, NSSelectorFromString(@"commentModel"), "@16@0:8")) continue;
+    NSMutableArray<Class> *types = [NSMutableArray array];
+    for (Class type in @[cls ?: NSNull.class, swift ?: NSNull.class, collection ?: NSNull.class]) {
+        if (![type isSubclassOfClass:UITableViewCell.class] && ![type isSubclassOfClass:UICollectionViewCell.class]) continue;
+        if ([types containsObject:type]) continue;
+        [types addObject:type];
+    }
+    for (Class type in types) {
+        NSString *name = NSStringFromClass(type);
+        if ([hooked containsObject:name]) { installed = YES; continue; }
+        [hooked addObject:name];
+        // Suppress TikTok's own translate flags on every concrete cell class,
+        // including Swift subclasses that do not inherit the ObjC base cell.
+        LTInstallTranslateButton(type, NSUserDefaults.standardUserDefaults, NO);
+        LTInstallTranslateButton(type, NSUserDefaults.standardUserDefaults, YES);
         installed = YES;
         LTAfter(NSStringFromClass(type), @"layoutSubviews", ^(id cell) {
             [cells addObject:cell];

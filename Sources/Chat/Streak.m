@@ -147,6 +147,158 @@ static id ltFindStreakModel(id object, NSUInteger depth, NSMutableSet *seen) {
     return nil;
 }
 
+static NSInteger ltPositiveNumber(id object) {
+    if ([object isKindOfClass:NSNumber.class]) {
+        double value = [(NSNumber *)object doubleValue];
+        return value >= 1 && value <= 100000 ? (NSInteger)value : 0;
+    }
+    if ([object isKindOfClass:NSString.class]) {
+        NSString *text = [(NSString *)object stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!text.length || text.length > 6) return 0;
+        NSCharacterSet *nonDigits = [NSCharacterSet decimalDigitCharacterSet].invertedSet;
+        if ([text rangeOfCharacterFromSet:nonDigits].location != NSNotFound) return 0;
+        NSInteger value = text.integerValue;
+        return value >= 1 && value <= 100000 ? value : 0;
+    }
+    return 0;
+}
+
+// Inbox cells expose the streak count through fields whose names vary between
+// TikTok builds (streak, fire, flame, spark). Walk only matching accessors and
+// ivars with a hard bound so a single model can never stall the inbox scan.
+static NSInteger ltInboxStreakCount(id object, NSUInteger depth, NSMutableSet *seen) {
+    if (!object || depth > 2 || ![object isKindOfClass:NSObject.class] ||
+        [object isKindOfClass:NSString.class] || [object isKindOfClass:NSNumber.class] ||
+        [object isKindOfClass:NSDate.class] || [object isKindOfClass:NSDictionary.class]) return 0;
+    NSValue *key = [NSValue valueWithPointer:(__bridge void *)object];
+    if ([seen containsObject:key]) return 0;
+    [seen addObject:key];
+    NSArray<NSString *> *words = @[@"streak", @"flame", @"fire", @"spark"];
+    for (NSString *word in words) {
+        for (NSString *name in @[[word stringByAppendingString:@"Count"],
+                                 [word stringByAppendingString:@"Days"],
+                                 [word stringByAppendingString:@"Day"],
+                                 [word stringByAppendingString:@"Num"],
+                                 [word stringByAppendingString:@"Value"],
+                                 [word stringByAppendingString:@"Level"],
+                                 [word stringByAppendingString:@"_count"],
+                                 [word stringByAppendingString:@"_days"],
+                                 [word stringByAppendingString:@"_day"], word]) {
+            id value = LTObject(object, name);
+            NSInteger number = ltPositiveNumber(value);
+            if (number) return number;
+            if (value && value != object) {
+                number = ltInboxStreakCount(value, depth + 1, seen);
+                if (number) return number;
+            }
+        }
+    }
+    // The count can live inside the conversation or a nested info/model wrapper.
+    // Follow only those known containers so recursion cannot fan out through the graph.
+    for (NSString *name in @[@"conversation", @"chat", @"model", @"info", @"ext", @"localStreak"]) {
+        id value = LTObject(object, name);
+        if (!value || value == object) continue;
+        NSInteger number = ltInboxStreakCount(value, depth + 1, seen);
+        if (number) return number;
+    }
+    Class cls = object_getClass(object);
+    int levels = 0;
+    while (cls && cls != NSObject.class && levels++ < 3) {
+        unsigned int count = 0;
+        Method *methods = class_copyMethodList(cls, &count);
+        for (unsigned int i = 0; i < count; i++) {
+            Method method = methods[i];
+            if (method_getNumberOfArguments(method) != 2) continue;
+            SEL sel = method_getName(method);
+            NSString *selector = [NSString stringWithUTF8String:sel_getName(sel)] ?: @"";
+            NSString *lower = selector.lowercaseString;
+            if ([selector hasPrefix:@"set"]) continue;
+            BOOL match = NO;
+            for (NSString *word in words)
+                if ([lower rangeOfString:word].location != NSNotFound) { match = YES; break; }
+            if (!match) continue;
+            const char *encoding = method_getTypeEncoding(method);
+            if (!encoding) continue;
+            char result = encoding[0];
+            if (result == 'q' || result == 'Q' || result == 'i' || result == 'I' || result == 'l' || result == 'L') {
+                long long value = 0;
+                if (result == 'q' || result == 'l') value = ((long long(*)(id, SEL))method_getImplementation(method))(object, sel);
+                else if (result == 'i') value = ((int(*)(id, SEL))method_getImplementation(method))(object, sel);
+                else if (result == 'I') value = ((unsigned int(*)(id, SEL))method_getImplementation(method))(object, sel);
+                else value = ((unsigned long(*)(id, SEL))method_getImplementation(method))(object, sel);
+                if (value >= 1 && value <= 100000) { free(methods); return (NSInteger)value; }
+            } else if (result == 'd' || result == 'f') {
+                double value = result == 'd' ?
+                    ((double(*)(id, SEL))method_getImplementation(method))(object, sel) :
+                    ((float(*)(id, SEL))method_getImplementation(method))(object, sel);
+                if (value >= 1 && value <= 100000) { free(methods); return (NSInteger)value; }
+            } else if (result == '@') {
+                id value = nil;
+                @try {
+                    value = ((id(*)(id, SEL))method_getImplementation(method))(object, sel);
+                } @catch (__unused NSException *error) { value = nil; }
+                NSInteger number = ltPositiveNumber(value);
+                if (!number && value && value != object)
+                    number = ltInboxStreakCount(value, depth + 1, seen);
+                if (number) { free(methods); return number; }
+            }
+        }
+        free(methods);
+        unsigned int ivars = 0;
+        Ivar *list = class_copyIvarList(cls, &ivars);
+        for (unsigned int i = 0; i < list && i < ivars; i++) {
+            const char *name = ivar_getName(list[i]);
+            const char *type = ivar_getTypeEncoding(list[i]);
+            if (!name || !type) continue;
+            NSString *lower = [[NSString stringWithUTF8String:name] ?: @"" lowercaseString];
+            BOOL match = NO;
+            for (NSString *word in words)
+                if ([lower rangeOfString:word].location != NSNotFound) { match = YES; break; }
+            if (!match) continue;
+            NSInteger number = 0;
+            if (type[0] == '@') {
+                id value = object_getIvar(object, list[i]);
+                number = ltPositiveNumber(value);
+                if (!number && value && value != object)
+                    number = ltInboxStreakCount(value, depth + 1, seen);
+            } else if (strchr("qQiIlL", type[0])) {
+                ptrdiff_t offset = ivar_getOffset(list[i]);
+                const uint8_t *bytes = (__bridge const void *)object;
+                if (type[0] == 'i') number = ltPositiveNumber(@(*(const int *)(bytes + offset)));
+                else if (type[0] == 'I') number = ltPositiveNumber(@(*(const unsigned int *)(bytes + offset)));
+                else if (type[0] == 'q') number = ltPositiveNumber(@(*(const long long *)(bytes + offset)));
+                else number = ltPositiveNumber(@(*(const unsigned long long *)(bytes + offset)));
+            }
+            if (number) { free(list); return number; }
+        }
+        free(list);
+        cls = class_getSuperclass(cls);
+    }
+    return 0;
+}
+
+static BOOL ltHarvestLite(id chat, NSString *identifier, NSString *title, NSString *peer,
+                          NSMutableDictionary *entries, NSString *account, NSTimeInterval now) {
+    if (!chat || !identifier.length || !account.length || !entries) return NO;
+    NSDictionary *locks = [NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey];
+    if (LTNeedsChatLock(locks, identifier)) return NO;
+    NSDictionary *old = entries[identifier];
+    NSTimeInterval end = [old[@"end"] doubleValue];
+    NSTimeInterval start = [old[@"start"] doubleValue];
+    if (!(end > now) || end > now + 86400 || !(start > 0) || start >= end) {
+        end = now + 86400;
+        start = now;
+    }
+    if (!title.length) title = old[@"title"] ?: LTTitle(@"Чат без названия", @"Untitled chat");
+    if (!peer) peer = old[@"peer"] ?: @"";
+    NSDictionary *row = @{@"title": [title copy], @"chat": [identifier copy], @"end": @(end),
+                          @"peer": [peer copy], @"start": @(start)};
+    if ([old isEqual:row]) return NO;
+    entries[identifier] = row;
+    return YES;
+}
+
 static BOOL ltHarvestModel(id model, NSString *chat, NSString *title, NSString *peer,
                            NSMutableDictionary *entries, NSString *account, NSTimeInterval now) {
     if (!model || !chat.length || !account.length || !entries) return NO;
@@ -173,19 +325,20 @@ static BOOL ltHarvestChat(id chat, NSMutableDictionary *entries, NSString *accou
     if (!chat) return NO;
     NSString *identifier = ltStreakChatID(chat);
     if (!identifier.length) return NO;
-    id model = ltFindStreakModel(chat, 0, [NSMutableSet set]);
-    if (!model) return NO;
     id peerUser = ltStreakPeerUser(chat);
     NSString *peer = ltStreakPeer(chat);
     NSString *title = ltStreakTitle(chat, peerUser, entries[identifier][@"title"]);
-    return ltHarvestModel(model, identifier, title, peer, entries, account, now);
+    id model = ltFindStreakModel(chat, 0, [NSMutableSet set]);
+    if (model && ltHarvestModel(model, identifier, title, peer, entries, account, now)) return YES;
+    // Inbox rows carry only the streak counter (no endAtTime/validityPeriod),
+    // so keep a synthetic 24 h window until a real chat model is available.
+    NSInteger count = ltInboxStreakCount(chat, 0, [NSMutableSet set]);
+    if (count > 0) return ltHarvestLite(chat, identifier, title, peer, entries, account, now);
+    return NO;
 }
 
-void LTStreakScanInbox(void) {
+static void harvestInbox(void) {
     if (!NSThread.isMainThread || !tracking()) return;
-    CFAbsoluteTime stamp = CFAbsoluteTimeGetCurrent();
-    if (stamp - lastInboxScan < 3) return;
-    lastInboxScan = stamp;
     NSString *account = LTStreakAccount();
     id section = streakSection;
     if (!account.length || !section) return;
@@ -202,6 +355,18 @@ void LTStreakScanInbox(void) {
     if (dirty) LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
 }
 
+void LTStreakScanInbox(void) {
+    lastInboxScan = CFAbsoluteTimeGetCurrent();
+    harvestInbox();
+}
+
+static void scanInboxThrottled(void) {
+    CFAbsoluteTime stamp = CFAbsoluteTimeGetCurrent();
+    if (stamp - lastInboxScan < 1) return;
+    lastInboxScan = stamp;
+    harvestInbox();
+}
+
 static void ltHarvestPage(UIViewController *page) {
     if (!NSThread.isMainThread || !tracking() || !page) return;
     NSString *account = LTStreakAccount();
@@ -209,13 +374,14 @@ static void ltHarvestPage(UIViewController *page) {
     id conversation = LTObject(page, @"conversation");
     NSString *chat = LTChatID(page) ?: ltStreakString(LTObject(conversation, @"conversationID"));
     if (!chat.length) return;
-    id model = ltFindStreakModel(page, 0, [NSMutableSet set]);
-    if (!model) return;
     NSMutableDictionary *entries = LTStreakEntries(account);
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     NSString *peer = directPeer(page, account, chat) ?: ltStreakPeer(conversation);
     NSString *title = ltStreakTitle(conversation, ltStreakPeerUser(conversation), entries[chat][@"title"]);
-    BOOL dirty = ltHarvestModel(model, chat, title, peer, entries, account, now);
+    id model = ltFindStreakModel(page, 0, [NSMutableSet set]);
+    BOOL dirty = model ? ltHarvestModel(model, chat, title, peer, entries, account, now) : NO;
+    if (!dirty && ltInboxStreakCount(page, 0, [NSMutableSet set]) > 0)
+        dirty = ltHarvestLite(page, chat, title, peer, entries, account, now);
     currentPage = page;
     currentModel = model;
     if (dirty) LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
@@ -396,6 +562,21 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
         NSTimeInterval end = valid ? LTStreakDeadline(model, now, &scheduled) : 0;
         if (scheduled) end = LTStreakTime(model, @"endAtTime");
         if (!end || LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat)) {
+            BOOL locked = LTNeedsChatLock([NSUserDefaults.standardUserDefaults dictionaryForKey:LTChatKey], chat);
+            if (!locked && page && ltInboxStreakCount(page, 0, [NSMutableSet set]) > 0) {
+                // Keep the inbox-only row instead of deleting it when the chat
+                // opens without an eligible endAtTime model.
+                NSString *peer = directPeer(page, account, chat) ?: entries[chat][@"peer"];
+                id contact = peer.length ? LTObject(LTObject(page, @"conversation"), @"peerUser") : nil;
+                NSString *handle = LTAuthorHandle(contact);
+                NSString *title = handle.length ? [@"@" stringByAppendingString:handle] :
+                                  (LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
+                                   page.navigationItem.title ?: page.title ?: entries[chat][@"title"]);
+                if (ltHarvestLite(page, chat, title, peer, entries, account, now))
+                    LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
+                refreshReminders();
+                return;
+            }
             if (entries[chat]) {
                 [entries removeObjectForKey:chat];
                 LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
@@ -507,7 +688,8 @@ void LTInstallStreak(void) {
         streakSection = owner;
         LTStreakScanInbox();
     });
-    LTAfter(@"TTKInboxWidgetViewController", @"viewDidLayoutSubviews", ^(id owner) { LTStreakScanInbox(); });
+    for (NSString *event in @[@"viewDidLayoutSubviews", @"viewDidAppear"])
+        LTAfter(@"TTKInboxWidgetViewController", event, ^(id owner) { scanInboxThrottled(); });
     for (NSString *name in @[@"AWEIMChatRoomViewController", @"AWEIMChatRoomV2ViewController",
                              @"AWEIMChatRoomBaseViewController"]) {
         LTAfter(name, @"viewDidLayoutSubviews", ^(id owner) {

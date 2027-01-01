@@ -145,6 +145,106 @@ static void suppressMediaBadge(UILabel *label) {
     }
 }
 
+static char pillKey;
+
+static BOOL LTInfoPillText(NSString *value) {
+    if (!value.length) return NO;
+    NSString *text = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (text.length < 3 || text.length > 160) return NO;
+    NSString *lower = text.lowercaseString;
+    static NSSet<NSString *> *categories;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        categories = [NSSet setWithArray:@[@"movie", @"film", @"tv show", @"tv", @"show", @"series", @"episode",
+            @"clip", @"video", @"music", @"song", @"sound", @"audio", @"podcast", @"book", @"game", @"place",
+            @"location", @"shop", @"product", @"brand", @"event", @"sport", @"recipe", @"actor", @"creator",
+            @"animation", @"anime", @"trailer", @"comedy", @"drama", @"кино", @"фильм", @"сериал", @"шоу",
+            @"тв", @"эпизод", @"клип", @"видео", @"музыка", @"песня", @"звук", @"подкаст", @"книга", @"игра",
+            @"место", @"товар", @"магазин", @"событие", @"спорт", @"рецепт", @"актёр", @"актер", @"трейлер"]];
+    });
+    if ([categories containsObject:lower]) return YES;
+    NSRange separator = {NSNotFound, 0};
+    for (NSString *mark in @[@"·", @"•", @"・", @" | "]) {
+        NSRange range = [text rangeOfString:mark];
+        if (range.location != NSNotFound && (separator.location == NSNotFound || range.location < separator.location))
+            separator = range;
+    }
+    if (separator.location == NSNotFound) return NO;
+    NSString *prefix = [[text substringToIndex:separator.location]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString;
+    return [categories containsObject:prefix];
+}
+
+static BOOL LTInfoPillContainer(UIView *view, UILabel *label) {
+    if (![view isKindOfClass:UIView.class] || ![label isDescendantOfView:view]) return NO;
+    if ([view isKindOfClass:UICollectionViewCell.class] || [view isKindOfClass:UITableViewCell.class] ||
+        [view isKindOfClass:UIScrollView.class] || [view isKindOfClass:UIWindow.class] ||
+        [view isKindOfClass:UITextView.class]) return NO;
+    CGRect bounds = view.bounds;
+    if (bounds.size.height <= 0 || bounds.size.height > 64 || bounds.size.width <= 0 || bounds.size.width > 460) return NO;
+    if (view.subviews.count > 8) return NO;
+    BOOL pill = view.layer.cornerRadius > 0 || [view isKindOfClass:UIVisualEffectView.class];
+    if (!pill && view.backgroundColor && CGColorGetAlpha(view.backgroundColor.CGColor) > 0.02) pill = YES;
+    if (!pill) {
+        NSMutableArray<UIView *> *queue = [view.subviews mutableCopy];
+        NSUInteger scanned = 0;
+        while (queue.count && scanned++ < 20) {
+            UIView *node = queue.firstObject;
+            [queue removeObjectAtIndex:0];
+            if ([node isKindOfClass:UIVisualEffectView.class]) { pill = YES; break; }
+            if (node.subviews.count < 8) [queue addObjectsFromArray:node.subviews];
+        }
+    }
+    if (!pill) return NO;
+    NSMutableArray<UIView *> *pending = [view.subviews mutableCopy];
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 30) {
+        UIView *node = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        if (node != label && [node isKindOfClass:UILabel.class]) {
+            UILabel *other = (UILabel *)node;
+            NSString *text = [other.text.length ? other.text : other.attributedText.string
+                stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (text.length && !LTInfoPillText(text)) return NO;
+        }
+        if (node != label && ([node isKindOfClass:UITextView.class] ||
+            ([node isKindOfClass:UIControl.class] && node != view && ![node isDescendantOfView:label]))) {
+            // A control that wraps the label is the pill itself; a separate
+            // control inside the wrapper means this is a real action row.
+            if (![node isKindOfClass:UIControl.class] || ![label isDescendantOfView:node]) return NO;
+        }
+        [pending addObjectsFromArray:node.subviews];
+    }
+    return YES;
+}
+
+static void suppressInfoPill(UILabel *label) {
+    if (!NSThread.isMainThread || ![label isKindOfClass:UILabel.class]) return;
+    NSString *text = label.text.length ? label.text : label.attributedText.string;
+    LTBadgeState *state = objc_getAssociatedObject(label, &pillKey);
+    if (!LTInfoPillText(text)) {
+        if (state) {
+            [state restore];
+            objc_setAssociatedObject(label, &pillKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    UIView *container = nil;
+    if (label.layer.cornerRadius > 0 || (label.backgroundColor &&
+        CGColorGetAlpha(label.backgroundColor.CGColor) > 0.02)) container = label;
+    UIView *cursor = container ? nil : label.superview;
+    for (int depth = 0; depth < 4 && cursor; depth++, cursor = cursor.superview) {
+        if (LTInfoPillContainer(cursor, label)) { container = cursor; break; }
+    }
+    if (!container || container.hidden) return;
+    if (!state) {
+        state = [LTBadgeState new];
+        objc_setAssociatedObject(label, &pillKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [state remember:container];
+    container.hidden = YES;
+}
+
 static void stretchDescription(UIView *root) {
     if (![root isKindOfClass:UIView.class] || !root.window) return;
     NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
@@ -236,12 +336,20 @@ void LTInstallCaptionLabels(void) {
             class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UILabel *label, id value) {
                 ((void (*)(id, SEL, id))prior)(label, sel, value);
                 suppressMediaBadge(label);
+                suppressInfoPill(label);
                 NSString *text = [value isKindOfClass:NSString.class] ? value :
                     ([value isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)value string] : nil);
-                if (LTStateMediaBadge(text)) dispatch_async(dispatch_get_main_queue(), ^{ suppressMediaBadge(label); });
+                if (LTStateMediaBadge(text) || LTInfoPillText(text))
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        suppressMediaBadge(label);
+                        suppressInfoPill(label);
+                    });
             }), method_getTypeEncoding(method));
         }
         break;
     }
-    LTAfter(@"UILabel", @"didMoveToWindow", ^(id label) { suppressMediaBadge(label); });
+    LTAfter(@"UILabel", @"didMoveToWindow", ^(id label) {
+        suppressMediaBadge(label);
+        suppressInfoPill(label);
+    });
 }

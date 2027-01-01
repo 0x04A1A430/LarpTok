@@ -62,17 +62,25 @@ static inline BOOL LTNeedsTranslateButton(id cell, BOOL audio) {
 }
 
 static inline BOOL LTInstallTranslateButton(Class cls, NSUserDefaults *prefs, BOOL audio) {
-    SEL sel = NSSelectorFromString(audio ? @"shouldShowAudioTranslateButton" : @"shouldShowTranslateButton");
-    Method method = LTMethod(cls, sel, "B16@0:8");
-    if (!method || !LTMethod(cls, NSSelectorFromString(@"didTapTranslateButton"), "v16@0:8")) return NO;
-    IMP prior = method_getImplementation(method);
-    class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(id cell) {
-        _Bool native = ((_Bool(*)(id,SEL))prior)(cell, sel);
-        if (![prefs boolForKey:@"larptok.comments.translate"]) return native;
-        // The custom button handles translation; hide TikTok's duplicate.
-        return 0;
-    }), method_getTypeEncoding(method));
-    return YES;
+    NSArray<NSString *> *selectors = audio ? @[@"shouldShowAudioTranslateButton"] :
+        @[@"shouldShowTranslateButton", @"shouldShowTranslateNewLineButton"];
+    BOOL any = NO;
+    for (NSString *name in selectors) {
+        SEL sel = NSSelectorFromString(name);
+        Method method = LTMethod(cls, sel, "B16@0:8");
+        if (!method) continue;
+        if (!LTMethod(cls, NSSelectorFromString(@"didTapTranslateButton"), "v16@0:8") &&
+            ![name isEqual:@"shouldShowTranslateNewLineButton"]) continue;
+        IMP prior = method_getImplementation(method);
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(id cell) {
+            _Bool native = ((_Bool(*)(id,SEL))prior)(cell, sel);
+            if (![prefs boolForKey:@"larptok.comments.translate"]) return native;
+            // The custom button handles translation; hide every TikTok duplicate.
+            return 0;
+        }), method_getTypeEncoding(method));
+        any = YES;
+    }
+    return any;
 }
 
 #if TARGET_OS_IOS
