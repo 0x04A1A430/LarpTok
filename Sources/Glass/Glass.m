@@ -151,8 +151,6 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @property(nonatomic, strong) UIVisualEffectView *fade;
 @property(nonatomic) CGFloat fadeStrength;
 @property(nonatomic, strong) UIVisualEffectView *surface;
-@property(nonatomic, strong) UIView *backdrop;
-@property(nonatomic) CFTimeInterval fillTime;
 @property(nonatomic, strong) UIView *highlight;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *frames;
 @property(nonatomic, strong) NSMapTable<UIView *, NSValue *> *placed;
@@ -174,25 +172,6 @@ static BOOL configureCapsuleCorners(UIVisualEffectView *view) {
 @property(nonatomic, weak) UIPanGestureRecognizer *scrollPan;
 - (void)setScrollPan:(UIPanGestureRecognizer *)pan forBar:(UITabBar *)bar;
 @end
-
-static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
-    if (![window isKindOfClass:UIWindow.class] || CGRectIsEmpty(window.bounds)) return nil;
-    CGFloat sampleY = fmax(0, CGRectGetMinY(barFrame) - 8);
-    if (sampleY >= CGRectGetMaxY(window.bounds)) return nil;
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-    format.scale = 1;
-    format.opaque = YES;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(2, 1) format:format];
-    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        CGContextRef context = ctx.CGContext;
-        CGContextSaveGState(context);
-        CGContextScaleCTM(context, 2.0 / window.bounds.size.width, 1.0);
-        CGContextTranslateCTM(context, 0, -sampleY);
-        [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:NO];
-        CGContextRestoreGState(context);
-    }];
-    return image;
-}
 
 @implementation LTGlassState
 + (void)feedPan:(UIPanGestureRecognizer *)pan {
@@ -252,11 +231,6 @@ static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
         _appliedTint = style.tint;
         [self updateColors];
         [_surface.contentView addSubview:_highlight];
-        _backdrop = [UIView new];
-        _backdrop.userInteractionEnabled = NO;
-        _backdrop.accessibilityElementsHidden = YES;
-        _backdrop.layer.contentsGravity = kCAGravityResize;
-        _backdrop.layer.masksToBounds = YES;
     }
     return self;
 }
@@ -369,7 +343,7 @@ static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
 
 - (void)stripBackdropTree:(UIView *)view {
     for (UIView *child in view.subviews.copy) {
-        if (child == self.surface || child == self.fade || child == self.highlight || child == self.backdrop) continue;
+        if (child == self.surface || child == self.fade || child == self.highlight) continue;
         if ([child isKindOfClass:UIControl.class] || [child isKindOfClass:UILabel.class] ||
             [child isKindOfClass:UIImageView.class]) continue;
         if ([self holdsVisibleButton:child]) {
@@ -408,7 +382,6 @@ static UIImage *sampleBarColors(UIWindow *window, CGRect barFrame) {
     self.busy = YES;
     [self cancelPending];
     [self.fade removeFromSuperview];
-    [self.backdrop removeFromSuperview];
     [self.surface removeFromSuperview];
     for (UIView *view in self.hidden) if (view.hidden) view.hidden = NO;
     for (UIView *view in self.frames) {
@@ -511,7 +484,6 @@ static void layoutGlass(UITabBar *bar) {
         state.visible = @[];
         state.selected = -1;
         [state.fade removeFromSuperview];
-        [state.backdrop removeFromSuperview];
         [state.surface removeFromSuperview];
         if (floating) [state clearChrome:bar];
         state.busy = NO;
@@ -548,26 +520,10 @@ static void layoutGlass(UITabBar *bar) {
         g = LTScrollingBar(g, (int)buttons.count);
     }
     [state clearChrome:bar];
-    if (!state.backdrop.superview) [bar insertSubview:state.backdrop atIndex:0];
-    state.backdrop.frame = bar.bounds;
-    if (!state.surface.superview) [bar insertSubview:state.surface atIndex:1];
+    if (!state.surface.superview) [bar insertSubview:state.surface atIndex:0];
+    [state layoutFade:bar];
     CGRect capsule = CGRectMake(g.left, g.top, g.width, g.height);
     if (needsFrame(state.surface, capsule)) state.surface.frame = capsule;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (!state.backdrop.layer.contents || now - state.fillTime > 0.4) {
-        state.fillTime = now;
-        UIWindow *window = bar.window;
-        CGRect barFrame = [bar convertRect:bar.bounds toView:window];
-        __weak LTGlassState *weakState = state;
-        // Snapshot after layout completes; rendering the hierarchy inside
-        // layoutSubviews re-enters the bar layout and can deadlock/crash.
-        dispatch_async(dispatch_get_main_queue(), ^{
-            LTGlassState *strong = weakState;
-            if (!strong.backdrop.superview) return;
-            UIImage *colors = sampleBarColors(window, barFrame);
-            if (colors) strong.backdrop.layer.contents = (__bridge id)colors.CGImage;
-        });
-    }
     if (state.capsuleCorners) {
         if (state.surface.layer.cornerRadius != 0) state.surface.layer.cornerRadius = 0;
     } else if (state.surface.layer.cornerRadius != g.height / 2) {
