@@ -101,42 +101,79 @@ static NSInteger lastPasteboardStamp = -1;
 static NSString *lastPasteboardURL;
 
 static void replaceShortLink(UIPasteboard *board, NSString *url, NSString *itemID, BOOL embed, NSInteger stamp) {
-    LTShortLinkResolve(url, ^(NSString *resolved) {
-        if (![resolved isKindOfClass:NSString.class] || [resolved isEqual:url] || !LTShortLinkValid(resolved)) return;
-        if (board.changeCount != stamp) return;
-        NSString *current = board.string ?: board.URL.absoluteString;
-        if (![current isEqual:url]) return;
-        writingShortLink = YES;
-        if (embed && [itemID isKindOfClass:NSString.class] && itemID.length) {
-            NSDictionary *item = LTShortLinkPlayerItem(resolved, url, itemID);
-            if (item) {
-                board.items = @[item];
-                LTRecord(@"media.embedCopied", 1);
-                writingShortLink = NO;
-                return;
-            }
+    // The caller may switch apps right after copying. Keep the replacement
+    // request alive long enough to update the clipboard before suspension.
+    __block UIBackgroundTaskIdentifier background = UIBackgroundTaskInvalid;
+    __block BOOL finished = NO;
+    void (^endBackground)(void) = ^{
+        if (finished) return;
+        finished = YES;
+        if (background != UIBackgroundTaskInvalid) {
+            [UIApplication.sharedApplication endBackgroundTask:background];
+            background = UIBackgroundTaskInvalid;
         }
-        board.string = resolved;
-        writingShortLink = NO;
+    };
+    if (UIApplication.sharedApplication) {
+        background = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LarpTok.ShortLink"
+            expirationHandler:^{ endBackground(); }];
+    }
+    LTShortLinkResolve(url, ^(NSString *resolved) {
+        @try {
+            if ([resolved isKindOfClass:NSString.class] && ![resolved isEqual:url] &&
+                LTShortLinkValid(resolved) && board.changeCount == stamp) {
+                writingShortLink = YES;
+                if (embed && [itemID isKindOfClass:NSString.class] && itemID.length) {
+                    NSDictionary *item = LTShortLinkPlayerItem(resolved, url, itemID);
+                    if (item) {
+                        board.items = @[item];
+                        LTRecord(@"media.embedCopied", 1);
+                        return;
+                    }
+                }
+                board.string = resolved;
+            }
+        } @finally {
+            writingShortLink = NO;
+            endBackground();
+        }
     });
 }
 
-// Called after TikTok or our own code writes the pasteboard. Only the exact
-// clipboard value written by that operation is replaced; later user copies win.
+// Called after TikTok or our own code writes the pasteboard. Only the
+// clipboard value from that exact write is replaced; later user copies win.
 static void offerShortLink(NSString *url, NSInteger stamp) {
     if (writingShortLink || !LTShortLinkEligible(url) || LTShortLinkValid(url)) return;
     UIPasteboard *board = UIPasteboard.generalPasteboard;
+    if (board.changeCount != stamp) return;
     if (lastPasteboardStamp == stamp && [lastPasteboardURL isEqual:url]) return;
     lastPasteboardStamp = stamp;
     lastPasteboardURL = [url copy];
     replaceShortLink(board, url, nil, NO, stamp);
 }
 
+static void capturePasteboard(UIPasteboard *board) {
+    if (![board isKindOfClass:UIPasteboard.class] || board != UIPasteboard.generalPasteboard) return;
+    if (writingShortLink) return;
+    NSInteger stamp = board.changeCount;
+    NSString *raw = board.string;
+    if (!raw.length) raw = board.URL.absoluteString;
+    NSString *url = LTShortLinkCandidate(raw);
+    if (!url.length) return;
+    if (NSThread.isMainThread) {
+        offerShortLink(url, stamp);
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{ offerShortLink(url, stamp); });
+    }
+}
+
 static void installPasteboardHook(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         Class cls = UIPasteboard.class;
-        NSArray<NSString *> *selectors = @[@"setString:", @"setURL:", @"setItems:", @"setItems:options:"];
+        NSArray<NSString *> *selectors = @[
+            @"setString:", @"setURL:", @"setStrings:", @"setURLs:", @"setItems:",
+            @"setItems:options:", @"setValue:forPasteboardType:", @"setData:forPasteboardType:", @"addItems:"
+        ];
         for (NSString *name in selectors) {
             SEL sel = NSSelectorFromString(name);
             Method method = class_getInstanceMethod(cls, sel);
@@ -146,25 +183,46 @@ static void installPasteboardHook(void) {
             if ([name isEqual:@"setString:"]) {
                 class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSString *value) {
                     original(board, sel, value);
-                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string, board.changeCount);
+                    capturePasteboard(board);
                 }), types);
             } else if ([name isEqual:@"setURL:"]) {
                 class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSURL *value) {
                     original(board, sel, value);
-                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string ?: board.URL.absoluteString, board.changeCount);
+                    capturePasteboard(board);
+                }), types);
+            } else if ([name isEqual:@"setStrings:"] || [name isEqual:@"setURLs:"]) {
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSArray *values) {
+                    original(board, sel, values);
+                    capturePasteboard(board);
                 }), types);
             } else if ([name isEqual:@"setItems:"]) {
                 class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSArray *items) {
                     original(board, sel, items);
-                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string ?: board.URL.absoluteString, board.changeCount);
+                    capturePasteboard(board);
                 }), types);
-            } else {
+            } else if ([name isEqual:@"setItems:options:"]) {
                 class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSArray *items, NSDictionary *options) {
                     original(board, sel, items, options);
-                    if (!writingShortLink && NSThread.isMainThread) offerShortLink(board.string ?: board.URL.absoluteString, board.changeCount);
+                    capturePasteboard(board);
+                }), types);
+            } else if ([name isEqual:@"addItems:"]) {
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, NSArray *items) {
+                    original(board, sel, items);
+                    capturePasteboard(board);
+                }), types);
+            } else {
+                // setValue:forPasteboardType: and setData:forPasteboardType:.
+                class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIPasteboard *board, id value, NSString *type) {
+                    original(board, sel, value, type);
+                    capturePasteboard(board);
                 }), types);
             }
         }
+        [NSNotificationCenter.defaultCenter addObserverForName:UIPasteboardChangedNotification object:nil
+            queue:nil usingBlock:^(NSNotification *note) {
+                id board = note.object;
+                capturePasteboard([board isKindOfClass:UIPasteboard.class] ? board : UIPasteboard.generalPasteboard);
+            }];
     });
 }
 
@@ -186,5 +244,7 @@ void LTShortLinkCopy(NSString *url, NSString *itemID, BOOL embed) {
     writingShortLink = YES;
     board.string = url;
     writingShortLink = NO;
+    lastPasteboardStamp = board.changeCount;
+    lastPasteboardURL = [url copy];
     replaceShortLink(board, url, itemID, embed, board.changeCount);
 }

@@ -38,6 +38,7 @@ extern void LTInstallComments(void);
 extern void LTInstallStories(void);
 extern void LTInstallDisplay(void);
 extern void LTInstallUpdates(void);
+extern void LTInstallShortLinkPasteboard(void);
 extern void LTInstallStreak(void);
 extern void LTInstallChatOptions(void);
 extern void LTInstallChatLocks(void);
@@ -302,6 +303,7 @@ extern void LTStartVault(void);
 
 static void LTLaunchModAuthorized(void) {
     LTInstallDiagnostics();
+    LTInstallShortLinkPasteboard();
     LTInstallAppLock();
     LTInstallFeed();
     LTInstallUpdates();

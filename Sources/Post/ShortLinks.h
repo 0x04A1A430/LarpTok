@@ -20,6 +20,13 @@ static inline BOOL LTShortLinkEligible(NSString *url) {
         [low rangeOfString:@".mp4"].location != NSNotFound;
 }
 
+// Clipboard writes can carry surrounding whitespace on some share paths.
+static inline NSString *LTShortLinkCandidate(NSString *raw) {
+    if (![raw isKindOfClass:NSString.class] || !raw.length) return nil;
+    NSString *trimmed = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return LTShortLinkEligible(trimmed) ? trimmed : nil;
+}
+
 static inline NSURLRequest *LTShortLinkRequest(NSString *url) {
     if (!LTShortLinkEligible(url)) return nil;
     NSURL *endpoint = [NSURL URLWithString:@"https://rx.lastly.asia/api/v1/shortlink"];

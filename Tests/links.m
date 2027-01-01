@@ -111,6 +111,10 @@ int main(void) {
             @"https://v16.tiktokv.com/other.mp3"]) {
             assert(!LTShortLinkEligible(invalid));
         }
+        assert([LTShortLinkCandidate(@"  https://vm.tiktok.com/ZMabcdef/\n") isEqual:@"https://vm.tiktok.com/ZMabcdef/"]);
+        assert(!LTShortLinkCandidate(@"prefix https://vm.tiktok.com/ZMabcdef/"));
+        assert(!LTShortLinkCandidate(@"https://example.com/video/1"));
+        assert(!LTShortLinkCandidate(nil));
         assert(!LTShortLinkEligible(nil));
         assert(!LTShortLinkEligible([@"https://www.tiktok.com/@a/video/1"
             stringByPaddingToLength:4097 withString:@"x" startingAtIndex:0]));
