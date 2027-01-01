@@ -1,6 +1,7 @@
 #import "../Runtime.h"
 #import "FontRuns.h"
 #import <CoreText/CoreText.h>
+#include <stdlib.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *const fontKey = @"larptok.font.file";
@@ -176,19 +177,26 @@ static UIFont *replacement(NSString *name, UIFont *font) {
     if ([face containsString:@"emoji"] || [face containsString:@"icon"] ||
         [face containsString:@"symbol"] || [face containsString:@"dingbat"]) return nil;
     UIFont *custom = [UIFont fontWithName:name size:font.pointSize];
+    if (!custom) return nil;
     UIFontDescriptorSymbolicTraits traits = font.fontDescriptor.symbolicTraits &
         (UIFontDescriptorTraitBold | UIFontDescriptorTraitItalic);
-    if (!custom || !traits) return custom;
+    if (!traits) return custom;
     UIFontDescriptor *styled = [custom.fontDescriptor fontDescriptorWithSymbolicTraits:traits];
     UIFont *variant = styled ? [UIFont fontWithDescriptor:styled size:font.pointSize] : nil;
-    // Keep emphasis even when an imported face has no matching variant.
-    return (variant.fontDescriptor.symbolicTraits & traits) == traits ? variant : nil;
+    // A custom family often has only a regular face. Keep the custom font
+    // for bold/italic text instead of silently falling back to system type.
+    return variant && (variant.fontDescriptor.symbolicTraits & traits) == traits ? variant : custom;
 }
+
+static NSMutableSet<NSString *> *labelClasses;
 
 static BOOL installLabel(Class cls, NSString *name) {
     // YYLabel and TikTok's composite views are not UILabel subclasses. Some
     // expose only a font (user names), others only rich text (folding captions).
     if (![cls isSubclassOfClass:UIView.class]) return NO;
+    if (!labelClasses) labelClasses = [NSMutableSet set];
+    NSString *key = [NSString stringWithFormat:@"%p", cls];
+    if ([labelClasses containsObject:key]) return NO;
     SEL plain = @selector(setFont:), rich = @selector(setAttributedText:);
     Method fontMethod = LTMethod(cls, plain, "v24@0:8@16");
     Method textMethod = LTMethod(cls, rich, "v24@0:8@16");
@@ -208,7 +216,101 @@ static BOOL installLabel(Class cls, NSString *name) {
             setRich(label, rich, text);
         }), method_getTypeEncoding(textMethod));
     }
-    return fontMethod || textMethod;
+    if (fontMethod || textMethod) {
+        [labelClasses addObject:key];
+        return YES;
+    }
+    return NO;
+}
+
+// Convert fonts created directly through UIKit factories too. This catches
+// CATextLayer, CoreText, SwiftUI-backed labels and custom views that never
+// pass through a UILabel setter.
+static BOOL installSystemFontFactories(NSString *name) {
+    Class owner = object_getClass(UIFont.class);
+    BOOL installed = NO;
+    for (NSString *selectorName in @[@"systemFontOfSize:", @"boldSystemFontOfSize:",
+                                     @"italicSystemFontOfSize:"]) {
+        SEL sel = NSSelectorFromString(selectorName);
+        Method method = LTMethod(owner, sel, "@24@0:8d16");
+        if (!method) continue;
+        UIFont *(*original)(id, SEL, CGFloat) = (void *)method_getImplementation(method);
+        class_replaceMethod(owner, sel, imp_implementationWithBlock(^id(id cls, CGFloat size) {
+            UIFont *font = original(cls, sel, size);
+            return replacement(name, font) ?: font;
+        }), method_getTypeEncoding(method));
+        installed = YES;
+    }
+    for (NSString *selectorName in @[@"systemFontOfSize:weight:",
+                                     @"monospacedSystemFontOfSize:weight:",
+                                     @"monospacedDigitSystemFontOfSize:weight:"]) {
+        SEL sel = NSSelectorFromString(selectorName);
+        Method method = LTMethod(owner, sel, "@32@0:8d16d24");
+        if (!method) continue;
+        UIFont *(*original)(id, SEL, CGFloat, CGFloat) = (void *)method_getImplementation(method);
+        class_replaceMethod(owner, sel, imp_implementationWithBlock(^id(id cls, CGFloat size, CGFloat weight) {
+            UIFont *font = original(cls, sel, size, weight);
+            return replacement(name, font) ?: font;
+        }), method_getTypeEncoding(method));
+        installed = YES;
+    }
+    SEL preferred = NSSelectorFromString(@"preferredFontForTextStyle:");
+    Method pref = LTMethod(owner, preferred, "@24@0:8@16");
+    if (pref) {
+        UIFont *(*original)(id, SEL, id) = (void *)method_getImplementation(pref);
+        class_replaceMethod(owner, preferred, imp_implementationWithBlock(^id(id cls, id style) {
+            UIFont *font = original(cls, preferred, style);
+            return replacement(name, font) ?: font;
+        }), method_getTypeEncoding(pref));
+        installed = YES;
+    }
+    SEL descriptorFont = @selector(fontWithDescriptor:size:);
+    Method descriptorMethod = LTMethod(owner, descriptorFont, "@32@0:8@16d24");
+    if (descriptorMethod) {
+        UIFont *(*original)(id, SEL, UIFontDescriptor *, CGFloat) = (void *)method_getImplementation(descriptorMethod);
+        class_replaceMethod(owner, descriptorFont, imp_implementationWithBlock(^id(id cls, UIFontDescriptor *descriptor, CGFloat size) {
+            UIFont *font = original(cls, descriptorFont, descriptor, size);
+            if ([font isKindOfClass:UIFont.class] && [font.fontName isEqual:name]) return font;
+            return replacement(name, font) ?: font;
+        }), method_getTypeEncoding(descriptorMethod));
+        installed = YES;
+    }
+    Class metrics = NSClassFromString(@"UIFontMetrics");
+    if (metrics) {
+        SEL scaled = NSSelectorFromString(@"scaledFontForFont:");
+        Method scaledMethod = LTMethod(metrics, scaled, "@24@0:8@16");
+        if (scaledMethod) {
+            UIFont *(*original)(id, SEL, UIFont *) = (void *)method_getImplementation(scaledMethod);
+            class_replaceMethod(metrics, scaled, imp_implementationWithBlock(^id(id metricsObject, UIFont *font) {
+                UIFont *result = original(metricsObject, scaled, font);
+                return replacement(name, result) ?: result;
+            }), method_getTypeEncoding(scaledMethod));
+            installed = YES;
+        }
+    }
+    return installed;
+}
+
+static void scanLabelClasses(NSString *name) {
+    int total = objc_getClassList(NULL, 0);
+    if (total <= 0 || total > 200000) return;
+    Class *classes = (Class *)malloc((size_t)total * sizeof(Class));
+    if (!classes) return;
+    total = objc_getClassList(classes, total);
+    NSUInteger scanned = 0;
+    for (int i = 0; i < total && scanned < 1200; i++) {
+        Class cls = classes[i];
+        const char *raw = class_getName(cls);
+        if (!raw) continue;
+        NSString *className = [NSString stringWithUTF8String:raw] ?: @"";
+        NSString *lower = className.lowercaseString;
+        if (![lower containsString:@"label"] && ![lower containsString:@"text"] &&
+            ![lower containsString:@"caption"] && ![lower containsString:@"title"]) continue;
+        if (![cls isSubclassOfClass:UIView.class]) continue;
+        scanned++;
+        installLabel(cls, name);
+    }
+    free(classes);
 }
 
 void LTInstallFont(void) {
@@ -241,18 +343,24 @@ void LTInstallFont(void) {
     BOOL installed = LTInstallFontFactories(UIFont.class, descriptor, ^id(id original) {
         return replacement(name, original) ?: original;
     });
+    installed |= installSystemFontFactories(name);
     for (NSString *label in @[@"AWEUserNameLabel", @"AWEPlayInteractionDescriptionLabel", @"AWEFoldingLabel",
                               @"AWEPlayInteractionDescriptionTailLabel", @"TTKFeedDragCleanModeCaptionLabel",
                               @"TTKDetailCollectionDescriptionLabel", @"TTKMediaSubtitleLabel", @"TTKDanmakuLabel",
                               @"TTKPhotoModeBackdropLabel", @"TTKCommentTagLabel", @"TTKMusicCycleLoopLabel",
                               @"TTKBioSignatureLabel", @"AWEUserProfilePrivacyLabel", @"TTKUserSuggestionReasonLabel",
                               @"TTKProfileViewsUserCardActivityLabel", @"AWEIMOrgAccountLabel", @"TTKSearchLabel",
-                              @"TTKMutualConnectionLabel", @"TUXLabel"]) {
+                              @"TTKMutualConnectionLabel", @"TUXLabel", @"YYLabel"]) {
         if (installLabel(NSClassFromString(label), name)) installed = YES;
     }
     // Cover screens TikTok renders with plain UIKit text classes.
     for (Class cls in @[UILabel.class, UITextView.class, UITextField.class, UIButton.class]) {
         if (installLabel(cls, name)) installed = YES;
+    }
+    scanLabelClasses(name);
+    for (NSNumber *delay in @[@0.8, @2.5]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+            dispatch_get_main_queue(), ^{ scanLabelClasses(name); });
     }
     if (!installed) LTRecord(@"font", -1);
 }
