@@ -29,7 +29,7 @@ static BOOL redHeart(UIImage *image) {
         if (p[3] >= 96) ++visible;
         if (LTHeartPixel(p[0], p[1], p[2], p[3])) ++red;
     }
-    BOOL result = red >= 4 && red * 4 >= visible * 3;
+    BOOL result = red >= 3 && red * 2 >= visible;
     objc_setAssociatedObject(image, &redKey, @(result), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return result;
 }
@@ -117,11 +117,12 @@ static void installLikeViews(void) {
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id helper, UIView *icon) {
         original(helper, sel, icon);
         if (!heartColor || !NSThread.isMainThread) return;
-        visit(icon, 2);
+        visit(icon, 6);
         __weak UIView *weakIcon = icon;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 650 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            visit(weakIcon, 2);
-        });
+        for (NSNumber *delay in @[@0.08, @0.25, @0.65]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                dispatch_get_main_queue(), ^{ visit(weakIcon, 6); });
+        }
     }), method_getTypeEncoding(m));
 }
 

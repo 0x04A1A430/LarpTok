@@ -316,6 +316,149 @@ static void applySurface(UIView *view, BOOL addBlur) {
         objc_setAssociatedObject(view, &appliedColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static void clearSurface(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    if (!LTEnabled(@"comments.transparent")) {
+        applySurface(view, NO);
+        return;
+    }
+    UIColor *prior = objc_getAssociatedObject(view, &colorKey);
+    UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
+    if (prior && ![applied isEqual:view.backgroundColor]) {
+        objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        prior = nil;
+        applied = nil;
+    }
+    if (!prior) {
+        prior = view.backgroundColor;
+        if (!prior || safeColorAlpha(prior) <= 0.01) return;
+        objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
+    if (blur) {
+        [blur removeFromSuperview];
+        objc_setAssociatedObject(view, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (![view.backgroundColor isEqual:UIColor.clearColor]) view.backgroundColor = UIColor.clearColor;
+    if (![applied isEqual:UIColor.clearColor])
+        objc_setAssociatedObject(view, &appliedColorKey, UIColor.clearColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL accentColor(UIColor *color) {
+    if (![color isKindOfClass:UIColor.class]) return NO;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![color getRed:&r green:&g blue:&b alpha:&a] || a < 0.05) return NO;
+    CGFloat hi = fmax(r, fmax(g, b)), lo = fmin(r, fmin(g, b));
+    return hi - lo > 0.12 && hi > 0.25;
+}
+
+static BOOL accentImage(UIImage *image) {
+    if (!image || image.size.width > 64 || image.size.height > 64 || image.images.count) return NO;
+    CGImageRef source = image.CGImage;
+    if (!source) return NO;
+    unsigned char pixels[64][4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(pixels, 8, 8, 8, 32, space,
+                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!ctx) return NO;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, 8, 8), source);
+    CGContextRelease(ctx);
+    unsigned visible = 0, colored = 0;
+    for (unsigned i = 0; i < 64; ++i) {
+        unsigned char *p = pixels[i];
+        if (p[3] < 96) continue;
+        ++visible;
+        unsigned hi = MAX(p[0], MAX(p[1], p[2])), lo = MIN(p[0], MIN(p[1], p[2]));
+        if (hi - lo > 32 && hi > 70) ++colored;
+    }
+    return colored >= 3 && colored * 2 >= visible;
+}
+
+static NSAttributedString *whiteAccentRuns(NSAttributedString *source) {
+    if (!source.length) return source;
+    __block NSMutableAttributedString *result = nil;
+    [source enumerateAttribute:NSForegroundColorAttributeName inRange:NSMakeRange(0, source.length)
+                        options:0 usingBlock:^(id value, NSRange range, BOOL *stop) {
+        (void)stop;
+        if (!accentColor(value)) return;
+        if (!result) result = source.mutableCopy;
+        [result addAttribute:NSForegroundColorAttributeName value:UIColor.whiteColor range:range];
+    }];
+    return result ?: source;
+}
+
+static void whitenAccentText(UIView *root) {
+    if (![root isKindOfClass:UIView.class]) return;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (stack.count && visited++ < 260) {
+        UIView *view = stack.lastObject;
+        [stack removeLastObject];
+        if ([view isKindOfClass:UILabel.class]) {
+            UILabel *label = (UILabel *)view;
+            if (accentColor(label.textColor)) label.textColor = UIColor.whiteColor;
+            NSAttributedString *text = label.attributedText;
+            if (text.length) {
+                NSAttributedString *mapped = whiteAccentRuns(text);
+                if (mapped != text) label.attributedText = mapped;
+            }
+        }
+        if (accentColor(view.tintColor) && ![view isKindOfClass:UIImageView.class]) view.tintColor = UIColor.whiteColor;
+        if ([view isKindOfClass:UIButton.class]) {
+            UIButton *button = (UIButton *)view;
+            NSAttributedString *title = [button attributedTitleForState:UIControlStateNormal];
+            if (title.length) {
+                NSAttributedString *mapped = whiteAccentRuns(title);
+                if (mapped != title) [button setAttributedTitle:mapped forState:UIControlStateNormal];
+            }
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+}
+
+static void whitenLikeImages(UIView *root) {
+    if (![root isKindOfClass:UIView.class]) return;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (stack.count && visited++ < 80) {
+        UIView *view = stack.lastObject;
+        [stack removeLastObject];
+        if ([view isKindOfClass:UIImageView.class]) {
+            UIImageView *icon = (UIImageView *)view;
+            NSString *name = NSStringFromClass(view.class).lowercaseString;
+            (void)name;
+            BOOL mapped = NO;
+            if (accentImage(icon.image)) {
+                icon.image = [icon.image imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+                mapped = YES;
+            }
+            if (accentColor(icon.tintColor)) {
+                icon.tintColor = UIColor.whiteColor;
+                mapped = YES;
+            }
+            (void)mapped;
+        }
+        if ([view isKindOfClass:UIButton.class] && accentColor(view.tintColor)) view.tintColor = UIColor.whiteColor;
+        for (UIView *child in view.subviews) [stack addObject:child];
+    }
+}
+
+static void whitenCommentAccents(UIView *cell) {
+    if (![cell isKindOfClass:UIView.class]) return;
+    whitenAccentText(cell);
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:cell];
+    NSUInteger visited = 0;
+    while (stack.count && visited++ < 200) {
+        UIView *view = stack.lastObject;
+        [stack removeLastObject];
+        NSString *name = NSStringFromClass(view.class).lowercaseString;
+        if ([name containsString:@"like"] || [name containsString:@"heart"]) whitenLikeImages(view);
+        for (UIView *child in view.subviews) [stack addObject:child];
+    }
+}
+
 static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
     if (![view isKindOfClass:UIView.class] || depth > 10) return;
     if ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class] ||
@@ -329,22 +472,26 @@ static void walkBackgrounds(UIView *view, UIView *root, NSUInteger depth) {
                    [name containsString:@"Blur"] || [name containsString:@"InputBar"];
     BOOL surface = view == root || keyword ||
         (alpha >= 0.6 && root.bounds.size.width > 0 && rect.size.width >= root.bounds.size.width * 0.5);
-    if (surface) applySurface(view, view == root);
+    BOOL list = [view isKindOfClass:UITableView.class] || [view isKindOfClass:UICollectionView.class];
+    if (surface) {
+        if (list && view != root) clearSurface(view);
+        else applySurface(view, view == root);
+    }
     if ([view isKindOfClass:UITableView.class]) {
         UITableView *table = (UITableView *)view;
-        if ([table.backgroundView isKindOfClass:UIView.class]) applySurface(table.backgroundView, NO);
+        if ([table.backgroundView isKindOfClass:UIView.class]) clearSurface(table.backgroundView);
         for (UITableViewCell *cell in table.visibleCells) {
-            applySurface(cell, NO);
-            applySurface(cell.contentView, NO);
+            clearSurface(cell);
+            clearSurface(cell.contentView);
         }
         return;
     }
     if ([view isKindOfClass:UICollectionView.class]) {
         UICollectionView *collection = (UICollectionView *)view;
-        if ([collection.backgroundView isKindOfClass:UIView.class]) applySurface(collection.backgroundView, NO);
+        if ([collection.backgroundView isKindOfClass:UIView.class]) clearSurface(collection.backgroundView);
         for (UICollectionViewCell *cell in collection.visibleCells) {
-            applySurface(cell, NO);
-            applySurface(cell.contentView, NO);
+            clearSurface(cell);
+            clearSurface(cell.contentView);
         }
         return;
     }
@@ -476,6 +623,7 @@ static void styleCommentHeader(UIView *root, UIView *surface, BOOL transparent) 
             }
             if (!panel || panel == root) panel = view.superview;
             if (!panel || panel == root) continue;
+            whitenAccentText(panel);
             // Clear the full chain from the title label to the header container,
             // then every background/blur wrapper inside that container.
             NSMutableArray<UIView *> *surfaceNodes = [NSMutableArray array];
@@ -599,6 +747,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         if (!mediaOnly) {
             commentHandleForCell(cell);
             styleCell(cell, styleEnabled);
+            whitenCommentAccents(cell);
             flagForCell(cell);
         }
         stickerButton(cell, showStickers ? LTCellComment(cell) : nil);
