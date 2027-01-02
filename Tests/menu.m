@@ -29,7 +29,7 @@ int main(void) {
         LTSetOrder(NO, @"groups", reversed);
         assert([LTMenuGroups(NO) isEqual:reversed]);
         LTSetOrder(NO, @"download", @[@"obsolete", @"hideSound", @"hideSound", @"hideSave"]);
-        NSArray *expected = @[@"hideSound", @"hideSave", @"hideHD", @"hidePick", @"hidePhotos"];
+        NSArray *expected = @[@"hideSound", @"hideSave", @"hideHD", @"hidePick", @"hidePickAll", @"hidePhotos"];
         assert([LTMenuItems(NO, @"download") isEqual:expected]);
         NSDictionary *video = @{@"hideSave": @1, @"hideSound": @1};
         NSArray *visible = LTVisibleItems(NO, @"download", video);
