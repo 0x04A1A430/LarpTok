@@ -15,7 +15,8 @@ extern UIButton *LTFeedPostButton(UIViewController *page);
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
     NSNumber *priorHidden = objc_getAssociatedObject(view, &savedHidden);
-    if ([enabledKeys containsObject:key] || (collapsed && [key hasPrefix:@"hide."])) {
+    if ([enabledKeys containsObject:key] || [key isEqualToString:@"hide.userSuggestions"] ||
+        (collapsed && [key hasPrefix:@"hide."])) {
         // Hiding as well as fading lets arranged subviews collapse and lets
         // elements above move into the freed vertical space.
         if (!priorHidden)
@@ -75,6 +76,18 @@ static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key
     });
 }
 
+// Suggested-people surfaces stay off unconditionally, independent of the toggle.
+static void forceNoFlag(Class cls, NSString *getter) {
+    SEL sel = NSSelectorFromString(getter);
+    Method method = LTMethod(cls, sel, "B16@0:8");
+    LTRecord([@"hide.userSuggestions" stringByAppendingFormat:@".%@", getter], method ? 0 : -1);
+    if (!method) return;
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
+        (void)owner;
+        return NO;
+    }), method_getTypeEncoding(method));
+}
+
 static void bindFeedExtras(void) {
     // The shared banner and anchor containers also carry safety notices.
     // Only track the individual optional components, including late-loaded views.
@@ -98,11 +111,13 @@ static void bindFeedExtras(void) {
     NSString *social = @"AWEPlayInteractionSocialMaFTagElement";
     for (NSString *name in @[social, @"TTKFeedDualButtonsUserSuggestionElement", interest]) {
         NSString *key = [name isEqual:interest] ? @"hide.interestFeedback" : @"hide.userSuggestions";
-        LTOverrideFlag(NSClassFromString(name), @"requestMountView", key, NO, prefs);
+        if ([name isEqualToString:@"TTKFeedDualButtonsUserSuggestionElement"])
+            forceNoFlag(NSClassFromString(name), @"requestMountView");
+        else
+            LTOverrideFlag(NSClassFromString(name), @"requestMountView", key, NO, prefs);
         bind(name, @"mountStateDidUpdate", @"viewIfLoaded", key);
     }
-    LTOverrideFlag(NSClassFromString(@"TTKFeedUserRecommendCardComponent"), @"shouldRegister",
-                   @"hide.userSuggestions", NO, prefs);
+    forceNoFlag(NSClassFromString(@"TTKFeedUserRecommendCardComponent"), @"shouldRegister");
     for (NSString *event in @[@"updateTagView", @"candidateElementDidAddToDisplaySlot"]) {
         for (NSString *getter in @[@"tagView", @"hybridTagView", @"standardTagContainer"])
             bind(social, event, getter, @"hide.userSuggestions");

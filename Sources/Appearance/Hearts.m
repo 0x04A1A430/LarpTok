@@ -1,5 +1,6 @@
 #import "../Runtime.h"
 #import "Accent.h"
+#import <string.h>
 
 static UIColor *heartColor;
 static NSHashTable<UIImageView *> *icons;
@@ -34,7 +35,37 @@ static BOOL redHeart(UIImage *image) {
     return result;
 }
 
+static char animSourceKey, animMappedKey;
+
+// The like burst swaps a red frame sequence into animationImages. Repaint the
+// frames themselves so the heart is accent-colored during the animation too.
+static void paintAnimationFrames(UIImageView *icon) {
+    if (!heartColor || !NSThread.isMainThread) return;
+    NSArray<UIImage *> *frames = icon.animationImages;
+    if (!frames.count) return;
+    if (frames == objc_getAssociatedObject(icon, &animSourceKey) ||
+        frames == objc_getAssociatedObject(icon, &animMappedKey)) return;
+    NSMutableArray<UIImage *> *mapped = nil;
+    NSUInteger index = 0;
+    for (UIImage *frame in frames) {
+        UIImage *tinted = redHeart(frame)
+            ? [frame imageWithTintColor:heartColor renderingMode:UIImageRenderingModeAlwaysOriginal] : nil;
+        if (tinted) {
+            if (!mapped) mapped = [frames mutableCopy];
+            mapped[index] = tinted;
+        }
+        index++;
+    }
+    objc_setAssociatedObject(icon, &animSourceKey, frames, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (mapped) {
+        NSArray<UIImage *> *copy = [mapped copy];
+        objc_setAssociatedObject(icon, &animMappedKey, copy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        icon.animationImages = copy;
+    }
+}
+
 static void paint(UIImageView *icon, BOOL refresh) {
+    paintAnimationFrames(icon);
     UIImage *current = icon.image;
     UIImage *last = objc_getAssociatedObject(icon, &appliedKey);
     if (!refresh && current == last) return;
@@ -102,6 +133,31 @@ static void installLikeViews(void) {
             if (like) visit(like, 6);
         });
     }
+    // Comment like buttons change image inside updateLikeState, not layout.
+    for (NSString *name in @[@"AWECommentPanelBaseCell", @"_TtC17TikTokCommentImpl23TTKCommentTableViewCell",
+                             @"_TtC17TikTokCommentImpl28TTKCommentCollectionViewCell"]) {
+        Class cellClass = NSClassFromString(name);
+        SEL state = NSSelectorFromString(@"updateLikeStateWithAnimation:animated:");
+        Method method = cellClass ? class_getInstanceMethod(cellClass, state) : NULL;
+        const char *encoding = method ? method_getTypeEncoding(method) : NULL;
+        if (!method || (strcmp(encoding, "v24@0:8B16B20") && strcmp(encoding, "v24@0:8c16c20"))) continue;
+        void (*prior)(id, SEL, BOOL, BOOL) = (void *)method_getImplementation(method);
+        class_replaceMethod(cellClass, state, imp_implementationWithBlock(^(id cell, BOOL animated, BOOL animate) {
+            (void)animated;
+            (void)animate;
+            prior(cell, state, animated, animate);
+            if (!heartColor || !NSThread.isMainThread) return;
+            UIView *like = LTObject(cell, @"likeButton");
+            if (!like) like = findLikeControl(cell, 4);
+            if (like) visit(like, 6);
+            __weak id weakCell = cell;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
+                dispatch_get_main_queue(), ^{
+                    UIView *again = LTObject(weakCell, @"likeButton") ?: findLikeControl(weakCell, 4);
+                    if (again) visit(again, 6);
+                });
+        }), encoding);
+    }
     for (NSString *event in @[@"containerWillDisplay", @"componentViewDidLoad", @"mountStateDidUpdate"]) {
         LTAfter(@"TTKPlayInteractionLikeElement", event, ^(id element) { syncLike(element); });
     }
@@ -115,11 +171,12 @@ static void installLikeViews(void) {
     if (!m) return;
     void (*original)(id, SEL, id) = (void *)method_getImplementation(m);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id helper, UIView *icon) {
+        visit(icon, 6);
         original(helper, sel, icon);
         if (!heartColor || !NSThread.isMainThread) return;
         visit(icon, 6);
         __weak UIView *weakIcon = icon;
-        for (NSNumber *delay in @[@0.08, @0.25, @0.65]) {
+        for (NSNumber *delay in @[@0.08, @0.25, @0.4, @0.65]) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
                 dispatch_get_main_queue(), ^{ visit(weakIcon, 6); });
         }

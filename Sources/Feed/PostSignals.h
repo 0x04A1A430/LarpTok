@@ -14,14 +14,21 @@ static inline NSString *LTFeedIdentifier(id value) {
 }
 
 static inline BOOL LTFeedAdvertisement(id item) {
-    if (LTFlag(item, @"isAds") || LTFlag(item, @"isBiddingAdVideo") || LTFlag(item, @"isCPCAd") ||
+    if (LTFlag(item, @"isAds") || LTFlag(item, @"isAd") || LTFlag(item, @"isAdVideo") ||
+        LTFlag(item, @"isBiddingAdVideo") || LTFlag(item, @"isCPCAd") ||
         LTFlag(item, @"isNoAccountAd") || LTFlag(item, @"isSoftAds") || LTFlag(item, @"isDouPlusVideo"))
         return YES;
     if (LTFlag(item, @"isVSA") && (LTFlag(item, @"hasProductsOfVSA") || LTFlag(item, @"hasVSAData"))) return YES;
+    // A current placement with valid campaign identifiers is ad evidence even
+    // when the hasAd convenience flag is missing on this build.
+    id ad = LTObject(item, @"originAdInfo");
+    if (LTFeedIdentifier(LTObject(ad, @"adID")) &&
+        (LTFeedIdentifier(LTObject(ad, @"creativeID")) || LTFeedIdentifier(LTObject(ad, @"advertiserID")) ||
+         LTFeedIdentifier(LTObject(ad, @"campaignID"))))
+        return YES;
     // A creator may have advertised in the past. Require a current placement and
     // valid campaign evidence, never a caption, product link or pseudo-ad alone.
     if (!LTFlag(item, @"hasAd")) return NO;
-    id ad = LTObject(item, @"originAdInfo");
     return LTFeedIdentifier(LTObject(ad, @"adID")) &&
         (LTFeedIdentifier(LTObject(ad, @"creativeID")) || LTFlag(item, @"hasAdLandingPage") ||
          LTFlag(item, @"hasAdFormURL") || LTFlag(item, @"hasAdDownloadURL"));

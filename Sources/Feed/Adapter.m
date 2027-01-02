@@ -27,6 +27,21 @@ static BOOL sharedInChat(id item) {
         [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
 }
 
+// Suggested-people cards are inserted as aweme stubs: no video, no photos and
+// no post identifier. Real posts (video, photo album or live) never match.
+static BOOL recommendationCard(id item) {
+    if (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard") ||
+        LTFlag(item, @"isRecommendUserBigCard") || LTFlag(item, @"isUserRecommendCard") ||
+        LTFlag(item, @"isRecommendUserSmallCard"))
+        return YES;
+    id photos = LTObject(LTObject(item, @"photoAlbum"), @"photos");
+    if (LTObject(item, @"video") || ([photos isKindOfClass:NSArray.class] && [photos count] > 0) ||
+        LTFlag(item, @"isLive") || LTFlag(item, @"isLiveReplay"))
+        return NO;
+    return LTFeedIdentifier(LTObject(item, @"awemeId")) == nil &&
+        LTFeedIdentifier(LTObject(item, @"itemID")) == nil;
+}
+
 static BOOL shopAd(id item, BOOL advertised) {
     if (LTFlag(item, @"isVSA") && (LTFlag(item, @"hasProductsOfVSA") || LTFlag(item, @"hasVSAData"))) return YES;
     if (!advertised) return NO;
@@ -124,7 +139,7 @@ static void queueStats(NSString *location, NSInteger checked, NSDictionary *remo
 
 static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selection, NSUInteger mask, BOOL report) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    if (!mask || ![items isKindOfClass:NSArray.class]) return items;
+    if (![items isKindOfClass:NSArray.class]) return items;
     NSUserDefaults *content = mask & LTFilterContent ? prefs : nil;
     NSString *words = normalized([content stringForKey:@"larptok.feed.words"]);
     NSString *authors = normalized([content stringForKey:@"larptok.feed.authors"]);
@@ -137,7 +152,7 @@ static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selec
         .hideAds = (mask & LTFilterAds) != 0,
         .hideReposts = (mask & LTFilterReposts) != 0,
         .hideRewards = (mask & LTFilterRewards) != 0,
-        .hideRecommendations = (mask & LTFilterSuggestions) != 0,
+        .hideRecommendations = YES,
         .hideTCM = (mask & LTFilterApps) != 0,
         .hidePOI = (mask & LTFilterPOI) != 0,
         .hideShopAds = (mask & LTFilterShopAds) != 0,
@@ -192,7 +207,7 @@ static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selec
             .commission = rules.hideCommission && LTCommissionPost(item),
             .movieLink = rules.hideMovieAds && advertised && LTMoviePromotion(item, ad),
             .rewardAd = checkReward && LTRewardedPlacement(ad),
-            .recommendation = rules.hideRecommendations && (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard")),
+            .recommendation = recommendationCard(item),
             .tcm = rules.hideTCM && advertised && LTAppPromotion(ad),
             .location = rules.hidePOI && LTObject(LTObject(item, @"poiData"), @"poiId") != nil,
             .repost = rules.hideReposts && LTFeedRepost(item, author),
@@ -389,6 +404,12 @@ static BOOL hiddenPlacement(id item) {
     return LTFeedAdvertisement(item) || LTRewardedPlacement(LTObject(item, @"originAdInfo"));
 }
 
+static BOOL recommendationPlacement(id item) {
+    if (![item isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return NO;
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"larptok.display.keepFriends"] && sharedInChat(item)) return NO;
+    return recommendationCard(item);
+}
+
 static BOOL liveHidden(id item, NSString *location) {
     if (!livePost(item)) return NO;
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -398,6 +419,7 @@ static BOOL liveHidden(id item, NSString *location) {
 
 static NSString *insertionReason(id item, NSString *location, BOOL ads) {
     if (liveHidden(item, location)) return @"live";
+    if (recommendationPlacement(item)) return @"recommendations";
     if (ads && hiddenPlacement(item)) return @"ads";
     return nil;
 }

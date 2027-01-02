@@ -86,24 +86,6 @@ static BOOL photoPost(id post) {
     return [photos isKindOfClass:NSArray.class] && [photos count] > 0;
 }
 
-// A stack may reserve space before its first visible child. Count the tag
-// or the actual text/image, never the stack's empty leading margin.
-static CGFloat photoEdge(UIView *view, UIView *host, UILabel *ignored, CGFloat edge,
-                         CGFloat left, CGFloat center, unsigned depth) {
-    if (view == ignored || view.hidden || view.alpha <= 0.01 || CGRectIsEmpty(view.bounds)) return edge;
-    CGRect frame = [view convertRect:view.bounds toView:host];
-    if (CGRectGetMaxX(frame) <= left || CGRectGetMinX(frame) >= edge + 5 ||
-        center < CGRectGetMinY(frame) || center > CGRectGetMaxY(frame)) return edge;
-    if ([view isKindOfClass:NSClassFromString(@"AWEFeedPhotoAlbumTagView")] ||
-        ([view isKindOfClass:UILabel.class] && ((UILabel *)view).text.length) ||
-        ([view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image)) {
-        return LTAuthorRightEdge(edge, left, center, CGRectGetMinX(frame), CGRectGetMinY(frame), frame.size.height);
-    }
-    if (depth) for (UIView *child in view.subviews)
-        edge = photoEdge(child, host, ignored, edge, left, center, depth - 1);
-    return edge;
-}
-
 @implementation LTAuthorRow
 - (instancetype)init {
     if (!(self = [super init])) return nil;
@@ -169,10 +151,6 @@ static CGFloat photoEdge(UIView *view, UIView *host, UILabel *ignored, CGFloat e
             if (sibling == part || sibling == _name || sibling == _time || sibling.hidden ||
                 sibling.alpha <= 0.01 || CGRectIsEmpty(sibling.bounds) ||
                 (sibling == _nativeTime && _time.text.length)) continue;
-            if (_photo) {
-                edge = photoEdge(sibling, host, _time.text.length ? _nativeTime : nil, edge, left, center, 4);
-                continue;
-            }
             CGRect frame = [sibling convertRect:sibling.bounds toView:host];
             edge = LTAuthorRightEdge(edge, left, center, CGRectGetMinX(frame), CGRectGetMinY(frame), frame.size.height);
         }
@@ -199,19 +177,8 @@ static CGFloat photoEdge(UIView *view, UIView *host, UILabel *ignored, CGFloat e
     CGSize size = _name.intrinsicContentSize;
     CGSize stamp = _time.intrinsicContentSize;
     CGFloat timeWidth = _time.text.length ? stamp.width : 0;
-    if (_photo && LTPhotoNeedsLine(available, fullEdge - left, size.width, timeWidth)) {
-        CGFloat above = CGRectGetMinY(anchor) - 3 - ceil(size.height) / 2;
-        if (!host.clipsToBounds || above - size.height / 2 >= CGRectGetMinY(host.bounds)) {
-            center = above;
-            available = fullEdge - left;
-        }
-    }
     if (available < 24) { [self restore]; return; }
     LTAuthorLayout fit = LTAuthorFit(available, size.width, timeWidth);
-    if (_photo && timeWidth > 0 && !fit.showTime && available > ceil(timeWidth) + 50) {
-        fit.nameWidth = floor(available) - ceil(timeWidth) - 1;
-        fit.showTime = YES;
-    }
     if (!fit.nameWidth) { [self restore]; return; }
     if (_name.superview != host) [host addSubview:_name];
     if (_time.superview != host) [host addSubview:_time];
@@ -261,7 +228,7 @@ static void displayName(id owner, id post) {
     UIView *host = LTObject(owner, @"viewIfLoaded");
     UILabel *label = LTAuthorTextLabel(LTObject(owner, @"authorButton"));
     if (![label isKindOfClass:UILabel.class] || !post) { clearRow(owner); return; }
-    NSString *handle = LTEnabled(@"display.handle") ? LTAuthorHandle(LTObject(post, @"author")) : nil;
+    NSString *handle = LTAuthorHandle(LTObject(post, @"author"));
     NSString *flag = LTEnabled(@"display.region") ? LTRegionFlag(LTObject(post, @"region")) : nil;
     NSTimeInterval delay = 0;
     NSString *stamp = showDate ? LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,

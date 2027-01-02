@@ -76,7 +76,47 @@ static void updatePanel(UIViewController *panel) {
     LTRecord(@"player.speed3xShown", 1);
 }
 
+// Long-press fast-forward shows side chevrons (AFDFastSpeedView). Keep the
+// speedup itself, but never show the hint view.
+static void hideFastSpeedView(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    if (!view.hidden) view.hidden = YES;
+    if (view.alpha != 0) view.alpha = 0;
+}
+
+static void installFastSpeedHint(void) {
+    Class hint = NSClassFromString(@"AFDFastSpeedView");
+    if ([hint isSubclassOfClass:UIView.class]) {
+        SEL hide = @selector(setHidden:);
+        Method method = LTMethod(hint, hide, "v20@0:8B16");
+        if (method) {
+            void (*original)(id, SEL, BOOL) = (void *)method_getImplementation(method);
+            class_replaceMethod(hint, hide, imp_implementationWithBlock(^(UIView *view, BOOL flag) {
+                (void)flag;
+                original(view, hide, YES);
+                if (view.alpha != 0) view.alpha = 0;
+            }), method_getTypeEncoding(method));
+        }
+        LTAfter(@"AFDFastSpeedView", @"layoutSubviews", ^(id view) { hideFastSpeedView(view); });
+        LTAfter(@"AFDFastSpeedView", @"didMoveToWindow", ^(id view) {
+            if (((UIView *)view).window) hideFastSpeedView(view);
+        });
+        LTRecord(@"player.fastSpeedHint", 1);
+    }
+    Class portrait = NSClassFromString(@"AWEDSpeedPortraitContainer");
+    SEL refresh = NSSelectorFromString(@"updateFastSpeedView:");
+    Method method = LTMethod(portrait, refresh, "v24@0:8d16");
+    if (method) {
+        void (*original)(id, SEL, double) = (void *)method_getImplementation(method);
+        class_replaceMethod(portrait, refresh, imp_implementationWithBlock(^(id owner, double rate) {
+            original(owner, refresh, rate);
+            hideFastSpeedView(LTObject(owner, @"longPressFastSpeedView"));
+        }), method_getTypeEncoding(method));
+    }
+}
+
 void LTInstallSpeedPanel(void) {
+    installFastSpeedHint();
     NSString *name = @"TTKFeedSpeedControlViewController";
     Class cls = NSClassFromString(name);
     BOOL available = LTMethod(cls, @selector(viewDidLayoutSubviews), "v16@0:8") &&
