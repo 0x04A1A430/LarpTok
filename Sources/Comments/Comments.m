@@ -224,7 +224,7 @@ static void flagForCell(id cell) {
 }
 
 static NSHashTable<UIView *> *panels;
-static char blurKey, backgroundBoundsKey, backgroundModeKey, backgroundPercentKey, backgroundStyleKey;
+static char blurKey, backgroundBoundsKey, backgroundModeKey, backgroundPercentKey;
 static char whitenSavedKey;
 
 static CGFloat safeColorAlpha(UIColor *color) {
@@ -249,7 +249,7 @@ static UIVisualEffectView *ensureBlur(UIView *view) {
     return blur;
 }
 
-static UIColor *ltSurfacePrior(UIView *view, BOOL *fresh) {
+static UIColor *ltSurfacePrior(UIView *view, BOOL *captured, BOOL *fresh) {
     UIColor *prior = objc_getAssociatedObject(view, &colorKey);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
     // A renderer or theme change can replace the native color while
@@ -259,14 +259,19 @@ static UIColor *ltSurfacePrior(UIView *view, BOOL *fresh) {
         objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         prior = nil;
     }
-    *fresh = !prior;
-    return prior ?: view.backgroundColor;
+    *captured = prior != nil;
+    *fresh = NO;
+    if (prior) return prior;
+    // A surface already tinted by applySurface must not be re-captured as its
+    // own prior on a later clearSurface pass; only capture virgin colors.
+    if (applied) return nil;
+    return view.backgroundColor;
 }
 
 static void applySurface(UIView *view, BOOL addBlur) {
     if (![view isKindOfClass:UIView.class]) return;
-    BOOL fresh = NO;
-    UIColor *prior = ltSurfacePrior(view, &fresh);
+    BOOL captured = NO, fresh = NO;
+    UIColor *prior = ltSurfacePrior(view, &captured, &fresh);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
     if (!LTEnabled(@"comments.transparent")) {
         UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
@@ -274,7 +279,7 @@ static void applySurface(UIView *view, BOOL addBlur) {
             [blur removeFromSuperview];
             objc_setAssociatedObject(view, &blurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        if (prior) {
+        if (captured) {
             view.backgroundColor = prior;
             objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -282,7 +287,7 @@ static void applySurface(UIView *view, BOOL addBlur) {
         return;
     }
     if (!prior || safeColorAlpha(prior) < 0.6) return;
-    if (fresh) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!captured) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
     CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
@@ -307,11 +312,11 @@ static void clearSurface(UIView *view) {
         applySurface(view, NO);
         return;
     }
-    BOOL fresh = NO;
-    UIColor *prior = ltSurfacePrior(view, &fresh);
+    BOOL captured = NO, fresh = NO;
+    UIColor *prior = ltSurfacePrior(view, &captured, &fresh);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
     if (!prior || safeColorAlpha(prior) <= 0.01) return;
-    if (fresh) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!captured) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
     if (blur) {
         [blur removeFromSuperview];
@@ -585,10 +590,10 @@ static void hideCommentFeedback(UIView *root) {
 
 static void clearAncestorColor(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
-    BOOL fresh = NO;
-    UIColor *prior = ltSurfacePrior(view, &fresh);
+    BOOL captured = NO, fresh = NO;
+    UIColor *prior = ltSurfacePrior(view, &captured, &fresh);
     if (!prior || safeColorAlpha(prior) < 0.6) return;
-    if (fresh) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!captured) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
     CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
@@ -730,15 +735,15 @@ static void background(UIView *view) {
     NSValue *lastBounds = objc_getAssociatedObject(surface, &backgroundBoundsKey);
     NSNumber *lastMode = objc_getAssociatedObject(surface, &backgroundModeKey);
     NSNumber *lastPercent = objc_getAssociatedObject(surface, &backgroundPercentKey);
-    NSNumber *style = @(surface.traitCollection.userInterfaceStyle);
-    NSNumber *lastStyle = objc_getAssociatedObject(surface, &backgroundStyleKey);
-    if (!(lastBounds && lastMode && lastPercent && lastStyle && [lastBounds isEqual:bounds] &&
-        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent] &&
-        [lastStyle isEqualToNumber:style])) {
+    // Gate matches the last good build exactly: bounds/mode/percent only.
+    // A trait-style term here skipped re-walks on relayouts after new cells
+    // appeared, leaving the body opaque while the header (always styled)
+    // looked correct.
+    if (!(lastBounds && lastMode && lastPercent && [lastBounds isEqual:bounds] &&
+        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent])) {
         objc_setAssociatedObject(surface, &backgroundBoundsKey, bounds, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(surface, &backgroundModeKey, @(transparent), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(surface, &backgroundPercentKey, percent, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(surface, &backgroundStyleKey, style, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (transparent) {
             UIVisualEffectView *blur = ensureBlur(surface);
             if (!CGRectEqualToRect(blur.frame, surface.bounds)) blur.frame = surface.bounds;
@@ -750,8 +755,10 @@ static void background(UIView *view) {
             }
         }
         walkBackgrounds(surface, surface, 0);
-        styleCommentHeader(view, surface, transparent);
     }
+    // The header treatment must run on every layout: panel nodes appear and
+    // are cleared only through this pass, bounds gate skips it otherwise.
+    styleCommentHeader(view, surface, transparent);
 }
 
 static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
@@ -838,6 +845,17 @@ void LTInstallComments(void) {
     LTAfter(@"TTKCommentPanelFakeInputBarView", @"didMoveToWindow", ^(UIView *bar) {
         if (bar.window) [inputBars addObject:bar];
         else [inputBars removeObject:bar];
+    });
+    // Rounded composer bar: the fake input bar is a square container; round
+    // the bar itself (and its tinted field background, when present) so the
+    // bottom "Add comment" pill matches the panel's rounded treatment.
+    LTAfter(@"TTKCommentPanelFakeInputBarView", @"layoutSubviews", ^(UIView *bar) {
+        if (bar.layer.cornerRadius != 16) bar.layer.cornerRadius = 16;
+        if (!bar.layer.masksToBounds) bar.layer.masksToBounds = YES;
+        for (UIView *child in bar.subviews) {
+            if (child.layer.cornerRadius != 16) child.layer.cornerRadius = 16;
+            if (!child.layer.masksToBounds) child.layer.masksToBounds = YES;
+        }
     });
     [NSUserDefaults.standardUserDefaults registerDefaults:@{
         @"larptok.comments.transparency": @55, @"larptok.comments.keepVideo": @YES,
