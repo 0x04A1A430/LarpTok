@@ -133,8 +133,7 @@ enum LTElements {
                 LTOption("comments.voiceFile", t("Редактор голоса в комментариях", "Voice editor in comments"),
                          note: voiceFileHint(t)),
                 LTOption("comments.stickerInput", t("Панель стикеров", "Show sticker panel")),
-                LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos")),
-                LTOption("comments.sticker", t("Кнопка сохранения стикеров", "Save sticker button"))
+                LTOption("comments.photo", t("Сохранять фото из комментариев", "Save comment photos"))
             ]),
             .options("commentStyle", t("Оформление", "Appearance"), [
                 LTOption("comments.typography", t("Новый дизайн комментариев", "Redesigned comments")),
