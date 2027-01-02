@@ -178,6 +178,23 @@ static void installPlayer(Class cls) {
 
 static NSMutableSet<NSString *> *slideHooks;
 
+// -1 left, +1 right, 0 unknown. Direction comes from the physical gesture so
+// it does not depend on TikTok's private slide-direction enum mapping.
+static NSInteger horizontalSwipeDirection(id gesture) {
+    if ([gesture isKindOfClass:UISwipeGestureRecognizer.class]) {
+        UISwipeGestureRecognizerDirection direction = ((UISwipeGestureRecognizer *)gesture).direction;
+        if (direction == UISwipeGestureRecognizerDirectionRight) return 1;
+        if (direction == UISwipeGestureRecognizerDirectionLeft) return -1;
+        return 0;
+    }
+    if (![gesture isKindOfClass:UIPanGestureRecognizer.class]) return 0;
+    UIPanGestureRecognizer *pan = gesture;
+    CGPoint motion = [pan velocityInView:pan.view];
+    if (CGPointEqualToPoint(motion, CGPointZero)) motion = [pan translationInView:pan.view];
+    if (!LTHorizontalMotion(motion.x, motion.y) || motion.x == 0) return 0;
+    return motion.x > 0 ? 1 : -1;
+}
+
 static BOOL ownsMethod(Class cls, SEL sel) {
     unsigned int count = 0;
     Method *methods = class_copyMethodList(cls, &count);
@@ -206,7 +223,10 @@ static BOOL hookSlideTransition(Class cls, NSString *name) {
     if (!method || !claimSlideHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, NSUInteger direction, id gesture) {
-        if (LTEnabled(@"player.swipe")) {
+        NSInteger swipe = horizontalSwipeDirection(gesture);
+        // Right swipe is the profile gesture and stays available even when
+        // feed swipes are disabled. Left feed/tab slides are always blocked.
+        if (swipe < 0 || (LTEnabled(@"player.swipe") && swipe == 0)) {
             LTRecord(@"player.horizontalSwipe", 1);
             return NO;
         }
@@ -237,10 +257,10 @@ static BOOL hookProfileSlide(Class cls) {
     (void)prior;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id object, id gesture, NSUInteger direction, id model) {
         (void)object;
-        (void)gesture;
         (void)direction;
+        NSInteger swipe = horizontalSwipeDirection(gesture);
+        if (swipe < 0) return NO;
         LTRecord(@"player.swipe", 1);
-        if (LTEnabled(@"player.swipe")) return NO;
         return model != nil;
     }), method_getTypeEncoding(method));
     return YES;
