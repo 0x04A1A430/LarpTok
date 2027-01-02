@@ -1,5 +1,6 @@
 #pragma once
 #import "../ModelAccess.h"
+#include <math.h>
 
 typedef NS_OPTIONS(NSUInteger, LTTopTabs) {
     LTTopCommunity = 1 << 0,
@@ -41,6 +42,13 @@ static inline LTTopTabs LTTopTabRole(id item, id following) {
 
 // Only the home feed's own pager may be blocked. Child carousel pan gestures
 // and vertical table scrolling have different recognizers and scroll views.
+// +1 finger moved right, -1 left, 0 unknown/not horizontal. Pure so the
+// pager lock and its tests share one direction rule across TikTok versions.
+static inline NSInteger LTFeedHorizontalDirection(double x, double y) {
+    if (!isfinite(x) || !isfinite(y) || fabs(x) < 1 || fabs(x) <= fabs(y)) return 0;
+    return x > 0 ? 1 : -1;
+}
+
 static inline BOOL LTIsFeedPagerPan(id owner, id scroll, id gesture) {
     if (!owner || !scroll || !gesture || LTObject(scroll, @"panGestureRecognizer") != gesture) return NO;
     return LTObject(LTObject(owner, @"slidingViewController"), @"contentScrollView") == scroll;

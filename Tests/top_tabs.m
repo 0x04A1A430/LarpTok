@@ -48,6 +48,14 @@ int main(void) {
         assert(!LTIsFeedPagerPan(owner, carousel, carousel.panGestureRecognizer));
         assert(!LTIsFeedPagerPan(owner, pager, carousel.panGestureRecognizer));
         assert(!LTIsFeedPagerPan(owner, pager, nil));
+        assert(LTFeedHorizontalDirection(5, 1) == 1);
+        assert(LTFeedHorizontalDirection(-5, 1) == -1);
+        assert(LTFeedHorizontalDirection(5, -1) == 1);
+        assert(LTFeedHorizontalDirection(1, 5) == 0);
+        assert(LTFeedHorizontalDirection(-1, -5) == 0);
+        assert(LTFeedHorizontalDirection(0, 0) == 0);
+        assert(LTFeedHorizontalDirection(0.5, 0) == 0);
+        assert(LTFeedHorizontalDirection(-0.5, 0.1) == 0);
         slider.contentScrollView = nil;
         assert(!LTIsFeedPagerPan(owner, pager, pager.panGestureRecognizer));
     }

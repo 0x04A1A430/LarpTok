@@ -189,8 +189,11 @@ static NSInteger horizontalSwipeDirection(id gesture) {
     }
     if (![gesture isKindOfClass:UIPanGestureRecognizer.class]) return 0;
     UIPanGestureRecognizer *pan = gesture;
-    CGPoint motion = [pan velocityInView:pan.view];
-    if (CGPointEqualToPoint(motion, CGPointZero)) motion = [pan translationInView:pan.view];
+    // Cumulative translation is the reliable sign at gesture-begin/gate time;
+    // instantaneous velocity can still be zero or flip between touches.
+    UIView *reference = pan.view.window ?: pan.view;
+    CGPoint motion = reference ? [pan translationInView:reference] : CGPointZero;
+    if (CGPointEqualToPoint(motion, CGPointZero) && reference) motion = [pan velocityInView:reference];
     if (!LTHorizontalMotion(motion.x, motion.y) || motion.x == 0) return 0;
     return motion.x > 0 ? 1 : -1;
 }
@@ -215,6 +218,46 @@ static BOOL claimSlideHook(Class cls, SEL sel) {
     if ([slideHooks containsObject:key]) return NO;
     [slideHooks addObject:key];
     return YES;
+}
+
+// Current TikTok exposes the slide-to-profile gates with the method inherited
+// or on a companion controller class, so LTMethod's exact-encoding plus
+// owns-method checks miss them. Validate return kind and argument count only;
+// the selectors themselves are unique to this feature.
+static Method flexibleSlideMethod(Class cls, SEL sel, char ret, int args) {
+    if (!cls || class_isMetaClass(cls)) return NULL;
+    Method method = class_getInstanceMethod(cls, sel);
+    if (!method || method_getNumberOfArguments(method) != args) return NULL;
+    const char *encoding = method_getTypeEncoding(method);
+    if (!encoding || (ret == 'B' ? (encoding[0] != 'B' && encoding[0] != 'c') : encoding[0] != ret)) return NULL;
+    return method;
+}
+
+static BOOL claimFlexibleHook(Class cls, SEL sel) {
+    if (!cls || class_isMetaClass(cls)) return NO;
+    if (!slideHooks) slideHooks = [NSMutableSet set];
+    NSString *key = [NSString stringWithFormat:@"%s|%@", class_getName(cls), NSStringFromSelector(sel)];
+    if ([slideHooks containsObject:key]) return NO;
+    [slideHooks addObject:key];
+    return YES;
+}
+
+// TikTok's private slide direction for the author/profile destination is 4
+// (the native gate is named left-pan-to-user). Ask the visible feed page for
+// that destination instead of trusting the incoming tab-slide direction.
+static id authorDestination(id owner, UIPanGestureRecognizer *pan) {
+    id page = LTObject(owner, @"currentViewController");
+    if (!page || page == owner) return nil;
+    SEL sel = NSSelectorFromString(@"transition_destinatedViewControllerForSlideDirection:gestureRecognizer:");
+    Method method = flexibleSlideMethod(object_getClass(page), sel, '@', 4);
+    if (!method) return nil;
+    id destination = nil;
+    @try {
+        destination = ((id (*)(id, SEL, NSUInteger, id))method_getImplementation(method))(page, sel, 4, pan);
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+    return [destination isKindOfClass:UIViewController.class] ? destination : nil;
 }
 
 static BOOL hookSlideTransition(Class cls, NSString *name) {
@@ -266,10 +309,118 @@ static BOOL hookProfileSlide(Class cls) {
     return YES;
 }
 
+// Current TikTok gate for native left-pan to the author profile. Remap it:
+// a right swipe may slide to the profile, a left swipe never slides anywhere.
+static BOOL hookCanLeftSlide(Class cls) {
+    SEL sel = NSSelectorFromString(@"p_canLeftSlideToUserWithPan:reason:");
+    Method method = flexibleSlideMethod(cls, sel, 'B', 4);
+    if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
+    IMP prior = method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, id gesture, id __autoreleasing *reason) {
+        NSInteger swipe = horizontalSwipeDirection(gesture);
+        if (swipe > 0) {
+            if (reason) *reason = nil;
+            LTRecord(@"player.swipe", 1);
+            return YES;
+        }
+        if (swipe < 0) {
+            if (reason) *reason = nil;
+            return NO;
+        }
+        return ((BOOL(*)(id, SEL, id, id __autoreleasing *))prior)(owner, sel, gesture, reason);
+    }), method_getTypeEncoding(method));
+    return YES;
+}
+
+// Destination routing for the slide. Right swipe routes to the author page
+// (private direction 4); left swipe gets no destination at all.
+static BOOL hookDestination(Class cls, BOOL withReason) {
+    SEL sel = NSSelectorFromString(withReason
+        ? @"transition_destinatedViewControllerForSlideDirection:gestureRecognizer:reason:"
+        : @"transition_destinatedViewControllerForSlideDirection:gestureRecognizer:");
+    Method method = flexibleSlideMethod(cls, sel, '@', withReason ? 5 : 4);
+    if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
+    IMP prior = method_getImplementation(method);
+    if (withReason) {
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^id(id owner, NSUInteger direction, id gesture, id __autoreleasing *reason) {
+            NSInteger swipe = horizontalSwipeDirection(gesture);
+            if (swipe > 0) {
+                id destination = authorDestination(owner, gesture);
+                if (destination) {
+                    if (reason) *reason = nil;
+                    return destination;
+                }
+                return ((id(*)(id, SEL, NSUInteger, id, id __autoreleasing *))prior)(owner, sel, 4, gesture, reason);
+            }
+            if (swipe < 0) {
+                if (reason) *reason = nil;
+                return nil;
+            }
+            return ((id(*)(id, SEL, NSUInteger, id, id __autoreleasing *))prior)(owner, sel, direction, gesture, reason);
+        }), method_getTypeEncoding(method));
+    } else {
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^id(id owner, NSUInteger direction, id gesture) {
+            NSInteger swipe = horizontalSwipeDirection(gesture);
+            if (swipe > 0) {
+                id destination = authorDestination(owner, gesture);
+                if (destination) return destination;
+                return ((id(*)(id, SEL, NSUInteger, id))prior)(owner, sel, 4, gesture);
+            }
+            if (swipe < 0) return nil;
+            return ((id(*)(id, SEL, NSUInteger, id))prior)(owner, sel, direction, gesture);
+        }), method_getTypeEncoding(method));
+    }
+    return YES;
+}
+
+// Width/permission policy consulted before left-pan to profile. Return 1
+// allows (right swipe), 2 blocks (left swipe); unknown keeps native logic.
+static BOOL hookLeftSlidePolicy(Class cls) {
+    SEL sel = NSSelectorFromString(@"hpCanLeftSlideToUserPageWithPan:reason:");
+    Method method = flexibleSlideMethod(cls, sel, 'Q', 4);
+    if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
+    IMP prior = method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^NSUInteger(id owner, id gesture, id __autoreleasing *reason) {
+        NSInteger swipe = horizontalSwipeDirection(gesture);
+        if (swipe > 0) {
+            if (reason) *reason = nil;
+            return 1;
+        }
+        if (swipe < 0) {
+            if (reason) *reason = nil;
+            return 2;
+        }
+        return ((NSUInteger(*)(id, SEL, id, id __autoreleasing *))prior)(owner, sel, gesture, reason);
+    }), method_getTypeEncoding(method));
+    return YES;
+}
+
+// The sliding scroll view asks this before its pan may begin. Let a right
+// swipe through (profile) and refuse a left swipe at the source.
+static BOOL hookRightEdgePan(Class cls) {
+    SEL sel = NSSelectorFromString(@"rightEdgePan:");
+    Method method = flexibleSlideMethod(cls, sel, 'B', 3);
+    if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
+    IMP prior = method_getImplementation(method);
+    class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id scroll, id gesture) {
+        if ([scroll isKindOfClass:UIScrollView.class] && gesture == ((UIScrollView *)scroll).panGestureRecognizer) {
+            id delegate = LTObject(scroll, @"homepageDelegate");
+            if (!delegate || [NSStringFromClass(object_getClass(delegate)) containsString:@"FeedContainer"]) {
+                NSInteger swipe = horizontalSwipeDirection(gesture);
+                if (swipe > 0) return YES;
+                if (swipe < 0) return NO;
+            }
+        }
+        return ((BOOL(*)(id, SEL, id))prior)(scroll, sel, gesture);
+    }), method_getTypeEncoding(method));
+    return YES;
+}
+
 // Hook only known feed controllers. Scanning every loaded class is unsafe:
 // unrelated TikTok classes can share selector names with different ABI details.
 static void scanSlideHooks(void) {
     for (NSString *name in @[@"AWEFeedContainerViewController", @"AWENewFeedTableViewController",
+                             @"AWESlidingViewController",
                              @"TTKFeedTransitionService", @"TTKFeedTransitionManager",
                              @"TTKFeedTransitionController"]) {
         Class cls = NSClassFromString(name);
@@ -281,7 +432,9 @@ static void scanSlideHooks(void) {
 }
 
 static void installGestures(void) {
-    slideHooks = [NSMutableSet set];
+    // Persistent across bundle-load retries: claimed hooks must not be
+    // installed twice, newly loaded TikTok classes are picked up on retry.
+    if (!slideHooks) slideHooks = [NSMutableSet set];
     for (NSString *name in @[@"AWEFeedContainerViewController", @"AWENewFeedTableViewController"]) {
         Class controller = NSClassFromString(name);
         for (NSString *sel in @[@"transition_shouldStartInteractiveTranstionForSlideDirection:gestureRecognizer:",
@@ -293,11 +446,24 @@ static void installGestures(void) {
     BOOL profile = hookProfileSlide(NSClassFromString(@"TTKFeedTransitionService"));
     LTRecord(@"player.swipe", profile ? 0 : -1);
     scanSlideHooks();
+    Class container = NSClassFromString(@"AWEFeedContainerViewController");
+    BOOL canLeft = hookCanLeftSlide(container);
+    LTRecord(@"player.swipeLeftPan", canLeft ? 0 : -1);
+    BOOL destinated = hookDestination(container, YES);
+    hookDestination(container, NO);
+    LTRecord(@"player.swipeDestination", destinated ? 0 : -1);
+    BOOL policy = hookLeftSlidePolicy(NSClassFromString(@"AWEHPLeftSlideToUserController"));
+    LTRecord(@"player.swipePolicy", policy ? 0 : -1);
+    BOOL edge = hookRightEdgePan(NSClassFromString(@"AWEFeedSlidingScrollView"));
+    edge = hookRightEdgePan(NSClassFromString(@"AWESlidingScrollView")) || edge;
+    LTRecord(@"player.swipeEdgePan", edge ? 0 : -1);
     Class cls = NSClassFromString(@"TTKFeedInteractionPlayerContainerElement");
     SEL tap = NSSelectorFromString(@"p_shouldDisableDoubleTapLike");
     Method m = LTMethod(cls, tap, "B16@0:8");
     LTRecord(@"player.doubleTap", m ? 0 : -1);
-    if (m) {
+    static BOOL doubleTapInstalled;
+    if (m && !doubleTapInstalled) {
+        doubleTapInstalled = YES;
         IMP prior = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^BOOL(id object) {
             LTRecord(@"player.doubleTap", 1);
@@ -329,6 +495,10 @@ void LTInstallPlayer(void) {
         }];
     LTInstallSpeedPanel();
     installGestures();
+    [NSNotificationCenter.defaultCenter addObserverForName:NSBundleDidLoadNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            installGestures();
+        }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTPlayerChanged" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             id player = currentPlayer;

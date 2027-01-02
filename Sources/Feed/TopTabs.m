@@ -57,23 +57,33 @@ static void installTabSize(Class cls) {
 }
 
 static void installPagerPan(void) {
-    Class cls = NSClassFromString(@"AWESlidingScrollView");
     SEL sel = @selector(gestureRecognizerShouldBegin:);
-    Method method = cls && [cls isSubclassOfClass:UIScrollView.class] ? class_getInstanceMethod(cls, sel) : NULL;
-    BOOL valid = method != NULL;
-    LTRecord(@"display.lockFeedSwipe", valid ? 0 : -1);
-    if (!valid) return;
-    _Bool (*original)(id, SEL, id) = (void *)method_getImplementation(method);
-    class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(UIScrollView *scroll, id gesture) {
-        if (NSThread.isMainThread && gesture == scroll.panGestureRecognizer) {
-            for (UIViewController *owner in feeds) {
-                if (!LTIsFeedPagerPan(owner, scroll, gesture)) continue;
-                LTRecord(@"display.lockFeedSwipe", 1);
-                return false;
+    // AWESlidingScrollView on older TikTok, AWEFeedSlidingScrollView on current.
+    for (NSString *name in @[@"AWESlidingScrollView", @"AWEFeedSlidingScrollView"]) {
+        Class cls = NSClassFromString(name);
+        Method method = cls && [cls isSubclassOfClass:UIScrollView.class] ? class_getInstanceMethod(cls, sel) : NULL;
+        if (!method) continue;
+        LTRecord(@"display.lockFeedSwipe", 0);
+        _Bool (*original)(id, SEL, id) = (void *)method_getImplementation(method);
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(^_Bool(UIScrollView *scroll, id gesture) {
+            if (NSThread.isMainThread && gesture == scroll.panGestureRecognizer &&
+                [gesture isKindOfClass:UIPanGestureRecognizer.class]) {
+                for (UIViewController *owner in feeds) {
+                    if (!LTIsFeedPagerPan(owner, scroll, gesture)) continue;
+                    // Left (and unknown) horizontal slides stay locked; a right
+                    // swipe is the profile gesture and must be allowed through.
+                    UIPanGestureRecognizer *pan = gesture;
+                    UIView *reference = pan.view.window ?: pan.view;
+                    CGPoint motion = reference ? [pan translationInView:reference] : CGPointZero;
+                    if (CGPointEqualToPoint(motion, CGPointZero) && reference) motion = [pan velocityInView:reference];
+                    if (LTFeedHorizontalDirection(motion.x, motion.y) > 0) break;
+                    LTRecord(@"display.lockFeedSwipe", 1);
+                    return false;
+                }
             }
-        }
-        return original(scroll, sel, gesture);
-    }), method_getTypeEncoding(method));
+            return original(scroll, sel, gesture);
+        }), method_getTypeEncoding(method));
+    }
 }
 
 void LTInstallTopTabs(void) {
