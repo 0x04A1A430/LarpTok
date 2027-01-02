@@ -130,3 +130,110 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
             LTExportFiles(presenter, @[images[index]], name, LTImage);
         });
 }
+
+// Download button in the sticker preview sheet ("Share / Save" row). The
+// native sheet only offers share and an in-app save; add a third pill that
+// exports the sticker image to Photos through the normal export path.
+static char stickerDownloadKey;
+
+static NSURL *stickerDetailURL(id owner) {
+    id sticker = LTObject(owner, @"currentSelectedSticker");
+    if (!sticker) {
+        NSArray *models = LTObject(owner, @"stickerDetailModelArray");
+        id index = LTObject(owner, @"selectedIndexPath");
+        if ([models isKindOfClass:NSArray.class]) {
+            NSInteger row = -1;
+            if ([index isKindOfClass:NSIndexPath.class]) row = (NSInteger)((NSIndexPath *)index).row;
+            if (row < 0) {
+                id path = LTObject(owner, @"currentIndexPath");
+                if ([path isKindOfClass:NSIndexPath.class]) row = (NSInteger)((NSIndexPath *)path).row;
+            }
+            if (row >= 0 && row < (NSInteger)models.count) sticker = models[row];
+        }
+    }
+    if (!sticker) sticker = LTObject(owner, @"stickerDetailModel");
+    if (!sticker) return nil;
+    for (NSString *key in @[@"iconURL", @"animatedUrl", @"staticUrl", @"avatarMedium", @"avatarThumb"]) {
+        NSURL *url = LTMediaURL(LTObject(sticker, key));
+        if (url) return url;
+    }
+    return LTStickerURL(sticker);
+}
+
+static void installStickerDownload(void) {
+    Class cls = NSClassFromString(@"AWEStickerDetailViewController");
+    Method method = LTMethod(cls, @selector(viewDidLayoutSubviews), "v16@0:8");
+    LTRecord(@"media.stickerDetail", method ? 0 : -1);
+    if (!method) return;
+    LTAfter(@"AWEStickerDetailViewController", @"viewDidLayoutSubviews", ^(id owner) {
+        id row = LTObject(owner, @"actionButtonBGView");
+        UIButton *action = LTObject(owner, @"actionButton");
+        if (![row isKindOfClass:UIView.class])
+            row = [action isKindOfClass:UIView.class] ? ((UIView *)action).superview : nil;
+        if (![row isKindOfClass:UIView.class]) return;
+        UIView *container = row;
+        CGFloat height = CGRectGetHeight(container.bounds);
+        CGFloat width = CGRectGetWidth(container.bounds);
+        if (height <= 0 || width <= 0) return;
+        UIButton *download = objc_getAssociatedObject(container, &stickerDownloadKey);
+        if (!download) {
+            download = [UIButton buttonWithType:UIButtonTypeSystem];
+            download.frame = CGRectMake(0, 0, (width - 24) / 3, height);
+            download.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            download.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+            download.layer.cornerRadius = height / 2;
+            download.clipsToBounds = YES;
+            download.backgroundColor = [UIColor colorWithWhite:0.16 alpha:1];
+            [download setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+            [download setTitle:LTTitle(@"Скачать", @"Download") forState:UIControlStateNormal];
+            __weak id weakOwner = owner;
+            UIAction *tap = [UIAction actionWithHandler:^(UIAction *action) {
+                (void)action;
+                id current = weakOwner;
+                if (!current) return;
+                NSURL *url = stickerDetailURL(current);
+                if (!url) { LTRecord(@"media.stickerDownload", -1); return; }
+                id sticker = LTObject(current, @"currentSelectedSticker") ?: LTObject(current, @"stickerDetailModel");
+                NSString *name = nil;
+                if ([sticker isKindOfClass:NSObject.class]) {
+                    name = LTObject(sticker, @"stickerName");
+                    if (![name isKindOfClass:NSString.class] || !name.length) name = LTObject(sticker, @"stickerID");
+                }
+                if (![name isKindOfClass:NSString.class] || !name.length) name = @"sticker";
+                UIViewController *page = [current isKindOfClass:UIViewController.class] ? current : nil;
+                UIViewController *top = LTTopController(page ? page.viewIfLoaded.window : nil) ?: page;
+                if (!top) return;
+                LTRecord(@"media.stickerDownload", 1);
+                LTExportFiles(top, @[url], name, LTImage);
+            }];
+            [download addAction:tap forControlEvents:UIControlEventTouchUpInside];
+            objc_setAssociatedObject(container, &stickerDownloadKey, download, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [container addSubview:download];
+        }
+        // Thirds layout: Share, Save, Download. Native buttons keep their
+        // styling; only their widths shrink so all three pills fit the row.
+        NSArray<UIView *> *pills = @[
+            (UIView *)(LTObject(owner, @"shareBtn") ?: NSNull.null),
+            (UIView *)(action ?: NSNull.null),
+            download
+        ];
+        CGFloat inset = 8, gap = 8;
+        CGFloat pillWidth = (width - inset * 2 - gap * 2) / 3;
+        if (pillWidth < 60) return;
+        for (NSUInteger i = 0; i < pills.count; i++) {
+            UIView *pill = pills[i];
+            if (![pill isKindOfClass:UIView.class] || pill == NSNull.null) continue;
+            CGRect frame = pill.frame;
+            frame.origin.x = inset + i * (pillWidth + gap);
+            frame.origin.y = 0;
+            frame.size.width = pillWidth;
+            frame.size.height = height;
+            if (!CGRectEqualToRect(frame, pill.frame)) pill.frame = frame;
+        }
+        download.frame = CGRectMake(inset + 2 * (pillWidth + gap), 0, pillWidth, height);
+    });
+}
+
+void LTInstallStickerDownload(void) {
+    installStickerDownload();
+}

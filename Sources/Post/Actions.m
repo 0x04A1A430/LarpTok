@@ -8,6 +8,7 @@
 #import "../Feed/UploadDate.h"
 extern void LTInstallSharePanel(void);
 extern void LTInstallEmbedLinks(void);
+extern void LTInstallStickerDownload(void);
 extern void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIViewController *presenter, id post,
                               NSMutableDictionary *variants);
 
@@ -296,6 +297,7 @@ void LTInstallPost(void) {
     LTInstallEmbedLinks();
     LTInstallSharePanel();
     LTInstallSoundBlock();
+    LTInstallStickerDownload();
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"larptok.media.share": @YES}];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTMenuEditor" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { LTShowMenuEditor([note.object isEqual:@"panel"]); }];

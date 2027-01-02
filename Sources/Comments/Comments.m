@@ -25,6 +25,60 @@ static NSHashTable<UIViewController *> *detailControllers;
 
 static char styleKey;
 
+static char reviewTabKey;
+
+// Hide the Reviews header tab ("Reviews 5,135" next to "Comments 43"). Runs
+// on every panel layout beside styleCommentHeader: find any label/button
+// whose text starts with a review word and hide its tab container. Unconditional.
+static void hideReviewsTab(UIView *root) {
+    if (![root isKindOfClass:UIView.class] || !root.window) return;
+    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (pending.count && visited++ < 400) {
+        UIView *view = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        NSString *text = nil;
+        if ([view isKindOfClass:UILabel.class]) text = ((UILabel *)view).text;
+        else if ([view isKindOfClass:UIButton.class]) text = [((UIButton *)view) titleForState:UIControlStateNormal];
+        NSString *lower = [text.lowercaseString ?: @"" stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        BOOL review = lower.length && lower.length <= 48 &&
+            ([lower hasPrefix:@"review"] || [lower hasPrefix:@"отзыв"] ||
+             [lower rangeOfString:@" reviews"].location != NSNotFound ||
+             [lower rangeOfString:@" отзыв"].location != NSNotFound);
+        if (review) {
+            // Hide the matched control and any tight wrappers around it, then
+            // thin same-row siblings (the tab underline indicator).
+            UIView *target = view;
+            for (int i = 0; i < 3; i++) {
+                UIView *parent = target.superview;
+                if (!parent || parent == root) break;
+                BOOL tight = CGRectGetWidth(parent.bounds) <= CGRectGetWidth(target.bounds) + 16 &&
+                             CGRectGetHeight(parent.bounds) <= CGRectGetHeight(target.bounds) + 16;
+                if (!tight) break;
+                target = parent;
+            }
+            if (!target.hidden) {
+                target.hidden = YES;
+                objc_setAssociatedObject(target, &reviewTabKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                LTRecord(@"comments.reviewsTab", 1);
+            }
+            UIView *row = target.superview;
+            if (row && row != root) for (UIView *sibling in row.subviews) {
+                if (sibling == target || sibling.hidden) continue;
+                if (CGRectGetHeight(sibling.bounds) <= 6 && CGRectGetWidth(sibling.bounds) > 0) {
+                    sibling.hidden = YES;
+                    objc_setAssociatedObject(sibling, &reviewTabKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        }
+        for (UIView *child in view.subviews) {
+            if (pending.count >= 400) break;
+            [pending addObject:child];
+        }
+    }
+}
+
 static void styleCell(UIView *cell, BOOL enabled) {
     UIView *card = objc_getAssociatedObject(cell, &styleKey);
     if (!enabled && !card) return;
@@ -759,6 +813,7 @@ static void background(UIView *view) {
     // The header treatment must run on every layout: panel nodes appear and
     // are cleared only through this pass, bounds gate skips it otherwise.
     styleCommentHeader(view, surface, transparent);
+    hideReviewsTab(view);
 }
 
 static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
