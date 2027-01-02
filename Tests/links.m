@@ -126,7 +126,7 @@ int main(void) {
         assert([shortRequest.allHTTPHeaderFields[@"Content-Type"] isEqual:@"application/json"]);
         assert([shortRequest.allHTTPHeaderFields[@"Accept"] isEqual:@"application/json"]);
         NSDictionary *shortBody = [NSJSONSerialization JSONObjectWithData:shortRequest.HTTPBody options:0 error:nil];
-        assert([shortBody[@"url"] isEqual:shortSource]);
+        assert([shortBody[@"url"] isEqual:@"https://www.tiktok.com/@a.b/video/6718335390845095173"]);
         assert(!LTShortLinkRequest(@"https://example.com/x"));
         NSString *shortURL = @"https://rx.lastly.asia/v/cswgbda";
         assert(LTShortLinkValid(shortURL));
