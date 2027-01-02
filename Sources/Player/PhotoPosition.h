@@ -9,6 +9,18 @@ static inline NSUInteger LTSlideCount(id post) {
     return [photos isKindOfClass:NSArray.class] ? [photos count] : 0;
 }
 
+id LTVisibleAlbumController(void);
+
+// Current visible slide of an opened photo post (AWEPlayPhotoAlbumViewController),
+// read live from its currentIndex getter so swiping to another photo is honored.
+static inline NSUInteger LTVisibleSlideIndex(id controller, NSUInteger count) {
+    SEL sel = NSSelectorFromString(@"currentIndex");
+    Method getter = LTMethod(object_getClass(controller), sel, "Q16@0:8");
+    if (!getter) return 0;
+    NSUInteger index = ((NSUInteger (*)(id, SEL))method_getImplementation(getter))(controller, sel);
+    return count == 0 || index < count ? index : 0;
+}
+
 static inline BOOL LTValidPhotoID(id key) {
     return [key isKindOfClass:NSString.class] && [key length] > 0 && [key length] <= 64;
 }

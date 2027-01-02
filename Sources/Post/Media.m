@@ -1,4 +1,5 @@
 #import "../Runtime.h"
+#import "../Player/PhotoPosition.h"
 #import "Formats.h"
 #import "Menu.h"
 #import "VideoSource.h"
@@ -122,8 +123,35 @@ void LTAddMediaActions(LTCommands *commands, NSMutableDictionary *titles, UIView
                              (unsigned long)images.count, (unsigned long)photos.count];
     commands[@"hidePhotos"] = ^{ LTExportFiles(presenter, images, base, LTImage); };
     NSUInteger total = photos.count;
-    addChoices(commands, titles, variants, presenter, @"hidePick", LTMenuTitle(@"hidePick"), positions,
-        ^NSString *(NSNumber *position) {
+    // 'Choose photo' exports the slide currently on screen (the user swipes
+    // the album, then taps download), re-resolved at tap time — never images[0].
+    // Fallback when no live album resolves: the picker sheet (hidePickAll).
+    NSUInteger visibleSlide = 0;
+    {
+        id album = LTVisibleAlbumController();
+        if (album && LTObject(album, @"model") == post) {
+            NSUInteger raw = LTVisibleSlideIndex(album, total);
+            for (NSUInteger i = 0; i < positions.count; i++)
+                if ([positions[i] unsignedIntegerValue] == raw + 1) { visibleSlide = i; break; }
+        }
+        (void)visibleSlide;
+    }
+    commands[@"hidePick"] = ^{
+        NSUInteger pick = 0;
+        id album = LTVisibleAlbumController();
+        if (album && LTObject(album, @"model") == post) {
+            NSUInteger raw = LTVisibleSlideIndex(album, total);
+            for (NSUInteger i = 0; i < positions.count; i++)
+                if ([positions[i] unsignedIntegerValue] == raw + 1) { pick = i; break; }
+        }
+        if (pick >= images.count) pick = 0;
+        NSString *name = [NSString stringWithFormat:@"%@-%03lu", base,
+            [positions[pick] unsignedIntegerValue]];
+        LTRecord(@"media.pickCurrent", 1);
+        LTExportFiles(presenter, @[images[pick]], name, LTImage);
+    };
+    addChoices(commands, titles, variants, presenter, @"hidePickAll", LTMenuTitle(@"hidePick"),
+        positions, ^NSString *(NSNumber *position) {
             return [NSString stringWithFormat:LTTitle(@"Фото %@ из %lu", @"Photo %@ of %lu"), position, (unsigned long)total];
         }, ^(NSNumber *position, NSUInteger index) {
             NSString *name = [NSString stringWithFormat:@"%@-%03lu", base, position.unsignedIntegerValue];

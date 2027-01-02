@@ -3,6 +3,8 @@
 
 static __weak id visibleAlbum;
 
+id LTVisibleAlbumController(void) { return visibleAlbum; }
+
 static void saveSlide(id controller) {
     if (!controller || !LTEnabled(@"display.photoPosition")) return;
     id post = LTObject(controller, @"model");

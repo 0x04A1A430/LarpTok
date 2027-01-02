@@ -24,7 +24,7 @@ NSArray *LTMenuGroups(BOOL panel) {
 
 NSArray *LTMenuItems(BOOL panel, NSString *group) {
     NSDictionary *items = @{
-        @"download": @[@"hideSave", @"hideHD", @"hideSound", @"hidePick", @"hidePhotos"],
+        @"download": @[@"hideSave", @"hideHD", @"hideSound", @"hidePick", @"hidePickAll", @"hidePhotos"],
         @"copy": @[@"hideLink", @"hideMusic", @"hideCaption", @"hideTrack", @"hideBio"],
         @"other": @[@"hideInfo", @"hidePlayer", @"hideReason", @"hideFilter", @"hideShareLink"]
     };
@@ -68,7 +68,8 @@ NSString *LTMenuTitle(NSString *key) {
         @"hideSave": @[@"Сохранить видео", @"Save video"], @"hideSound": @[@"Сохранить звук", @"Save sound"],
         @"hideHD": @[@"Сохранить видео в HD", @"Save HD video"],
         @"hideReason": @[@"Почему рекомендовано", @"Why recommended"],
-        @"hidePick": @[@"Выбрать фото", @"Choose photo"], @"hidePhotos": @[@"Сохранить все фото", @"Save all photos"],
+        @"hidePick": @[@"Сохранить текущее фото", @"Save current photo"],
+        @"hidePickAll": @[@"Выбрать фото", @"Choose photo"], @"hidePhotos": @[@"Сохранить все фото", @"Save all photos"],
         @"hideLink": @[@"Скопировать ссылку на пост", @"Copy post link"],
         @"hideMusic": @[@"Скопировать ссылку на звук", @"Copy sound link"],
         @"hideCaption": @[@"Скопировать описание", @"Copy caption"], @"hideTrack": @[@"Скопировать ID звука", @"Copy sound ID"],
