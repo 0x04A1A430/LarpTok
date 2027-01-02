@@ -75,9 +75,19 @@ static UIColor *LTMap(id view, id key, UIColor *color) {
     }
 }
 
+static NSMutableSet<NSString *> *installedSetters;
+
+static BOOL claimSetter(Class cls, SEL sel) {
+    if (!installedSetters) installedSetters = [NSMutableSet set];
+    NSString *key = [NSString stringWithFormat:@"%@|%@", NSStringFromClass(cls), NSStringFromSelector(sel)];
+    if ([installedSetters containsObject:key]) return NO;
+    [installedSetters addObject:key];
+    return YES;
+}
+
 static void LTColorSetter(Class cls, SEL sel) {
     Method method = LTMethod(cls, sel, "v24@0:8@16");
-    if (!method) return;
+    if (!method || !claimSetter(cls, sel)) return;
     NSString *key = NSStringFromSelector(sel);
     void (*prior)(id, SEL, UIColor *) = (void *)method_getImplementation(method);
     IMP hook = imp_implementationWithBlock(^(id view, UIColor *color) {
@@ -89,7 +99,7 @@ static void LTColorSetter(Class cls, SEL sel) {
 static void LTTitleSetter(void) {
     SEL sel = @selector(setTitleColor:forState:);
     Method method = LTMethod(UIButton.class, sel, "v32@0:8@16Q24");
-    if (!method) return;
+    if (!method || !claimSetter(UIButton.class, sel)) return;
     void (*prior)(UIButton *, SEL, UIColor *, UIControlState) = (void *)method_getImplementation(method);
     IMP hook = imp_implementationWithBlock(^(UIButton *button, UIColor *color, UIControlState state) {
         if (!NSThread.isMainThread || updatingTitle) {
@@ -156,7 +166,7 @@ static void LTAttributedSetter(Class cls, SEL sel, BOOL stateful) {
     const char *types = method_getTypeEncoding(method);
     NSString *selectorName = NSStringFromSelector(sel);
     if (stateful) {
-        if (strcmp(types, "v32@0:8@16Q24")) return;
+        if (strcmp(types, "v32@0:8@16Q24") || !claimSetter(cls, sel)) return;
         void (*prior)(id, SEL, NSAttributedString *, UIControlState) = (void *)method_getImplementation(method);
         class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id view, NSAttributedString *text, UIControlState state) {
             if (!NSThread.isMainThread || mappingColor || LTExcluded(view)) {
@@ -188,7 +198,7 @@ static void LTAttributedSetter(Class cls, SEL sel, BOOL stateful) {
             }
         }), types);
     } else {
-        if (strcmp(types, "v24@0:8@16")) return;
+        if (strcmp(types, "v24@0:8@16") || !claimSetter(cls, sel)) return;
         void (*prior)(id, SEL, NSAttributedString *) = (void *)method_getImplementation(method);
         class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id view, NSAttributedString *text) {
             if (!NSThread.isMainThread || mappingColor || LTExcluded(view)) {
@@ -222,8 +232,8 @@ static void LTAttributedSetter(Class cls, SEL sel, BOOL stateful) {
 }
 
 static void LTColorLayerSetter(Class cls, SEL sel) {
-    Method method = class_getInstanceMethod(cls, sel);
-    if (!method) return;
+    Method method = LTMethod(cls, sel, "v20@0:8^v16");
+    if (!method || !claimSetter(cls, sel)) return;
     const char *types = method_getTypeEncoding(method);
     NSString *key = NSStringFromSelector(sel);
     void (*prior)(id, SEL, CGColorRef) = (void *)method_getImplementation(method);
@@ -299,6 +309,7 @@ static void replayLayers(void) {
         for (NSString *name in items) {
             UIColor *original = items[name];
             SEL sel = NSSelectorFromString(name);
+            if (![layer respondsToSelector:sel]) continue;
             void (*setter)(id, SEL, CGColorRef) = (void *)[layer methodForSelector:sel];
             setter(layer, sel, original.CGColor);
         }
@@ -368,6 +379,7 @@ static void LTReloadAccent(void) {
         for (id name in items) {
             if ([name isKindOfClass:NSString.class]) {
                 SEL sel = NSSelectorFromString(name);
+                if (![view respondsToSelector:sel]) continue;
                 void (*setter)(id, SEL, id) = (void *)[view methodForSelector:sel];
                 setter(view, sel, items[name]);
             } else {
@@ -379,6 +391,7 @@ static void LTReloadAccent(void) {
             NSArray<NSString *> *parts = [record componentsSeparatedByString:@"|"];
             SEL sel = NSSelectorFromString(parts.firstObject);
             id value = attributed[record];
+            if (![view respondsToSelector:sel]) continue;
             if (parts.count > 1) {
                 UIControlState state = (UIControlState)parts[1].integerValue;
                 void (*setter)(id, SEL, id, UIControlState) = (void *)[view methodForSelector:sel];
@@ -393,9 +406,9 @@ static void LTReloadAccent(void) {
 }
 
 static void installColorSetters(void) {
-    if (targets || !accent) return;
-    targets = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
-    layerTargets = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
+    if (!accent) return;
+    if (!targets) targets = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
+    if (!layerTargets) layerTargets = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
     LTColorSetter(UIView.class, @selector(setBackgroundColor:));
     LTColorSetter(UIView.class, @selector(setTintColor:));
     LTColorSetter(UILabel.class, @selector(setTextColor:));

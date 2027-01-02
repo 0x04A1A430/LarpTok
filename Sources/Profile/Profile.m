@@ -77,7 +77,7 @@ static void selectStory(UIViewController *page, UIViewController *top, NSString 
         NSString *kind = LTFlag(post, @"isStoryPhoto") ? LTTitle(@"Фото", @"Photo") : LTTitle(@"Видео", @"Video");
         NSString *date = LTUploadLabel(LTUploadDate(LTObject(post, @"createTime")), NO);
         NSString *title = [NSString stringWithFormat:@"%@ · %@", kind, date];
-        if (LTStoryRemaining(saved[identifier], now))
+        if (identifier && LTStoryRemaining(saved[identifier], now))
             title = [title stringByAppendingString:LTTitle(@" · Просмотрено", @" · Seen")];
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             // A profile may refresh while the chooser is open. Never export from a stale URL.

@@ -41,6 +41,7 @@ static void updatePanel(UIViewController *panel) {
     if (![table isKindOfClass:UITableView.class]) return;
     UIView *old = table.tableFooterView;
     LTExtraSpeedFooter *existing = [old isKindOfClass:LTExtraSpeedFooter.class] ? (LTExtraSpeedFooter *)old : nil;
+    if (existing && LTEnabled(@"player.speed3x")) return;
     if (!LTEnabled(@"player.speed3x") || !panelPlayer(panel) || !LTNeedsTripleSpeed(LTObject(panel, @"choiceValues"))) {
         if (existing) {
             [existing.original removeFromSuperview];

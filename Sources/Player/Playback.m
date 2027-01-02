@@ -98,10 +98,10 @@ static void installPlayer(Class cls) {
     if (m) {
         IMP show = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^(id player, NSInteger reason) {
-            ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
-            recoverAudio(player);
             unsigned long version = atomic_fetch_add(&displayVersion, 1) + 1;
             currentPlayer = player;
+            ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
+            recoverAudio(player);
             LTPlaybackDisplayChanged(player);
             if (version != atomic_load(&displayVersion)) return;
             refreshEndMode();
@@ -212,8 +212,9 @@ static BOOL ownsMethod(Class cls, SEL sel) {
     return found;
 }
 
-static BOOL claimSlideHook(Class cls, SEL sel) {
-    if (!cls || class_isMetaClass(cls) || !ownsMethod(cls, sel)) return NO;
+static BOOL claimSlideHook(Class cls, SEL sel, BOOL requireOwns) {
+    if (!cls || class_isMetaClass(cls) || (requireOwns && !ownsMethod(cls, sel))) return NO;
+    if (!slideHooks) slideHooks = [NSMutableSet set];
     NSString *key = [NSString stringWithFormat:@"%s|%@", class_getName(cls), NSStringFromSelector(sel)];
     if ([slideHooks containsObject:key]) return NO;
     [slideHooks addObject:key];
@@ -234,12 +235,7 @@ static Method flexibleSlideMethod(Class cls, SEL sel, char ret, int args) {
 }
 
 static BOOL claimFlexibleHook(Class cls, SEL sel) {
-    if (!cls || class_isMetaClass(cls)) return NO;
-    if (!slideHooks) slideHooks = [NSMutableSet set];
-    NSString *key = [NSString stringWithFormat:@"%s|%@", class_getName(cls), NSStringFromSelector(sel)];
-    if ([slideHooks containsObject:key]) return NO;
-    [slideHooks addObject:key];
-    return YES;
+    return claimSlideHook(cls, sel, NO);
 }
 
 // TikTok's private slide direction for the author/profile destination is 4
@@ -263,7 +259,7 @@ static id authorDestination(id owner, UIPanGestureRecognizer *pan) {
 static BOOL hookSlideTransition(Class cls, NSString *name) {
     SEL sel = NSSelectorFromString(name);
     Method method = LTMethod(cls, sel, "B32@0:8Q16@24") ?: LTMethod(cls, sel, "B32@0:8q16@24");
-    if (!method || !claimSlideHook(cls, sel)) return method != NULL;
+    if (!method || !claimSlideHook(cls, sel, YES)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, NSUInteger direction, id gesture) {
         NSInteger swipe = horizontalSwipeDirection(gesture);
@@ -281,9 +277,7 @@ static BOOL hookSlideTransition(Class cls, NSString *name) {
 static BOOL hookTabSlide(Class cls) {
     SEL sel = NSSelectorFromString(@"isTabSlideEnable");
     Method method = LTMethod(cls, sel, "B16@0:8");
-    if (!method || !claimSlideHook(cls, sel)) return method != NULL;
-    IMP native = method_getImplementation(method);
-    (void)native;
+    if (!method || !claimSlideHook(cls, sel, YES)) return method != NULL;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
         // Feed tabs must never slide horizontally; profile swipe is handled separately.
         (void)owner;
@@ -295,9 +289,7 @@ static BOOL hookTabSlide(Class cls) {
 static BOOL hookProfileSlide(Class cls) {
     SEL sel = NSSelectorFromString(@"p_shouldSlideToUserProfileWithGesture:direction:model:");
     Method method = LTMethod(cls, sel, "B40@0:8@16Q24@32") ?: LTMethod(cls, sel, "B40@0:8@16q24@32");
-    if (!method || !claimSlideHook(cls, sel)) return method != NULL;
-    IMP prior = method_getImplementation(method);
-    (void)prior;
+    if (!method || !claimSlideHook(cls, sel, YES)) return method != NULL;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id object, id gesture, NSUInteger direction, id model) {
         (void)object;
         (void)direction;

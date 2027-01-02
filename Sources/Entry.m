@@ -344,12 +344,17 @@ static void LTLaunchModAuthorized(void) {
 
 static void LTBootWhenActive(void) {
     static BOOL started, waiting;
+    static id activationToken;
     if (started || waiting) return;
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         waiting = YES;
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+        activationToken = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 waiting = NO;
+                if (activationToken) {
+                    [NSNotificationCenter.defaultCenter removeObserver:activationToken];
+                    activationToken = nil;
+                }
                 LTBootWhenActive();
             }];
         return;

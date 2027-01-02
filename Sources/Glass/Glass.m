@@ -22,21 +22,42 @@ static BOOL needsFrame(UIView *view, CGRect target) {
 }
 
 static NSInteger tabType(UIButton *button) {
-    SEL selector = NSSelectorFromString(@"type");
-    Method m = LTMethod(button.class, selector, "q16@0:8");
-    return m ? ((NSInteger(*)(id, SEL))method_getImplementation(m))(button, selector) : -1;
+    static NSMutableDictionary<NSValue *, NSValue *> *cache;
+    static SEL selector;
+    if (!cache) {
+        cache = [NSMutableDictionary dictionary];
+        selector = NSSelectorFromString(@"type");
+    }
+    NSValue *key = [NSValue valueWithPointer:(__bridge void *)button.class];
+    NSValue *impValue = cache[key];
+    if (!impValue) {
+        Method m = LTMethod(button.class, selector, "q16@0:8");
+        impValue = [NSValue valueWithPointer:(void *)method_getImplementation(m)];
+        cache[key] = impValue;
+    }
+    IMP imp = (IMP)impValue.pointerValue;
+    return imp ? ((NSInteger(*)(id, SEL))imp)(button, selector) : -1;
 }
 
 static id nativeSelection(UITabBar *bar) {
+    static Class controllerClass;
+    static SEL typeSel, buttonSel;
+    static IMP readIMP, lookupIMP;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        controllerClass = NSClassFromString(@"TTKTabBarController");
+        typeSel = NSSelectorFromString(@"selectedButtonType");
+        buttonSel = NSSelectorFromString(@"buttonForType:");
+        Method read = LTMethod(controllerClass, typeSel, "q16@0:8");
+        Method lookup = LTMethod(controllerClass, buttonSel, "@24@0:8q16");
+        readIMP = read ? method_getImplementation(read) : NULL;
+        lookupIMP = lookup ? method_getImplementation(lookup) : NULL;
+    });
     id controller = LTObject(bar, @"layoutDelegate");
-    if (![controller isKindOfClass:NSClassFromString(@"TTKTabBarController")] ||
-        LTObject(controller, @"visualTabBar") != bar) return nil;
-    SEL type = NSSelectorFromString(@"selectedButtonType"), button = NSSelectorFromString(@"buttonForType:");
-    Method read = LTMethod(object_getClass(controller), type, "q16@0:8");
-    Method lookup = LTMethod(object_getClass(controller), button, "@24@0:8q16");
-    if (!read || !lookup) return nil;
-    NSInteger selected = ((NSInteger (*)(id, SEL))method_getImplementation(read))(controller, type);
-    return ((id (*)(id, SEL, NSInteger))method_getImplementation(lookup))(controller, button, selected);
+    if (!controllerClass || ![controller isKindOfClass:controllerClass] ||
+        LTObject(controller, @"visualTabBar") != bar || !readIMP || !lookupIMP) return nil;
+    NSInteger selected = ((NSInteger (*)(id, SEL))readIMP)(controller, typeSel);
+    return ((id (*)(id, SEL, NSInteger))lookupIMP)(controller, buttonSel, selected);
 }
 
 // Main-thread snapshot. Layout and video sizing can run several times per frame.

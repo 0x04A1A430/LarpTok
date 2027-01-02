@@ -62,10 +62,7 @@ static NSString *ltStreakChatID(id object) {
 }
 
 static id ltStreakPeerUser(id object) {
-    id conversation = LTObject(object, @"conversation");
-    id peer = LTObject(conversation, @"peerUser") ?: LTObject(object, @"peerUser");
-    if (peer) return peer;
-    return nil;
+    return LTObject(LTObject(object, @"conversation"), @"peerUser") ?: LTObject(object, @"peerUser");
 }
 
 static NSString *ltStreakPeer(id object) {
@@ -343,17 +340,23 @@ static NSInteger ltInboxStreakCount(id object, NSUInteger depth, NSMutableSet *s
             const char *encoding = method_getTypeEncoding(method);
             if (!encoding) continue;
             char result = encoding[0];
+            IMP imp = method_getImplementation(method);
+            if (!imp) continue;
             if (result == 'q' || result == 'Q' || result == 'i' || result == 'I' || result == 'l' || result == 'L') {
                 long long value = 0;
-                if (result == 'q' || result == 'l') value = ((long long(*)(id, SEL))method_getImplementation(method))(object, sel);
-                else if (result == 'i') value = ((int(*)(id, SEL))method_getImplementation(method))(object, sel);
-                else if (result == 'I') value = ((unsigned int(*)(id, SEL))method_getImplementation(method))(object, sel);
-                else value = ((unsigned long(*)(id, SEL))method_getImplementation(method))(object, sel);
+                @try {
+                    if (result == 'q' || result == 'l') value = ((long long(*)(id, SEL))imp)(object, sel);
+                    else if (result == 'i') value = ((int(*)(id, SEL))imp)(object, sel);
+                    else if (result == 'I') value = ((unsigned int(*)(id, SEL))imp)(object, sel);
+                    else value = ((unsigned long(*)(id, SEL))imp)(object, sel);
+                } @catch (__unused NSException *error) { value = 0; }
                 if (value >= 1 && value <= 100000) { free(methods); return (NSInteger)value; }
             } else if (result == 'd' || result == 'f') {
-                double value = result == 'd' ?
-                    ((double(*)(id, SEL))method_getImplementation(method))(object, sel) :
-                    ((float(*)(id, SEL))method_getImplementation(method))(object, sel);
+                double value = 0;
+                @try {
+                    value = result == 'd' ? ((double(*)(id, SEL))imp)(object, sel) :
+                        ((float(*)(id, SEL))imp)(object, sel);
+                } @catch (__unused NSException *error) { value = 0; }
                 if (value >= 1 && value <= 100000) { free(methods); return (NSInteger)value; }
             } else if (result == '@') {
                 id value = nil;
@@ -409,6 +412,19 @@ static BOOL ltStreakEntryAdvanced(NSUserDefaults *prefs, NSString *account, NSDi
     return LTStreakSendClaimed(prefs, account, chat, end);
 }
 
+static NSDictionary *ltStreakRow(NSString *title, NSString *chat, NSTimeInterval end, NSString *peer, NSTimeInterval start) {
+    return @{@"title": [(title ?: @"") copy], @"chat": [(chat ?: @"") copy], @"end": @(end),
+             @"peer": [(peer ?: @"") copy], @"start": @(start)};
+}
+
+static NSString *ltContactTitle(id contact, UIViewController *page, NSString *fallback) {
+    NSString *handle = LTAuthorHandle(contact);
+    if (handle.length) return [@"@" stringByAppendingString:handle];
+    id title = LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
+               page.navigationItem.title ?: page.title ?: fallback;
+    return [title isKindOfClass:NSString.class] ? title : fallback;
+}
+
 static BOOL ltHarvestLite(id chat, NSString *identifier, NSString *title, NSString *peer,
                           NSMutableDictionary *entries, NSString *account, NSTimeInterval now) {
     if (!chat || !identifier.length || !account.length || !entries) return NO;
@@ -423,8 +439,7 @@ static BOOL ltHarvestLite(id chat, NSString *identifier, NSString *title, NSStri
     }
     if (!title.length) title = old[@"title"] ?: LTTitle(@"Чат без названия", @"Untitled chat");
     if (!peer) peer = old[@"peer"] ?: @"";
-    NSDictionary *row = @{@"title": [title copy], @"chat": [identifier copy], @"end": @(end),
-                          @"peer": [peer copy], @"start": @(start)};
+    NSDictionary *row = ltStreakRow(title, identifier, end, peer, start);
     if ([old isEqual:row]) return NO;
     entries[identifier] = row;
     return YES;
@@ -447,8 +462,7 @@ static BOOL ltHarvestModel(id model, NSString *chat, NSString *title, NSString *
     if (!title.length) title = old[@"title"];
     if (!title.length) title = LTTitle(@"Чат без названия", @"Untitled chat");
     if (!peer) peer = old[@"peer"] ?: @"";
-    NSDictionary *row = @{@"title": [title copy], @"chat": [chat copy], @"end": @(end),
-                          @"peer": [peer copy], @"start": @(start)};
+    NSDictionary *row = ltStreakRow(title, chat, end, peer, start);
     if ([old isEqual:row]) return NO;
     entries[chat] = row;
     return YES;
@@ -653,6 +667,7 @@ static BOOL ltBackgroundSend(NSString *account, NSString *chat, NSString *peer, 
         !LTClaimStreakSend(prefs, account, chat, peer, text, now, end)) return NO;
     if (handled) [handled addObject:chat];
     NSString *conversationTitle = ltStreakTitle(conversation, LTObject(conversation, @"peerUser"), entries[chat][@"title"]);
+    NSDictionary *priorEntry = [entries[chat] isKindOfClass:NSDictionary.class] ? [entries[chat] copy] : nil;
     ltAdvanceStreakEntry(account, entries, chat, end, conversationTitle, peer, now);
     LTRecord(@"chat.streakAutoRequested", 1);
     BOOL sent = NO;
@@ -671,7 +686,15 @@ static BOOL ltBackgroundSend(NSString *account, NSString *chat, NSString *peer, 
     } @catch (__unused NSException *error) {
         sent = NO;
     }
-    if (!sent) { LTRecord(@"chat.streakAuto", -1); return NO; }
+    if (!sent) {
+        LTReleaseStreakSendClaim(prefs, account, chat, end);
+        if (priorEntry) entries[chat] = priorEntry;
+        else [entries removeObjectForKey:chat];
+        LTSaveStreakEntries(prefs, account, entries);
+        [handled removeObject:chat];
+        LTRecord(@"chat.streakAuto", -1);
+        return NO;
+    }
     return YES;
 }
 
@@ -915,10 +938,7 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
                 // opens without an eligible endAtTime model.
                 NSString *peer = directPeer(page, account, chat) ?: entries[chat][@"peer"];
                 id contact = peer.length ? LTObject(LTObject(page, @"conversation"), @"peerUser") : nil;
-                NSString *handle = LTAuthorHandle(contact);
-                NSString *title = handle.length ? [@"@" stringByAppendingString:handle] :
-                                  (LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
-                                   page.navigationItem.title ?: page.title ?: entries[chat][@"title"]);
+                NSString *title = ltContactTitle(contact, page, entries[chat][@"title"]);
                 if (ltHarvestLite(page, chat, title, peer, entries, account, now))
                     LTSaveStreakEntries(NSUserDefaults.standardUserDefaults, account, entries);
                 refreshReminders();
@@ -931,14 +951,10 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
         } else {
             NSString *peer = page ? directPeer(page, account, chat) : entries[chat][@"peer"];
             id contact = peer.length ? LTObject(LTObject(page, @"conversation"), @"peerUser") : nil;
-            NSString *handle = LTAuthorHandle(contact);
-            NSString *title = handle.length ? [@"@" stringByAppendingString:handle] :
-                              (LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
-                               page.navigationItem.title ?: page.title ?: entries[chat][@"title"]);
-            if (![title isKindOfClass:NSString.class] || !title.length)
+            NSString *title = ltContactTitle(contact, page, entries[chat][@"title"]);
+            if (!title.length)
                 title = LTTitle(@"Чат без названия", @"Untitled chat");
-            NSDictionary *row = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end), @"peer": peer ?: @"",
-                                  @"start": @(LTStreakTime(model, @"remindAtTime"))};
+            NSDictionary *row = ltStreakRow(title, chat, end, peer, LTStreakTime(model, @"remindAtTime"));
             if ([entries[chat] isEqual:row]) {
                 if (page && !explicitUpdate) refreshReminders();
                 return;

@@ -40,9 +40,7 @@ static void openExternal(NSURL *url, void (^completion)(BOOL)) {
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
         LTRecord(success ? @"media.externalBrowser" : @"media.externalFailed", 1);
         LTFinishLink(opening, identity, success);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            [opening removeObjectForKey:identity];
-        });
+        [opening removeObjectForKey:identity];
     }];
 }
 

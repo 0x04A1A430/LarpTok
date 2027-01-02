@@ -230,12 +230,6 @@ static UIStackView *stackForWindow(UIWindow *window) {
     return toast;
 }
 
-- (void)updateTitle:(NSString *)title message:(NSString *)message progress:(BOOL)progress
-            actions:(NSArray<LTToastAction *> *)actions {
-    if (_dismissed) return;
-    [self setTitle:title message:message progress:progress actions:actions];
-}
-
 - (void)updateMessage:(NSString *)message {
     if (_dismissed) return;
     _messageLabel.text = message.length ? message : nil;
@@ -252,12 +246,12 @@ static UIStackView *stackForWindow(UIWindow *window) {
 
 - (void)dismiss {
     if (_dismissed) return;
-    _dismissed = YES;
     if (!NSThread.isMainThread) {
         __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf dismiss]; });
         return;
     }
+    _dismissed = YES;
     UIStackView *stack = (UIStackView *)self.superview;
     UIWindow *window = stack.window;
     [stack removeArrangedSubview:self];

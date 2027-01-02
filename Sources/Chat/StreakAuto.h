@@ -84,3 +84,15 @@ static inline BOOL LTClaimStreakSend(NSUserDefaults *prefs, NSString *account, N
     [prefs setObject:live forKey:key];
     return YES;
 }
+
+// Undo a claim when the send itself failed, so the next foreground pass can retry.
+static inline void LTReleaseStreakSendClaim(NSUserDefaults *prefs, NSString *account, NSString *chat, NSTimeInterval end) {
+    if (!prefs || !account.length || !chat.length || !(end > 0)) return;
+    NSString *key = LTStreakSendLedgerKey(account);
+    NSDictionary *prior = [prefs dictionaryForKey:key];
+    NSDictionary *record = prior[chat];
+    if (![record isKindOfClass:NSDictionary.class] || [record[@"end"] doubleValue] != end) return;
+    NSMutableDictionary *live = [prior mutableCopy];
+    [live removeObjectForKey:chat];
+    [prefs setObject:live forKey:key];
+}

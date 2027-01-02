@@ -32,8 +32,10 @@ static NSString *postID(id owner) {
 }
 
 static UIView *replyView(UIView *root, CGRect area) {
+    static Class footerClass;
+    if (!footerClass) footerClass = NSClassFromString(@"AWESubCommentFooterView");
     if (root.hidden || root.alpha < 0.01) return nil;
-    if ([root isKindOfClass:NSClassFromString(@"AWESubCommentFooterView")]) return root;
+    if (footerClass && [root isKindOfClass:footerClass]) return root;
     for (UIView *child in root.subviews) {
         if (!CGRectIntersectsRect(area, child.frame)) continue;
         UIView *found = replyView(child, [root convertRect:area toView:child]);

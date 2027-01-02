@@ -103,14 +103,25 @@ static void syncLike(id element) {
 
 static UIView *findLikeControl(UIView *root, unsigned depth) {
     if (![root isKindOfClass:UIView.class]) return nil;
-    NSString *name = NSStringFromClass(root.class).lowercaseString;
-    if ([name containsString:@"like"]) return root;
+    static NSMapTable<Class, NSNumber *> *likeClasses;
+    if (!likeClasses) likeClasses = [NSMapTable weakToStrongObjectsMapTable];
+    NSNumber *cached = [likeClasses objectForKey:root.class];
+    BOOL isLike = cached ? cached.boolValue :
+        [NSStringFromClass(root.class).lowercaseString containsString:@"like"];
+    if (!cached) [likeClasses setObject:@(isLike) forKey:root.class];
+    if (isLike) return root;
     if (!depth) return nil;
     for (UIView *child in root.subviews) {
         UIView *found = findLikeControl(child, depth - 1);
         if (found) return found;
     }
     return nil;
+}
+
+static void syncCommentLike(id cell) {
+    UIView *like = LTObject(cell, @"likeButton");
+    if (!like) like = findLikeControl(cell, 4);
+    if (like) visit(like, 6);
 }
 
 static void installLikeViews(void) {
@@ -128,9 +139,7 @@ static void installLikeViews(void) {
                              @"_TtC17TikTokCommentImpl28TTKCommentCollectionViewCell"]) {
         LTAfter(name, @"layoutSubviews", ^(id cell) {
             if (!heartColor) return;
-            UIView *like = LTObject(cell, @"likeButton");
-            if (!like) like = findLikeControl(cell, 4);
-            if (like) visit(like, 6);
+            syncCommentLike(cell);
         });
     }
     // Comment like buttons change image inside updateLikeState, not layout.
@@ -147,15 +156,10 @@ static void installLikeViews(void) {
             (void)animate;
             prior(cell, state, animated, animate);
             if (!heartColor || !NSThread.isMainThread) return;
-            UIView *like = LTObject(cell, @"likeButton");
-            if (!like) like = findLikeControl(cell, 4);
-            if (like) visit(like, 6);
+            syncCommentLike(cell);
             __weak id weakCell = cell;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
-                dispatch_get_main_queue(), ^{
-                    UIView *again = LTObject(weakCell, @"likeButton") ?: findLikeControl(weakCell, 4);
-                    if (again) visit(again, 6);
-                });
+                dispatch_get_main_queue(), ^{ syncCommentLike(weakCell); });
         }), encoding);
     }
     for (NSString *event in @[@"containerWillDisplay", @"componentViewDidLoad", @"mountStateDidUpdate"]) {

@@ -58,6 +58,7 @@ static void check(BOOL manual) {
             if (![origin([prefs stringForKey:serverKey]) isEqual:base]) return;
             int fields[3];
             if (!LTParseVersion(latest.UTF8String, fields) || strlen(latest.UTF8String) != latest.length) {
+                [prefs setDouble:NSDate.date.timeIntervalSince1970 forKey:checkedKey];
                 if (manual) message([NSString stringWithFormat:LTTitle(@"Сервис обновлений недоступен (%ld).",
                     @"Update service unavailable (%ld)."), (long)(error ? error.code : status)]);
                 return;
@@ -99,7 +100,8 @@ static void configure(void) {
                 return;
             }
             BOOL changed = ![url isEqual:LTAPIOrigin()];
-            [prefs setObject:url.absoluteString forKey:serverKey];
+            if (url) [prefs setObject:url.absoluteString forKey:serverKey];
+            else [prefs removeObjectForKey:serverKey];
             if (changed) [NSNotificationCenter.defaultCenter postNotificationName:@"LTAPIChanged" object:nil];
             [prefs setDouble:0 forKey:checkedKey];
             if (url) check(YES);

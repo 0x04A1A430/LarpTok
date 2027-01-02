@@ -132,7 +132,6 @@ static void sendReport(BOOL manual) {
         } else {
             lastStatus = [NSString stringWithFormat:LTTitle(@"Ошибка отправки (%ld)", @"Upload failed (%ld)"),
                 (long)(error ? error.code : code)];
-            stopReporting();
         }
         if (manual) showStatus([NSString stringWithFormat:@"%@ · %@", sessionID, lastStatus]);
         schedule();

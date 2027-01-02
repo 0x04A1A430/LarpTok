@@ -78,9 +78,10 @@ private struct LTBarStyle: Equatable {
 
     func capsuleWidth(_ available: CGFloat, count: Int) -> CGFloat {
         let slots = CGFloat(count)
-        let limit = compact && count < 5 ? slots * 62 + 8 : 390
+        let inset = min(4, max(0, (available - 44 * slots) / 2))
+        let limit = compact && count < 5 ? slots * 62 + 2 * inset : 390
         let desired = min(available - 12, limit, available * CGFloat(width))
-        return max(0, min(available, max(slots * 44 + 8, desired)))
+        return max(0, min(available, max(slots * 44 + 2 * inset, desired)))
     }
 }
 

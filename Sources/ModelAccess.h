@@ -3,7 +3,8 @@
 #import <objc/runtime.h>
 #import <string.h>
 
-// Never replace an inherited implementation on its superclass.
+// Inherited implementations are returned too; callers that must own the
+// method check ownership explicitly before replacing it.
 static inline Method LTMethod(Class cls, SEL selector, const char *encoding) {
     Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
     return method && !strcmp(method_getTypeEncoding(method), encoding) ? method : NULL;

@@ -1,5 +1,9 @@
 import SwiftUI
 
+private let ltDefaultOptionKeys: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
+private let ltExtraOptionKeys: Set<String> = ["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
+    "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"]
+
 final class LTDiagnostics: ObservableObject {
     static let shared = LTDiagnostics()
     @Published private(set) var counts: [String: Int] = [:]
@@ -37,9 +41,8 @@ final class LTDiagnostics: ObservableObject {
         for key in ["regionMode", "available", "reads", "changes", "apiConfigured"] {
             if let value = native[key] as? NSNumber { metrics[key] = value.intValue }
         }
-        let defaults: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
-        let names = defaults.union(options).union(["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
-            "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"])
+        let defaults = ltDefaultOptionKeys
+        let names = defaults.union(options).union(ltExtraOptionKeys)
         let enabled = names.filter { key in
             (prefs.object(forKey: "larptok." + key) as? Bool) ?? defaults.contains(key)
         }
@@ -65,21 +68,15 @@ struct LTDiagnosticView: View {
 
     private func enabledOptions() -> [String] {
         let prefs = UserDefaults.standard
-        let defaults: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
-        let extra: Set<String> = ["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
-            "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"]
-        let keys = Set(options).union(defaults).union(extra)
+        let defaults = ltDefaultOptionKeys
+        let keys = Set(options).union(defaults).union(ltExtraOptionKeys)
         return keys.filter { key in
             (prefs.object(forKey: "larptok." + key) as? Bool) ?? defaults.contains(key)
         }.sorted()
     }
 
     private func reapplyEnabled() {
-        let prefs = UserDefaults.standard
-        let defaults: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
-        let extra: Set<String> = ["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
-            "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"]
-        let keys = Set(options).union(defaults).union(extra).sorted()
+        let keys = enabledOptions()
         let center = NotificationCenter.default
         for key in keys {
             center.post(name: Notification.Name("LTOptionChanged"), object: key)

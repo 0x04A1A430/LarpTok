@@ -42,8 +42,9 @@ static NSString *accountKey(void) {
     NSMutableArray *groups = [NSMutableArray array];
     for (NSUInteger i = 0; i <= self.names.count; i++) [groups addObject:[NSMutableArray array]];
     id models = LTObject(self.source, @"chatModels");
+    Class chatClass = NSClassFromString(@"AWEIMChatModel");
     if ([models isKindOfClass:NSArray.class]) for (id chat in models) {
-        if (![chat isKindOfClass:NSClassFromString(@"AWEIMChatModel")]) continue;
+        if (!chatClass || ![chat isKindOfClass:chatClass]) continue;
         NSString *identifier = LTChatID(chat);
         if (!identifier) continue;
         NSNumber *match = membership[identifier];
@@ -80,7 +81,16 @@ static NSString *accountKey(void) {
         target:self action:@selector(done)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:LTTitle(@"Создать", @"Create")
         style:UIBarButtonItemStylePlain target:self action:@selector(createFolder)];
-    self.folders = [[NSUserDefaults.standardUserDefaults dictionaryForKey:self.key] mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSDictionary *stored = [NSUserDefaults.standardUserDefaults dictionaryForKey:self.key];
+    NSMutableDictionary *clean = [NSMutableDictionary dictionary];
+    if ([stored isKindOfClass:NSDictionary.class]) for (id key in stored) {
+        id value = stored[key];
+        if (![key isKindOfClass:NSString.class] || ![value isKindOfClass:NSArray.class]) continue;
+        NSMutableArray *items = [NSMutableArray array];
+        for (id item in value) if ([item isKindOfClass:NSString.class] && [item length]) [items addObject:item];
+        clean[key] = items;
+    }
+    self.folders = clean;
     [self reload];
 }
 
@@ -204,6 +214,8 @@ static NSString *accountKey(void) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
+    if (path.section >= (NSInteger)self.groups.count ||
+        path.row >= (NSInteger)[self.groups[path.section] count]) { [self reload]; return; }
     NSString *chat = LTChatID(self.groups[path.section][path.row]);
     if (![self valid] || !chat) { [self reload]; return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:LTTitle(@"Чат", @"Chat")

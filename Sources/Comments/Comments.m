@@ -12,11 +12,9 @@
 extern void LTExportFiles(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 extern void LTExportFilesSilent(UIViewController *, NSArray<NSURL *> *, NSString *, LTMediaType);
 
-static char stickerKey, stickerTapKey;
-static BOOL showStickers, showPhotos, showFlags, styleEnabled;
+static BOOL showPhotos, showFlags, styleEnabled;
 
 static void readCellOptions(void) {
-    showStickers = LTEnabled(@"comments.sticker");
     showPhotos = LTEnabled(@"comments.photo");
     showFlags = LTEnabled(@"comments.flags");
     styleEnabled = LTEnabled(@"comments.typography");
@@ -65,28 +63,9 @@ static void styleCell(UIView *cell, BOOL enabled) {
     if (reply) rail.frame = CGRectMake(rtl ? card.bounds.size.width - 6 : 4, 8, 2, card.bounds.size.height - 16);
 }
 
-static void stickerButton(UIView *cell, id model) {
-    (void)model;
-    UIButton *button = objc_getAssociatedObject(cell, &stickerKey);
-    if (button) {
-        [button removeFromSuperview];
-        objc_setAssociatedObject(cell, &stickerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    UIView *preview = LTObject(cell, @"stickerPreview");
-    id tap = preview ? objc_getAssociatedObject(preview, &stickerTapKey) : nil;
-    if ([tap isKindOfClass:UIGestureRecognizer.class] && ((UIGestureRecognizer *)tap).view == preview) {
-        [preview removeGestureRecognizer:tap];
-        objc_setAssociatedObject(preview, &stickerTapKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-}
-
 static void resetButton(UIButton *button) {
     if (button.tracking) [button cancelTrackingWithEvent:nil];
     if (button && !button.hidden) button.hidden = YES;
-}
-
-static void resetMedia(UIView *cell) {
-    resetButton(objc_getAssociatedObject(cell, &stickerKey));
 }
 
 static void updateDetailButton(UIViewController *controller, BOOL rescan) {
@@ -181,6 +160,7 @@ static void resetCommentHandle(id cell) {
 }
 
 static void commentHandleForCell(id cell) {
+    if (!LTEnabled(@"display.handle")) { resetCommentHandle(cell); return; }
     UILabel *label = commentNameLabel(cell);
     if (!label) return;
     id comment = LTCellComment(cell);
@@ -268,18 +248,25 @@ static UIVisualEffectView *ensureBlur(UIView *view) {
     return blur;
 }
 
-static void applySurface(UIView *view, BOOL addBlur) {
-    if (![view isKindOfClass:UIView.class]) return;
+static UIColor *ltSurfacePrior(UIView *view, BOOL *fresh) {
     UIColor *prior = objc_getAssociatedObject(view, &colorKey);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
-    // A renderer or theme change can replace the panel's native color while
+    // A renderer or theme change can replace the native color while
     // transparency is active. Never restore the previous theme over it.
     if (prior && ![applied isEqual:view.backgroundColor]) {
         objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         prior = nil;
-        applied = nil;
     }
+    *fresh = !prior;
+    return prior ?: view.backgroundColor;
+}
+
+static void applySurface(UIView *view, BOOL addBlur) {
+    if (![view isKindOfClass:UIView.class]) return;
+    BOOL fresh = NO;
+    UIColor *prior = ltSurfacePrior(view, &fresh);
+    UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
     if (!LTEnabled(@"comments.transparent")) {
         UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
         if (blur) {
@@ -293,11 +280,8 @@ static void applySurface(UIView *view, BOOL addBlur) {
         }
         return;
     }
-    if (!prior) {
-        prior = view.backgroundColor;
-        if (!prior || safeColorAlpha(prior) < 0.6) return;
-        objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    if (!prior || safeColorAlpha(prior) < 0.6) return;
+    if (fresh) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
     CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
@@ -322,19 +306,11 @@ static void clearSurface(UIView *view) {
         applySurface(view, NO);
         return;
     }
-    UIColor *prior = objc_getAssociatedObject(view, &colorKey);
+    BOOL fresh = NO;
+    UIColor *prior = ltSurfacePrior(view, &fresh);
     UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
-    if (prior && ![applied isEqual:view.backgroundColor]) {
-        objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        prior = nil;
-        applied = nil;
-    }
-    if (!prior) {
-        prior = view.backgroundColor;
-        if (!prior || safeColorAlpha(prior) <= 0.01) return;
-        objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    if (!prior || safeColorAlpha(prior) <= 0.01) return;
+    if (fresh) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIVisualEffectView *blur = objc_getAssociatedObject(view, &blurKey);
     if (blur) {
         [blur removeFromSuperview];
@@ -560,18 +536,10 @@ static void hideCommentFeedback(UIView *root) {
 
 static void clearAncestorColor(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
-    UIColor *prior = objc_getAssociatedObject(view, &colorKey);
-    UIColor *applied = objc_getAssociatedObject(view, &appliedColorKey);
-    if (prior && ![applied isEqual:view.backgroundColor]) {
-        objc_setAssociatedObject(view, &colorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, &appliedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        prior = nil;
-    }
-    if (!prior) {
-        prior = view.backgroundColor;
-        if (!prior || safeColorAlpha(prior) < 0.6) return;
-        objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    BOOL fresh = NO;
+    UIColor *prior = ltSurfacePrior(view, &fresh);
+    if (!prior || safeColorAlpha(prior) < 0.6) return;
+    if (fresh) objc_setAssociatedObject(view, &colorKey, prior, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     double percent = [NSUserDefaults.standardUserDefaults doubleForKey:@"larptok.comments.transparency"];
     CGFloat alpha = safeColorAlpha(prior) * (1 - MIN(100, MAX(0, percent)) / 100.0);
     UIColor *color = [prior colorWithAlphaComponent:alpha];
@@ -728,8 +696,8 @@ static void background(UIView *view) {
             }
         }
         walkBackgrounds(surface, surface, 0);
+        styleCommentHeader(view, surface, transparent);
     }
-    styleCommentHeader(view, surface, transparent);
 }
 
 static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
@@ -737,8 +705,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
     if (![cls isSubclassOfClass:UIView.class] || !LTMethod(cls, @selector(layoutSubviews), "v16@0:8") ||
         !LTMethod(cls, @selector(prepareForReuse), "v16@0:8")) return NO;
     BOOL binding = LTWatchCommentBinding(cls, NSClassFromString(@"AWECommentModel"), ^(UIView *cell) {
-        resetMedia(cell);
-        if (showStickers) [cell setNeedsLayout];
+        (void)cell;
     });
     if (!binding && !LTMethod(cls, NSSelectorFromString(@"commentModel"), "@16@0:8")) return NO;
     LTAfter(name, @"layoutSubviews", ^(UIView *cell) {
@@ -747,21 +714,16 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         if (!mediaOnly) {
             commentHandleForCell(cell);
             styleCell(cell, styleEnabled);
-            whitenCommentAccents(cell);
+            if (LTEnabled(@"comments.transparent")) whitenCommentAccents(cell);
             flagForCell(cell);
         }
-        stickerButton(cell, showStickers ? LTCellComment(cell) : nil);
     });
     LTAfter(name, @"didMoveToWindow", ^(UIView *cell) {
         if (cell.window) [cell setNeedsLayout];
-        else {
-            [commentCells removeObject:cell];
-            resetMedia(cell);
-        }
+        else [commentCells removeObject:cell];
     });
     LTAfter(name, @"prepareForReuse", ^(UIView *cell) {
         LTClearCellComment(cell);
-        resetMedia(cell);
         if (!mediaOnly) {
             resetCommentHandle(cell);
             styleCell(cell, NO);
@@ -769,13 +731,6 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         }
     });
     return YES;
-}
-
-static void refreshPreview(UIView *view) {
-    if (!showStickers || !view.window) return;
-    for (UIView *parent = view.superview; parent; parent = parent.superview) {
-        if ([commentCells containsObject:parent]) { [parent setNeedsLayout]; break; }
-    }
 }
 
 void LTInstallTakoReplies(void) {
@@ -854,7 +809,6 @@ void LTInstallComments(void) {
                 readCellOptions();
                 for (UIView *cell in commentCells.allObjects) {
                     if (!styleEnabled) styleCell(cell, NO);
-                    if (!showStickers) resetButton(objc_getAssociatedObject(cell, &stickerKey));
                     [cell setNeedsLayout];
                 }
                 for (UIViewController *controller in detailControllers.allObjects)
@@ -904,7 +858,6 @@ void LTInstallComments(void) {
     LTRecord(@"comments.tableMedia", table ? 0 : -1);
     LTRecord(@"comments.collectionMedia", collection ? 0 : -1);
     installDetailPhotoButton();
-    LTAfter(@"TTKCommentStickerPreviewView", @"didMoveToWindow", ^(UIView *view) { refreshPreview(view); });
     LTAfter(@"TTKCommentPanelViewController", @"viewDidLayoutSubviews", ^(id controller) {
         @try {
             UIView *root = LTObject(controller, @"viewIfLoaded");

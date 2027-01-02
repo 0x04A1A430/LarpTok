@@ -6,8 +6,3 @@ public func startSettingsVault() {
         LTSettingsVault.shared.start()
     }
 }
-
-@_cdecl("LTLaunchMod")
-public func launchMod(_ launch: @escaping @convention(c) () -> Void) {
-    launch()
-}

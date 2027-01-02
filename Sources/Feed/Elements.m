@@ -131,61 +131,6 @@ static void bindFeedExtras(void) {
         bind(name, @"layoutSubviews", nil, @"hide.gestureHints");
 }
 
-static BOOL collaboratorClass(NSString *name) {
-    NSString *lower = name.lowercaseString;
-    for (NSString *word in @[@"collab", @"coauthor", @"cocreator", @"contributor", @"avatarstack", @"creatorstack"]) {
-        if ([lower containsString:word]) return YES;
-    }
-    return NO;
-}
-
-static char hideScheduledKey;
-
-static void hideCollaborators(UIView *root) {
-    if (![root isKindOfClass:UIView.class] || !root.window || !NSThread.isMainThread) return;
-    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
-    NSUInteger visited = 0;
-    while (pending.count && visited++ < 180) {
-        UIView *view = pending.firstObject;
-        [pending removeObjectAtIndex:0];
-        if (view != root && collaboratorClass(NSStringFromClass(view.class) ?: @"")) {
-            if (!view.hidden) view.hidden = YES;
-            continue;
-        }
-        if (pending.count < 120) [pending addObjectsFromArray:view.subviews];
-    }
-}
-
-static void scheduleCollaboratorHiding(id owner) {
-    if (!owner || !NSThread.isMainThread) return;
-    UIView *root = LTObject(owner, @"viewIfLoaded");
-    if (![root isKindOfClass:UIView.class]) root = [owner isKindOfClass:UIView.class] ? owner : nil;
-    if (!root || !root.window) return;
-    if (objc_getAssociatedObject(root, &hideScheduledKey)) return;
-    objc_setAssociatedObject(root, &hideScheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weak = root;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        UIView *target = weak;
-        if (!target) return;
-        objc_setAssociatedObject(target, &hideScheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!target.window || !NSThread.isMainThread) return;
-        @try {
-            hideCollaborators(target);
-        } @catch (__unused NSException *error) {}
-    });
-}
-
-static void __attribute__((unused)) bindCollaboratorHiding(void) {
-    for (NSString *name in @[@"AWEPlayInteractionAuthorElement", @"AWEPlayInteractionDescriptionElement"]) {
-        for (NSString *event in @[@"componentViewDidLoad", @"containerWillDisplay", @"mountStateDidUpdate",
-                                  @"didMoveToWindow"])
-            LTAfter(name, event, ^(id owner) { scheduleCollaboratorHiding(owner); });
-    }
-    LTAfter(@"TTKAwemeListCollectionViewCell", @"didMoveToWindow", ^(id owner) {
-        scheduleCollaboratorHiding(owner);
-    });
-}
-
 static void toggleOverlay(BOOL hidden) {
     collapsed = hidden;
     for (NSString *key in observed) {

@@ -27,6 +27,14 @@ static BOOL sharedInChat(id item) {
         [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
 }
 
+static BOOL ltAwemeTypeIsLive(id item) {
+    SEL sel = NSSelectorFromString(@"awemeType");
+    Method method = LTMethod(object_getClass(item), sel, "q16@0:8");
+    if (method) return ((long long (*)(id, SEL))method_getImplementation(method))(item, sel) == 101;
+    method = LTMethod(object_getClass(item), sel, "i16@0:8");
+    return method && ((int (*)(id, SEL))method_getImplementation(method))(item, sel) == 101;
+}
+
 // Suggested-people cards are inserted as aweme stubs: they carry a post
 // identifier but no video, photos or live media. Real posts always have media.
 static BOOL recommendationCard(id item) {
@@ -38,13 +46,7 @@ static BOOL recommendationCard(id item) {
     if (LTObject(item, @"video") || ([photos isKindOfClass:NSArray.class] && [photos count] > 0) ||
         LTFlag(item, @"isLive") || LTFlag(item, @"isLiveReplay"))
         return NO;
-    SEL typeSel = NSSelectorFromString(@"awemeType");
-    Method typeMethod = LTMethod(object_getClass(item), typeSel, "q16@0:8");
-    if (typeMethod) {
-        if (((long long (*)(id, SEL))method_getImplementation(typeMethod))(item, typeSel) == 101) return NO;
-    } else if ((typeMethod = LTMethod(object_getClass(item), typeSel, "i16@0:8"))) {
-        if (((int (*)(id, SEL))method_getImplementation(typeMethod))(item, typeSel) == 101) return NO;
-    }
+    if (ltAwemeTypeIsLive(item)) return NO;
     return LTFeedIdentifier(LTObject(item, @"awemeId")) != nil ||
         LTFeedIdentifier(LTObject(item, @"itemID")) != nil;
 }
@@ -75,13 +77,8 @@ static double durationSeconds(id video) {
 static BOOL livePost(id item) {
     if (![item isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return NO;
     if (LTFlag(item, @"isLive") || LTFlag(item, @"isLiveReplay")) return YES;
-    SEL sel = NSSelectorFromString(@"awemeType");
-    Method method = LTMethod(object_getClass(item), sel, "q16@0:8");
-    if (method) return ((long long (*)(id, SEL))method_getImplementation(method))(item, sel) == 101;
-    method = LTMethod(object_getClass(item), sel, "i16@0:8");
-    if (!method) return NO;
     // TikTok encodes live streams as awemeType 101 even when isLive is unset.
-    return ((int (*)(id, SEL))method_getImplementation(method))(item, sel) == 101;
+    return ltAwemeTypeIsLive(item);
 }
 
 static int64_t publication(id item) {
@@ -405,15 +402,20 @@ static NSString *insertionLocation(id owner) {
     return [prefs boolForKey:[@"larptok." stringByAppendingString:location]] ? location : nil;
 }
 
+static BOOL placementExempt(id item) {
+    return [item isKindOfClass:NSClassFromString(@"AWEAwemeModel")] &&
+        [NSUserDefaults.standardUserDefaults boolForKey:@"larptok.display.keepFriends"] && sharedInChat(item);
+}
+
 static BOOL hiddenPlacement(id item) {
     if (![item isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return NO;
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"larptok.display.keepFriends"] && sharedInChat(item)) return NO;
+    if (placementExempt(item)) return NO;
     return LTFeedAdvertisement(item) || LTRewardedPlacement(LTObject(item, @"originAdInfo"));
 }
 
 static BOOL recommendationPlacement(id item) {
     if (![item isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return NO;
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"larptok.display.keepFriends"] && sharedInChat(item)) return NO;
+    if (placementExempt(item)) return NO;
     return recommendationCard(item);
 }
 

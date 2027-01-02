@@ -174,9 +174,17 @@ static void installPasteboardHook(void) {
             @"setString:", @"setURL:", @"setStrings:", @"setURLs:", @"setItems:",
             @"setItems:options:", @"setValue:forPasteboardType:", @"setData:forPasteboardType:", @"addItems:"
         ];
+        NSDictionary<NSString *, NSString *> *encodings = @{
+            @"setString:": @"v24@0:8@16", @"setURL:": @"v24@0:8@16",
+            @"setStrings:": @"v24@0:8@16", @"setURLs:": @"v24@0:8@16",
+            @"setItems:": @"v24@0:8@16", @"addItems:": @"v24@0:8@16",
+            @"setItems:options:": @"v32@0:8@16@24",
+            @"setValue:forPasteboardType:": @"v32@0:8@16@24",
+            @"setData:forPasteboardType:": @"v32@0:8@16@24"
+        };
         for (NSString *name in selectors) {
             SEL sel = NSSelectorFromString(name);
-            Method method = class_getInstanceMethod(cls, sel);
+            Method method = LTMethod(cls, sel, encodings[name].UTF8String);
             if (!method) continue;
             void (*original)(id, SEL, ...) = (void *)method_getImplementation(method);
             const char *types = method_getTypeEncoding(method);

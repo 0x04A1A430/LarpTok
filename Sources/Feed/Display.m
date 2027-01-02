@@ -254,7 +254,6 @@ static void displayName(id owner, id post) {
     row.handle = username;
     row.flag = flag;
     NSString *suffix = stamp ? [@" · " stringByAppendingString:stamp] : @"";
-    if (!handle && !flag && !suffix.length) { clearRow(owner); return; }
     row.time.text = suffix;
     [row place];
     applyNativeTimestamp(owner);
@@ -313,9 +312,8 @@ static void installFollowing(void) {
     __block BOOL attempted = NO;
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id owner, BOOL animated) {
         ((void(*)(id, SEL, BOOL))prior)(owner, sel, animated);
-        if (attempted) return;
+        if (attempted || !LTEnabled(@"display.following")) return;
         attempted = YES;
-        if (!LTEnabled(@"display.following")) return;
         id follow = LTObject(owner, @"followItemControl");
         id control = LTObject(owner, @"tabControl");
         NSArray *items = LTObject(control, @"itemList");
