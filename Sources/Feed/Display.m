@@ -228,7 +228,7 @@ static void displayName(id owner, id post) {
     UIView *host = LTObject(owner, @"viewIfLoaded");
     UILabel *label = LTAuthorTextLabel(LTObject(owner, @"authorButton"));
     if (![label isKindOfClass:UILabel.class] || !post) { clearRow(owner); return; }
-    NSString *handle = LTAuthorHandle(LTObject(post, @"author"));
+    NSString *handle = LTEnabled(@"display.handle") ? LTAuthorHandle(LTObject(post, @"author")) : nil;
     NSString *flag = LTEnabled(@"display.region") ? LTRegionFlag(LTObject(post, @"region")) : nil;
     NSTimeInterval delay = 0;
     NSString *stamp = showDate ? LTFeedTimestamp(LTUploadDate(LTObject(post, @"createTime")), NSDate.date,
