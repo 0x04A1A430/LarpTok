@@ -115,7 +115,7 @@ static void showLimit(void) {
             if (extra.posts) title = [title stringByAppendingFormat:LTTitle(@" · %d рол.", @" · %d videos"), extra.posts];
             if (extra.seconds) title = [title stringByAppendingFormat:LTTitle(@" · %d мин", @" · %d min"), (int)extra.seconds / 60];
             [stack addArrangedSubview:actionButton(title, ^{
-                LTGrant(&usage, extra);
+                LTGrant(&usage, LTLimitValues(NO), extra);
                 LTFlushUsage();
                 dismissLimit();
             })];

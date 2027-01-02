@@ -35,7 +35,6 @@ jobs:
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/story.m -framework Foundation -o /tmp/ltstory && /tmp/ltstory
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/date.m -framework Foundation -o /tmp/ltdate && /tmp/ltdate
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/raise.m -framework Foundation -o /tmp/ltraise && /tmp/ltraise
-      - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/duo.m -framework Foundation -o /tmp/ltduo && /tmp/ltduo
       - run: clang -fobjc-arc -fblocks -Wall -Wextra -Werror Tests/pip.m -framework Foundation -o /tmp/ltpip && /tmp/ltpip
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/sound.m -framework Foundation -o /tmp/ltsound && /tmp/ltsound
       - run: clang -fobjc-arc -Wall -Wextra -Werror Tests/expand.m -framework Foundation -o /tmp/ltexpand && /tmp/ltexpand

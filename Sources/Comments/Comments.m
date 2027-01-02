@@ -224,7 +224,8 @@ static void flagForCell(id cell) {
 }
 
 static NSHashTable<UIView *> *panels;
-static char blurKey, backgroundBoundsKey, backgroundModeKey, backgroundPercentKey;
+static char blurKey, backgroundBoundsKey, backgroundModeKey, backgroundPercentKey, backgroundStyleKey;
+static char whitenSavedKey;
 
 static CGFloat safeColorAlpha(UIColor *color) {
     if (![color isKindOfClass:UIColor.class]) return 0;
@@ -365,6 +366,43 @@ static NSAttributedString *whiteAccentRuns(NSAttributedString *source) {
     return result ?: source;
 }
 
+// Whitening is reversible: keep first-seen originals per view so disabling
+// comments.transparent restores the native colors instead of leaving white.
+static void saveWhitenOriginal(UIView *view, NSString *field, id value) {
+    NSMutableDictionary *saved = objc_getAssociatedObject(view, &whitenSavedKey);
+    if (!saved) {
+        saved = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(view, &whitenSavedKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!saved[field]) saved[field] = value ?: NSNull.null;
+}
+
+static void restoreWhitened(UIView *root) {
+    if (![root isKindOfClass:UIView.class]) return;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (stack.count && visited++ < 260) {
+        UIView *view = stack.lastObject;
+        [stack removeLastObject];
+        NSDictionary *saved = objc_getAssociatedObject(view, &whitenSavedKey);
+        if (saved) {
+            id value;
+            if ((value = saved[@"tintColor"]) && value != NSNull.null) view.tintColor = value;
+            if ([view isKindOfClass:UILabel.class]) {
+                UILabel *label = (UILabel *)view;
+                if ((value = saved[@"textColor"]) && value != NSNull.null) label.textColor = value;
+                if ((value = saved[@"attrText"])) label.attributedText = value == NSNull.null ? nil : value;
+            }
+            if ([view isKindOfClass:UIButton.class] && (value = saved[@"attrTitle"]))
+                [(UIButton *)view setAttributedTitle:value == NSNull.null ? nil : value forState:UIControlStateNormal];
+            if ([view isKindOfClass:UIImageView.class] && (value = saved[@"image"]))
+                ((UIImageView *)view).image = value == NSNull.null ? nil : value;
+            objc_setAssociatedObject(view, &whitenSavedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+}
+
 static void whitenAccentText(UIView *root) {
     if (![root isKindOfClass:UIView.class]) return;
     NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
@@ -374,20 +412,32 @@ static void whitenAccentText(UIView *root) {
         [stack removeLastObject];
         if ([view isKindOfClass:UILabel.class]) {
             UILabel *label = (UILabel *)view;
-            if (accentColor(label.textColor)) label.textColor = UIColor.whiteColor;
+            if (accentColor(label.textColor)) {
+                saveWhitenOriginal(label, @"textColor", label.textColor);
+                label.textColor = UIColor.whiteColor;
+            }
             NSAttributedString *text = label.attributedText;
             if (text.length) {
                 NSAttributedString *mapped = whiteAccentRuns(text);
-                if (mapped != text) label.attributedText = mapped;
+                if (mapped != text) {
+                    saveWhitenOriginal(label, @"attrText", text);
+                    label.attributedText = mapped;
+                }
             }
         }
-        if (accentColor(view.tintColor) && ![view isKindOfClass:UIImageView.class]) view.tintColor = UIColor.whiteColor;
+        if (accentColor(view.tintColor) && ![view isKindOfClass:UIImageView.class]) {
+            saveWhitenOriginal(view, @"tintColor", view.tintColor);
+            view.tintColor = UIColor.whiteColor;
+        }
         if ([view isKindOfClass:UIButton.class]) {
             UIButton *button = (UIButton *)view;
             NSAttributedString *title = [button attributedTitleForState:UIControlStateNormal];
             if (title.length) {
                 NSAttributedString *mapped = whiteAccentRuns(title);
-                if (mapped != title) [button setAttributedTitle:mapped forState:UIControlStateNormal];
+                if (mapped != title) {
+                    saveWhitenOriginal(button, @"attrTitle", title);
+                    [button setAttributedTitle:mapped forState:UIControlStateNormal];
+                }
             }
         }
         [stack addObjectsFromArray:view.subviews];
@@ -403,20 +453,19 @@ static void whitenLikeImages(UIView *root) {
         [stack removeLastObject];
         if ([view isKindOfClass:UIImageView.class]) {
             UIImageView *icon = (UIImageView *)view;
-            NSString *name = NSStringFromClass(view.class).lowercaseString;
-            (void)name;
-            BOOL mapped = NO;
             if (accentImage(icon.image)) {
+                saveWhitenOriginal(icon, @"image", icon.image);
                 icon.image = [icon.image imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-                mapped = YES;
             }
             if (accentColor(icon.tintColor)) {
+                saveWhitenOriginal(icon, @"tintColor", icon.tintColor);
                 icon.tintColor = UIColor.whiteColor;
-                mapped = YES;
             }
-            (void)mapped;
         }
-        if ([view isKindOfClass:UIButton.class] && accentColor(view.tintColor)) view.tintColor = UIColor.whiteColor;
+        if ([view isKindOfClass:UIButton.class] && accentColor(view.tintColor)) {
+            saveWhitenOriginal(view, @"tintColor", view.tintColor);
+            view.tintColor = UIColor.whiteColor;
+        }
         for (UIView *child in view.subviews) [stack addObject:child];
     }
 }
@@ -591,7 +640,8 @@ static void styleCommentHeader(UIView *root, UIView *surface, BOOL transparent) 
             }
             if (!panel || panel == root) panel = view.superview;
             if (!panel || panel == root) continue;
-            whitenAccentText(panel);
+            if (transparent) whitenAccentText(panel);
+            else restoreWhitened(panel);
             // Clear the full chain from the title label to the header container,
             // then every background/blur wrapper inside that container.
             NSMutableArray<UIView *> *surfaceNodes = [NSMutableArray array];
@@ -680,11 +730,15 @@ static void background(UIView *view) {
     NSValue *lastBounds = objc_getAssociatedObject(surface, &backgroundBoundsKey);
     NSNumber *lastMode = objc_getAssociatedObject(surface, &backgroundModeKey);
     NSNumber *lastPercent = objc_getAssociatedObject(surface, &backgroundPercentKey);
-    if (!(lastBounds && lastMode && lastPercent && [lastBounds isEqual:bounds] &&
-        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent])) {
+    NSNumber *style = @(surface.traitCollection.userInterfaceStyle);
+    NSNumber *lastStyle = objc_getAssociatedObject(surface, &backgroundStyleKey);
+    if (!(lastBounds && lastMode && lastPercent && lastStyle && [lastBounds isEqual:bounds] &&
+        lastMode.boolValue == transparent && [lastPercent isEqualToNumber:percent] &&
+        [lastStyle isEqualToNumber:style])) {
         objc_setAssociatedObject(surface, &backgroundBoundsKey, bounds, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(surface, &backgroundModeKey, @(transparent), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(surface, &backgroundPercentKey, percent, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(surface, &backgroundStyleKey, style, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (transparent) {
             UIVisualEffectView *blur = ensureBlur(surface);
             if (!CGRectEqualToRect(blur.frame, surface.bounds)) blur.frame = surface.bounds;
@@ -715,6 +769,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
             commentHandleForCell(cell);
             styleCell(cell, styleEnabled);
             if (LTEnabled(@"comments.transparent")) whitenCommentAccents(cell);
+            else restoreWhitened(cell);
             flagForCell(cell);
         }
     });
@@ -726,6 +781,7 @@ static BOOL installCommentCell(NSString *name, BOOL mediaOnly) {
         LTClearCellComment(cell);
         if (!mediaOnly) {
             resetCommentHandle(cell);
+            restoreWhitened(cell);
             styleCell(cell, NO);
             [(UIView *)objc_getAssociatedObject(cell, &flagKey) setHidden:YES];
         }
@@ -759,7 +815,6 @@ void LTInstallComments(void) {
     Class cells = object_getClass(NSClassFromString(@"TTKCommentNewCellABTestConfig"));
     // Keep TikTok's native comment metrics. Forcing the new font/spacing A/B
     // flags together mangles action rows and replies on 48.3.0.
-    LTRecord(@"comments.spacing", 0);
     LTOverrideFlag(cells, @"commentAutoTranslationButtonAvoidLikeButton", @"comments.typography", YES, prefs);
     LTOverrideFlag(cells, @"longCommentShowAllEnable", @"comments.expand", YES, prefs);
     BOOL post = LTOverrideFlag(replies, @"isAddAsPostOn", @"comments.replyPost", YES, prefs);
@@ -804,7 +859,7 @@ void LTInstallComments(void) {
                 return;
             }
             if ([note.object isEqual:@"comments.typography"] ||
-                [note.object isEqual:@"comments.photo"] || [note.object isEqual:@"comments.sticker"] ||
+                [note.object isEqual:@"comments.photo"] ||
                 [note.object isEqual:@"comments.flags"]) {
                 readCellOptions();
                 for (UIView *cell in commentCells.allObjects) {

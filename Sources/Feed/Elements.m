@@ -15,8 +15,7 @@ extern UIButton *LTFeedPostButton(UIViewController *page);
 static void apply(UIView *view, NSString *key) {
     NSNumber *prior = objc_getAssociatedObject(view, &savedAlpha);
     NSNumber *priorHidden = objc_getAssociatedObject(view, &savedHidden);
-    if ([enabledKeys containsObject:key] || [key isEqualToString:@"hide.userSuggestions"] ||
-        (collapsed && [key hasPrefix:@"hide."])) {
+    if ([enabledKeys containsObject:key] || (collapsed && [key hasPrefix:@"hide."])) {
         // Hiding as well as fading lets arranged subviews collapse and lets
         // elements above move into the freed vertical space.
         if (!priorHidden)
@@ -76,15 +75,15 @@ static void bind(NSString *cls, NSString *event, NSString *getter, NSString *key
     });
 }
 
-// Suggested-people surfaces stay off unconditionally, independent of the toggle.
+// Suggested-people surfaces follow the hide.userSuggestions toggle (default on).
 static void forceNoFlag(Class cls, NSString *getter) {
     SEL sel = NSSelectorFromString(getter);
     Method method = LTMethod(cls, sel, "B16@0:8");
     LTRecord([@"hide.userSuggestions" stringByAppendingFormat:@".%@", getter], method ? 0 : -1);
     if (!method) return;
+    IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner) {
-        (void)owner;
-        return NO;
+        return LTEnabled(@"hide.userSuggestions") ? NO : ((BOOL (*)(id, SEL))prior)(owner, sel);
     }), method_getTypeEncoding(method));
 }
 

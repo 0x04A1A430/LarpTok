@@ -82,7 +82,8 @@ static inline NSURL *LTDraftLocalFile(id candidate, NSString *task, NSString *di
     NSString *file = LTDraftFile(NSHomeDirectory(), directory, path);
     if (!file) return nil;
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:file error:NULL];
-    return [attrs.fileType isEqual:NSFileTypeRegular] && attrs.fileSize ? [NSURL fileURLWithPath:file] : nil;
+    return [attrs.fileType isEqual:NSFileTypeRegular] && attrs.fileSize.unsignedLongLongValue > 0
+        ? [NSURL fileURLWithPath:file] : nil;
 }
 
 static inline NSURL *LTDraftProduct(id product, NSString *task, NSString *directory) {
@@ -254,7 +255,7 @@ static inline NSDictionary *LTDraftSnapshot(id draft) {
     if (musicFile) files = [files arrayByAddingObject:musicFile];
     for (NSURL *url in render ? [files arrayByAddingObject:render] : files) {
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
-        if (!attrs.fileModificationDate || !attrs.fileSize) return nil;
+        if (!attrs.fileModificationDate || !attrs.fileSize.unsignedLongLongValue) return nil;
         versions[url.path] = @[attrs.fileModificationDate, @(attrs.fileSize), @(attrs.fileSystemFileNumber)];
     }
     id edit = LTObject(draft, @"recordVideoClipRangeJson");

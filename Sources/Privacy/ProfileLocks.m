@@ -141,6 +141,7 @@ static void installTab(NSString *name, NSString *key) {
     LTRecord(key, 0);
     IMP show = method_getImplementation(start), hide = method_getImplementation(end);
     class_replaceMethod(cls, enter, imp_implementationWithBlock(^(UIViewController *page, BOOL animated) {
+        update(page, key, YES);
         ((void(*)(id,SEL,BOOL))show)(page, enter, animated);
         update(page, key, YES);
         LTRecord(key, 1);

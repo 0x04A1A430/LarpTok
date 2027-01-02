@@ -99,7 +99,7 @@ static void configure(void) {
                 message(LTTitle(@"Нужен HTTPS-адрес без пути и данных входа.", @"Enter HTTPS origin without path or credentials."));
                 return;
             }
-            BOOL changed = ![url isEqual:LTAPIOrigin()];
+            BOOL changed = ![(url ?: [NSNull null]) isEqual:(LTAPIOrigin() ?: [NSNull null])];
             if (url) [prefs setObject:url.absoluteString forKey:serverKey];
             else [prefs removeObjectForKey:serverKey];
             if (changed) [NSNotificationCenter.defaultCenter postNotificationName:@"LTAPIChanged" object:nil];

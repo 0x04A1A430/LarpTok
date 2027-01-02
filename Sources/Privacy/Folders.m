@@ -83,12 +83,25 @@ static NSString *accountKey(void) {
         style:UIBarButtonItemStylePlain target:self action:@selector(createFolder)];
     NSDictionary *stored = [NSUserDefaults.standardUserDefaults dictionaryForKey:self.key];
     NSMutableDictionary *clean = [NSMutableDictionary dictionary];
+    NSMutableSet *seenNames = [NSMutableSet set];
     if ([stored isKindOfClass:NSDictionary.class]) for (id key in stored) {
         id value = stored[key];
         if (![key isKindOfClass:NSString.class] || ![value isKindOfClass:NSArray.class]) continue;
+        NSString *name = [key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!name.length || name.length > 40 ||
+            [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].length) continue;
+        NSString *lower = name.lowercaseString;
+        if ([seenNames containsObject:lower]) continue;
+        [seenNames addObject:lower];
         NSMutableArray *items = [NSMutableArray array];
-        for (id item in value) if ([item isKindOfClass:NSString.class] && [item length]) [items addObject:item];
-        clean[key] = items;
+        NSMutableSet *seenItems = [NSMutableSet set];
+        for (id item in value) {
+            if (![item isKindOfClass:NSString.class] || ![item length] || [item length] > 256) continue;
+            if ([seenItems containsObject:item]) continue;
+            [seenItems addObject:item];
+            [items addObject:item];
+        }
+        clean[name] = items;
     }
     self.folders = clean;
     [self reload];
@@ -106,7 +119,7 @@ static NSString *accountKey(void) {
         NSMutableArray *names = [self.names mutableCopy];
         if (old) [names removeObject:old];
         NSString *name = LTFolderName(field.text, names);
-        if (!name) { [self editName:old]; return; }
+        if (!name) { dispatch_async(dispatch_get_main_queue(), ^{ [self editName:old]; }); return; }
         NSArray *items = old ? self.folders[old] : @[];
         if (old) {
             [self.folders removeObjectForKey:old];
@@ -145,7 +158,8 @@ static NSString *accountKey(void) {
     UIButton *title = [UIButton buttonWithType:UIButtonTypeSystem];
     title.tag = index;
     NSString *name = [self tableView:tableView titleForHeaderInSection:index];
-    NSString *caption = [NSString stringWithFormat:@"%@ · %lu", name, (unsigned long)[self.groups[index] count]];
+    NSUInteger rowCount = index >= 0 && index < (NSInteger)self.groups.count ? [self.groups[index] count] : 0;
+    NSString *caption = [NSString stringWithFormat:@"%@ · %lu", name, (unsigned long)rowCount];
     [title setTitle:caption forState:UIControlStateNormal];
     title.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     title.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
@@ -170,6 +184,7 @@ static NSString *accountKey(void) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.groups.count; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.groups.count) return 0;
     if ([self.collapsed containsObject:index < (NSInteger)self.names.count ? self.names[index] : @""]) return 0;
     return [self.groups[index] count];
 }
@@ -183,7 +198,10 @@ static NSString *accountKey(void) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"folder"] ?:
         [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"folder"];
-    id name = LTObject(self.groups[path.section][path.row], @"name");
+    id chat = path.section >= 0 && path.section < (NSInteger)self.groups.count &&
+              path.row >= 0 && path.row < (NSInteger)[self.groups[path.section] count]
+        ? self.groups[path.section][path.row] : nil;
+    id name = LTObject(chat, @"name");
     cell.textLabel.text = [name isKindOfClass:NSString.class] && [name length] ? name : LTTitle(@"Чат", @"Chat");
     return cell;
 }

@@ -32,6 +32,7 @@ static NSInteger tabType(UIButton *button) {
     NSValue *impValue = cache[key];
     if (!impValue) {
         Method m = LTMethod(button.class, selector, "q16@0:8");
+        if (!m) return -1;
         impValue = [NSValue valueWithPointer:(void *)method_getImplementation(m)];
         cache[key] = impValue;
     }
@@ -43,16 +44,21 @@ static id nativeSelection(UITabBar *bar) {
     static Class controllerClass;
     static SEL typeSel, buttonSel;
     static IMP readIMP, lookupIMP;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        controllerClass = NSClassFromString(@"TTKTabBarController");
-        typeSel = NSSelectorFromString(@"selectedButtonType");
-        buttonSel = NSSelectorFromString(@"buttonForType:");
-        Method read = LTMethod(controllerClass, typeSel, "q16@0:8");
-        Method lookup = LTMethod(controllerClass, buttonSel, "@24@0:8q16");
-        readIMP = read ? method_getImplementation(read) : NULL;
-        lookupIMP = lookup ? method_getImplementation(lookup) : NULL;
-    });
+    // Resolve lazily and retry while incomplete: the controller class may not
+    // be loaded yet on the first layout pass.
+    if (!controllerClass || !readIMP || !lookupIMP) {
+        if (!controllerClass) controllerClass = NSClassFromString(@"TTKTabBarController");
+        if (!typeSel) typeSel = NSSelectorFromString(@"selectedButtonType");
+        if (!buttonSel) buttonSel = NSSelectorFromString(@"buttonForType:");
+        if (controllerClass && !readIMP) {
+            Method read = LTMethod(controllerClass, typeSel, "q16@0:8");
+            if (read) readIMP = method_getImplementation(read);
+        }
+        if (controllerClass && !lookupIMP) {
+            Method lookup = LTMethod(controllerClass, buttonSel, "@24@0:8q16");
+            if (lookup) lookupIMP = method_getImplementation(lookup);
+        }
+    }
     id controller = LTObject(bar, @"layoutDelegate");
     if (!controllerClass || ![controller isKindOfClass:controllerClass] ||
         LTObject(controller, @"visualTabBar") != bar || !readIMP || !lookupIMP) return nil;
@@ -1032,10 +1038,13 @@ static void refreshBarTree(UIView *view, Class cls) {
 }
 
 void LTInstallGlass(void) {
+    static BOOL installed;
+    if (installed) return;
     Class cls = NSClassFromString(@"TTKTabBar");
     BOOL available = [cls isSubclassOfClass:UITabBar.class];
     LTRecord(@"glass.attached", available ? 0 : -1);
     if (!available) return;
+    installed = YES;
     installBadges();
     installChromeUpdates(cls);
     bars = [NSHashTable weakObjectsHashTable];

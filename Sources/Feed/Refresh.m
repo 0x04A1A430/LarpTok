@@ -136,7 +136,7 @@ static void installFeedPull(void) {
         UIViewController *prior = pullingFeed;
         pullingFeed = owner;
         @try { handle(owner, pan, sender); }
-        @finally { pullingFeed = prior; }
+        @finally { pullingFeed = LTObject(owner, @"refreshAnimation") ? owner : prior; }
     }), method_getTypeEncoding(gesture));
     // 48.3.0 hands the actual refresh to a block which later calls the
     // container's animatedRefreshWithType:completion: outside the pan scope.
@@ -144,10 +144,12 @@ static void installFeedPull(void) {
         void (*endDrag)(id, SEL, double, dispatch_block_t) = (void *)method_getImplementation(finish);
         class_replaceMethod(animation, drag, imp_implementationWithBlock(^(id indicator, double progress, dispatch_block_t block) {
             UIViewController *owner = NSThread.isMainThread ? pullingFeed : nil;
-            if (owner && block && LTObject(owner, @"refreshAnimation") == indicator && confirmFeed(owner, ^{
+            BOOL confirmed = owner && block && LTObject(owner, @"refreshAnimation") == indicator && confirmFeed(owner, ^{
                 if (LTObject(owner, @"refreshAnimation") == indicator) endDrag(indicator, drag, progress, block);
                 else callIfPresent(owner, @"cancelRefreshing");
-            })) return;
+            });
+            if (owner) pullingFeed = nil;
+            if (confirmed) return;
             endDrag(indicator, drag, progress, block);
         }), method_getTypeEncoding(finish));
     }

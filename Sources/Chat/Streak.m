@@ -420,9 +420,11 @@ static NSDictionary *ltStreakRow(NSString *title, NSString *chat, NSTimeInterval
 static NSString *ltContactTitle(id contact, UIViewController *page, NSString *fallback) {
     NSString *handle = LTAuthorHandle(contact);
     if (handle.length) return [@"@" stringByAppendingString:handle];
-    id title = LTObject(contact, @"displayName") ?: LTObject(contact, @"nickname") ?:
-               page.navigationItem.title ?: page.title ?: fallback;
-    return [title isKindOfClass:NSString.class] ? title : fallback;
+    for (id candidate in @[LTObject(contact, @"displayName"), LTObject(contact, @"nickname"),
+                           page.navigationItem.title, page.title, fallback]) {
+        if ([candidate isKindOfClass:NSString.class] && [candidate length]) return candidate;
+    }
+    return fallback;
 }
 
 static BOOL ltHarvestLite(id chat, NSString *identifier, NSString *title, NSString *peer,
@@ -677,10 +679,12 @@ static BOOL ltBackgroundSend(NSString *account, NSString *chat, NSString *peer, 
             sent = result != nil;
             if (!sent && hasAlternate) {
                 ((void (*)(id, SEL, id, id, id))alternateIMP)(controller, alternate, payload, conversation, nil);
+                LTRecord(@"chat.streakAutoAlt", 1);
                 sent = YES;
             }
         } else if (hasAlternate) {
             ((void (*)(id, SEL, id, id, id))alternateIMP)(controller, alternate, payload, conversation, nil);
+            LTRecord(@"chat.streakAutoAlt", 1);
             sent = YES;
         }
     } @catch (__unused NSException *error) {
@@ -790,11 +794,17 @@ static void renewVisibleChat(NSString *account, NSMutableDictionary *entries, NS
     if (handled) [handled addObject:chat];
     id conversation = LTObject(page, @"conversation");
     NSString *title = ltStreakTitle(conversation, ltStreakPeerUser(conversation), entries[chat][@"title"]);
+    NSDictionary *priorEntry = [entries[chat] isKindOfClass:NSDictionary.class] ? [entries[chat] copy] : nil;
     ltAdvanceStreakEntry(account, entries, chat, end, title, peer, now);
     LTRecord(@"chat.streakAutoRequested", 1);
     @try {
         ((void (*)(id, SEL, id))method_getImplementation(submit))(sender, send, payload);
     } @catch (__unused NSException *error) {
+        LTReleaseStreakSendClaim(prefs, account, chat, end);
+        if (priorEntry) entries[chat] = priorEntry;
+        else [entries removeObjectForKey:chat];
+        LTSaveStreakEntries(prefs, account, entries);
+        [handled removeObject:chat];
         LTRecord(@"chat.streakAuto", -1);
     }
 }
@@ -954,7 +964,9 @@ static void checkReminder(id component, id updatedModel, BOOL explicitUpdate) {
             NSString *title = ltContactTitle(contact, page, entries[chat][@"title"]);
             if (!title.length)
                 title = LTTitle(@"Чат без названия", @"Untitled chat");
-            NSDictionary *row = ltStreakRow(title, chat, end, peer, LTStreakTime(model, @"remindAtTime"));
+            NSTimeInterval rowStart = LTStreakTime(model, @"remindAtTime");
+            if (!(rowStart > 0) || rowStart >= end) rowStart = end - 86400;
+            NSDictionary *row = ltStreakRow(title, chat, end, peer, rowStart);
             if ([entries[chat] isEqual:row]) {
                 if (page && !explicitUpdate) refreshReminders();
                 return;

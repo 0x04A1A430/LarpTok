@@ -24,9 +24,11 @@ static inline bool LTCanWatch(LTUsage state, LTBudget limits, bool next) {
     return !LTExceeded(state.used, state.extended, next);
 }
 
-static inline void LTGrant(LTUsage *state, LTBudget extra) {
-    state->extended.posts = extra.posts ? state->used.posts + extra.posts : 0;
-    state->extended.seconds = extra.seconds ? state->used.seconds + extra.seconds : 0;
+// Snooze extends only the dimensions the user configured. A dimension with no
+// extra keeps the regular cap instead of becoming unlimited (0 disables it).
+static inline void LTGrant(LTUsage *state, LTBudget limits, LTBudget extra) {
+    state->extended.posts = limits.posts > 0 ? (extra.posts ? state->used.posts + extra.posts : limits.posts) : 0;
+    state->extended.seconds = limits.seconds > 0 ? (extra.seconds ? state->used.seconds + extra.seconds : limits.seconds) : 0;
 }
 
 static inline void LTCredit(LTUsage *state, bool next, double elapsed) {

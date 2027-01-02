@@ -188,7 +188,8 @@ void LTInstallDiagnostics(void) {
         usingBlock:^(NSNotification *note) {
             stopReporting();
             lastStatus = nil;
-            @synchronized (LTLogUpload.class) { acknowledged = 0; }
+            // Events buffered for the old origin must not resend to the new one.
+            @synchronized (LTLogUpload.class) { acknowledged = revision; }
         }];
     [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { schedule(); }];

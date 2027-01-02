@@ -32,9 +32,12 @@ static void LTButtonContrast(UIButton *button, UIColor *fill) {
     }
     if (!saved) return;
     objc_setAssociatedObject(button, &titleKey, adjust ? saved : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    updatingTitle = YES;
-    [button setTitleColor:adjust ? foreground : saved forState:UIControlStateNormal];
-    updatingTitle = NO;
+    @try {
+        updatingTitle = YES;
+        [button setTitleColor:adjust ? foreground : saved forState:UIControlStateNormal];
+    } @finally {
+        updatingTitle = NO;
+    }
 }
 
 // Save only original brand assignments. Reuse with a different color drops the

@@ -71,10 +71,20 @@ static void scheduleReplies(UIView *footer) {
         queueReplies(footer, LTObject(footer, @"subCommentInfo"), 0.15, 12);
 }
 
+static char observeInstalledKey;
+
 static void observeFooter(Class cls, NSString *name) {
+    if (!cls) return;
+    NSMutableSet<NSString *> *installed = objc_getAssociatedObject(cls, &observeInstalledKey);
+    if ([installed containsObject:name]) return;
     SEL sel = NSSelectorFromString(name);
     Method method = LTMethod(cls, sel, "v32@0:8@16@24");
     if (!method) return;
+    if (!installed) {
+        installed = [NSMutableSet set];
+        objc_setAssociatedObject(cls, &observeInstalledKey, installed, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [installed addObject:name];
     IMP original = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(UIView *view, id source, id comment) {
         ((void(*)(id, SEL, id, id))original)(view, sel, source, comment);

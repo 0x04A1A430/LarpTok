@@ -313,7 +313,6 @@ static void installFollowing(void) {
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^(id owner, BOOL animated) {
         ((void(*)(id, SEL, BOOL))prior)(owner, sel, animated);
         if (attempted || !LTEnabled(@"display.following")) return;
-        attempted = YES;
         id follow = LTObject(owner, @"followItemControl");
         id control = LTObject(owner, @"tabControl");
         NSArray *items = LTObject(control, @"itemList");
@@ -321,6 +320,7 @@ static void installFollowing(void) {
         Method target = LTMethod(object_getClass(control), select, "v24@0:8@16");
         if (target && follow && [items isKindOfClass:NSArray.class] &&
             [items indexOfObjectIdenticalTo:follow] != NSNotFound) {
+            attempted = YES;
             ((void(*)(id,SEL,id))method_getImplementation(target))(control, select, follow);
             LTRecord(@"display.following", 1);
         }

@@ -128,7 +128,8 @@ static inline NSMutableDictionary *LTLoadStreakEntries(NSUserDefaults *prefs, NS
         NSString *peer = row[@"peer"];
         NSTimeInterval start = [row[@"start"] doubleValue], end = [row[@"end"] doubleValue];
         if (![title isKindOfClass:NSString.class] || !title.length || ![peer isKindOfClass:NSString.class] ||
-            !isfinite(start) || !isfinite(end) || end <= now || end - start > 86400 ||
+            !isfinite(start) || !isfinite(end) || start <= 0 || start >= end ||
+            end <= now || end - start > 86400 ||
             LTNeedsChatLock(locks, chat)) continue;
         result[chat] = @{@"title": title.copy, @"chat": chat.copy, @"end": @(end),
                          @"peer": peer.copy, @"start": @(start)};

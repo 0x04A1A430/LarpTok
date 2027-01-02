@@ -5,7 +5,10 @@ static void ask(id source, id sender, NSString *key, NSString *ru, NSString *en,
         perform();
         return;
     }
-    if (!NSThread.isMainThread) return;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ ask(source, sender, key, ru, en, perform); });
+        return;
+    }
     UIView *view = [source isKindOfClass:UIView.class] ? source : LTObject(source, @"viewIfLoaded");
     if (!view && [sender isKindOfClass:UIView.class]) view = sender;
     UIWindow *window = view.window;
@@ -20,7 +23,10 @@ static void ask(id source, id sender, NSString *key, NSString *ru, NSString *en,
     }
     UIViewController *controller = window.rootViewController;
     while (controller.presentedViewController) controller = controller.presentedViewController;
-    if (!controller || [controller isKindOfClass:UIAlertController.class] || controller.isBeingDismissed) return;
+    if (!controller || [controller isKindOfClass:UIAlertController.class] || controller.isBeingDismissed) {
+        perform();
+        return;
+    }
     BOOL english = [[NSUserDefaults.standardUserDefaults stringForKey:@"larptok.selected_language"] isEqual:@"en"];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LarpTok"
         message:english ? en : ru preferredStyle:UIAlertControllerStyleAlert];

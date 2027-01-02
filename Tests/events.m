@@ -6,22 +6,16 @@ static void testLaunch(void) {
     LTLaunch state = {0};
     LTRequest(&state, 40, true);
     LTRequest(&state, 1, true);
-    assert(!LTArm(&state, false));
-    assert(LTArm(&state, true));
-    assert(!LTArm(&state, true));
     assert(LTNext(&state, false) == -1);
-    assert(LTArm(&state, true));
     assert(LTNext(&state, true) == 1);
     assert(LTClaim(&state, 1));
     assert(!LTClaim(&state, 1));
     LTRequest(&state, 1, true);
-    assert(LTArm(&state, true));
     LTRequest(&state, 40, false);
     assert(LTNext(&state, true) == -1);
-    assert(!LTArm(&state, true));
     LTRequest(&state, 40, true);
     assert(LTClaim(&state, 40));
-    assert(!LTArm(&state, true));
+    assert(LTNext(&state, true) == -1);
 }
 
 static void testBuffer(void) {

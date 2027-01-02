@@ -248,7 +248,14 @@
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
     didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
     totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
-    if (self.cancelled || totalBytesExpectedToWrite <= 0) return;
+    if (self.cancelled) return;
+    // Bound temp storage: a hostile or broken mirror must not fill the disk.
+    if (totalBytesWritten > (int64_t)2 * 1024 * 1024 * 1024) {
+        self.failureCode = NSURLErrorDataLengthExcessive;
+        [task cancel];
+        return;
+    }
+    if (totalBytesExpectedToWrite <= 0) return;
     double file = (double)totalBytesWritten / (double)totalBytesExpectedToWrite;
     double overall = ((double)self.index + fmax(0.0, fmin(1.0, file))) /
         (double)MAX((NSUInteger)1, self.urls.count);

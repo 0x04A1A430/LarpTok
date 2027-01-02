@@ -99,6 +99,20 @@ static void installPlayer(Class cls) {
         IMP show = method_getImplementation(m);
         IMP replacement = imp_implementationWithBlock(^(id player, NSInteger reason) {
             unsigned long version = atomic_fetch_add(&displayVersion, 1) + 1;
+            if (!NSThread.isMainThread) {
+                ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (version != atomic_load(&displayVersion)) return;
+                    currentPlayer = player;
+                    recoverAudio(player);
+                    LTPlaybackDisplayChanged(player);
+                    refreshEndMode();
+                    if (pauseAtEnd) LTSetSinglePlay(player);
+                    LTRecord(@"player.display", 1);
+                    applyActiveRate(player, NO);
+                });
+                return;
+            }
             currentPlayer = player;
             ((void(*)(id, SEL, NSInteger))show)(player, display, reason);
             recoverAudio(player);
@@ -225,13 +239,32 @@ static BOOL claimSlideHook(Class cls, SEL sel, BOOL requireOwns) {
 // or on a companion controller class, so LTMethod's exact-encoding plus
 // owns-method checks miss them. Validate return kind and argument count only;
 // the selectors themselves are unique to this feature.
-static Method flexibleSlideMethod(Class cls, SEL sel, char ret, int args) {
+static Method flexibleSlideMethod(Class cls, SEL sel, char ret, int args,
+                                  const char *suffixA, const char *suffixB) {
     if (!cls || class_isMetaClass(cls)) return NULL;
     Method method = class_getInstanceMethod(cls, sel);
     if (!method || method_getNumberOfArguments(method) != args) return NULL;
     const char *encoding = method_getTypeEncoding(method);
-    if (!encoding || (ret == 'B' ? (encoding[0] != 'B' && encoding[0] != 'c') : encoding[0] != ret)) return NULL;
-    return method;
+    if (!encoding) return NULL;
+    char actual = encoding[0];
+    if (ret == 'B') { if (actual != 'B' && actual != 'c') return NULL; }
+    else if (ret == 'Q') { if (actual != 'Q' && actual != 'q') return NULL; }
+    else if (actual != ret) return NULL;
+    const char *tail = strstr(encoding, "@0:8");
+    if (!tail) return NULL;
+    tail += 4;
+    const char *wants[2] = {suffixA, suffixB};
+    for (int w = 0; w < 2; w++) {
+        const char *want = wants[w];
+        if (!want) continue;
+        NSUInteger i = 0;
+        while (want[i] && tail[i]) {
+            if (!(want[i] == 'Q' && tail[i] == 'q') && want[i] != tail[i]) break;
+            i++;
+        }
+        if (!want[i] && !tail[i]) return method;
+    }
+    return NULL;
 }
 
 static BOOL claimFlexibleHook(Class cls, SEL sel) {
@@ -245,7 +278,7 @@ static id authorDestination(id owner, UIPanGestureRecognizer *pan) {
     id page = LTObject(owner, @"currentViewController");
     if (!page || page == owner) return nil;
     SEL sel = NSSelectorFromString(@"transition_destinatedViewControllerForSlideDirection:gestureRecognizer:");
-    Method method = flexibleSlideMethod(object_getClass(page), sel, '@', 4);
+    Method method = flexibleSlideMethod(object_getClass(page), sel, '@', 4, "Q16@24", NULL);
     if (!method) return nil;
     id destination = nil;
     @try {
@@ -305,7 +338,7 @@ static BOOL hookProfileSlide(Class cls) {
 // a right swipe may slide to the profile, a left swipe never slides anywhere.
 static BOOL hookCanLeftSlide(Class cls) {
     SEL sel = NSSelectorFromString(@"p_canLeftSlideToUserWithPan:reason:");
-    Method method = flexibleSlideMethod(cls, sel, 'B', 4);
+    Method method = flexibleSlideMethod(cls, sel, 'B', 4, "@16^@24", "@16@24");
     if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id owner, id gesture, id __autoreleasing *reason) {
@@ -330,7 +363,8 @@ static BOOL hookDestination(Class cls, BOOL withReason) {
     SEL sel = NSSelectorFromString(withReason
         ? @"transition_destinatedViewControllerForSlideDirection:gestureRecognizer:reason:"
         : @"transition_destinatedViewControllerForSlideDirection:gestureRecognizer:");
-    Method method = flexibleSlideMethod(cls, sel, '@', withReason ? 5 : 4);
+    Method method = flexibleSlideMethod(cls, sel, '@', withReason ? 5 : 4,
+        withReason ? "Q16@24^@32" : "Q16@24", withReason ? "Q16@24@32" : NULL);
     if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     if (withReason) {
@@ -369,7 +403,7 @@ static BOOL hookDestination(Class cls, BOOL withReason) {
 // allows (right swipe), 2 blocks (left swipe); unknown keeps native logic.
 static BOOL hookLeftSlidePolicy(Class cls) {
     SEL sel = NSSelectorFromString(@"hpCanLeftSlideToUserPageWithPan:reason:");
-    Method method = flexibleSlideMethod(cls, sel, 'Q', 4);
+    Method method = flexibleSlideMethod(cls, sel, 'Q', 4, "@16^@24", "@16@24");
     if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^NSUInteger(id owner, id gesture, id __autoreleasing *reason) {
@@ -391,7 +425,7 @@ static BOOL hookLeftSlidePolicy(Class cls) {
 // swipe through (profile) and refuse a left swipe at the source.
 static BOOL hookRightEdgePan(Class cls) {
     SEL sel = NSSelectorFromString(@"rightEdgePan:");
-    Method method = flexibleSlideMethod(cls, sel, 'B', 3);
+    Method method = flexibleSlideMethod(cls, sel, 'B', 3, "@16", NULL);
     if (!method || !claimFlexibleHook(cls, sel)) return method != NULL;
     IMP prior = method_getImplementation(method);
     class_replaceMethod(cls, sel, imp_implementationWithBlock(^BOOL(id scroll, id gesture) {

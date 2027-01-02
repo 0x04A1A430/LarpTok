@@ -1,6 +1,7 @@
 #pragma once
 #import "../ModelAccess.h"
 #import "../Post/VideoSource.h"
+#import "Style.h"
 
 static inline NSArray<NSURL *> *LTPhotoURLsFromList(id images) {
     if (![images isKindOfClass:NSArray.class] || !((NSArray *)images).count) return @[];
@@ -163,8 +164,6 @@ static inline NSArray<NSURL *> *LTCommentCurrentPhoto(id controller, NSArray<NSU
     return @[all[MIN(selected, all.count - 1)]];
 }
 
-static char LTBoundCommentKey;
-
 static inline id LTCellComment(id cell) {
     return LTObject(cell, @"commentModel") ?: objc_getAssociatedObject(cell, &LTBoundCommentKey);
 }
@@ -173,7 +172,10 @@ static inline void LTClearCellComment(id cell) {
     objc_setAssociatedObject(cell, &LTBoundCommentKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static char LTCommentBindingWatchedKey;
+
 static inline BOOL LTWatchCommentBinding(Class cls, Class model, void (^refresh)(id)) {
+    if (!cls || objc_getAssociatedObject(cls, &LTCommentBindingWatchedKey)) return YES;
     BOOL native = LTMethod(cls, NSSelectorFromString(@"commentModel"), "@16@0:8") != NULL;
     SEL bind = NSSelectorFromString(@"configWithComment:");
     Method method = LTMethod(cls, bind, "v24@0:8@16");
@@ -186,5 +188,6 @@ static inline BOOL LTWatchCommentBinding(Class cls, Class model, void (^refresh)
             objc_setAssociatedObject(cell, &LTBoundCommentKey, comment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         refresh(cell);
     }), method_getTypeEncoding(method));
+    objc_setAssociatedObject(cls, &LTCommentBindingWatchedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return YES;
 }

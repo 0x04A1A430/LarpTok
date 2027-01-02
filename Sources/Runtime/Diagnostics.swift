@@ -1,7 +1,8 @@
 import SwiftUI
 
-private let ltDefaultOptionKeys: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels"]
-private let ltExtraOptionKeys: Set<String> = ["feed.enabled", "feed.ads", "feed.photos", "feed.ai",
+// feed.ads matches its registered default in Locations.h (unset = ON).
+private let ltDefaultOptionKeys: Set<String> = ["glass.enabled", "feed.forYou", "feed.following", "feed.friends", "tabs.labels", "feed.ads"]
+private let ltExtraOptionKeys: Set<String> = ["feed.enabled", "feed.photos", "feed.ai",
     "feed.live", "feed.reposts", "feed.profiles", "feed.chat", "player.enabled"]
 
 final class LTDiagnostics: ObservableObject {

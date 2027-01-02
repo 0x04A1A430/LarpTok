@@ -51,8 +51,9 @@ static void toggleExplorer(void) {
 }
 
 void LTInstallDeveloperMenu(void) {
+    // Synchronous delivery: snapshot() posts and reads the filled result immediately.
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTDeveloperRun" object:nil
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { runDiagnostics(note.object); }];
+        queue:nil usingBlock:^(NSNotification *note) { runDiagnostics(note.object); }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"LTToggleExplorer" object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { toggleExplorer(); }];
 }

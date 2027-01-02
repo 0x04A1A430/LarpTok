@@ -90,6 +90,7 @@ static void installFastSpeedHint(void) {
     if ([hint isSubclassOfClass:UIView.class]) {
         SEL hide = @selector(setHidden:);
         Method method = LTMethod(hint, hide, "v20@0:8B16");
+        LTRecord(@"player.fastSpeedHint", method ? 0 : -1);
         if (method) {
             void (*original)(id, SEL, BOOL) = (void *)method_getImplementation(method);
             class_replaceMethod(hint, hide, imp_implementationWithBlock(^(UIView *view, BOOL flag) {
@@ -102,7 +103,6 @@ static void installFastSpeedHint(void) {
         LTAfter(@"AFDFastSpeedView", @"didMoveToWindow", ^(id view) {
             if (((UIView *)view).window) hideFastSpeedView(view);
         });
-        LTRecord(@"player.fastSpeedHint", 1);
     }
     Class portrait = NSClassFromString(@"AWEDSpeedPortraitContainer");
     SEL refresh = NSSelectorFromString(@"updateFastSpeedView:");

@@ -35,7 +35,12 @@ static inline NSURLRequest *LTShortLinkRequest(NSString *url) {
     request.HTTPMethod = @"POST";
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    NSData *body = [NSJSONSerialization dataWithJSONObject:@{@"url": url} options:0 error:nil];
+    // Never send signed query parameters (CDN tokens) to the shortening service.
+    NSURLComponents *parts = [NSURLComponents componentsWithURL:[NSURL URLWithString:url]
+        resolvingAgainstBaseURL:NO];
+    parts.query = nil;
+    parts.fragment = nil;
+    NSData *body = [NSJSONSerialization dataWithJSONObject:@{@"url": parts.string ?: url} options:0 error:nil];
     if (!body.length) return nil;
     request.HTTPBody = body;
     return request;

@@ -3,6 +3,7 @@
 
 #import <UIKit/UIKit.h>
 #import <dispatch/dispatch.h>
+#import <stdatomic.h>
 
 @interface LTShortLinkSessionDelegate : NSObject <NSURLSessionTaskDelegate>
 @end
@@ -96,7 +97,7 @@ void LTShortLinkResolve(NSString *url, void (^completion)(NSString *)) {
     [task resume];
 }
 
-static BOOL writingShortLink;
+static atomic_bool writingShortLink;
 static NSInteger lastPasteboardStamp = -1;
 static NSString *lastPasteboardURL;
 
@@ -121,7 +122,7 @@ static void replaceShortLink(UIPasteboard *board, NSString *url, NSString *itemI
         @try {
             if ([resolved isKindOfClass:NSString.class] && ![resolved isEqual:url] &&
                 LTShortLinkValid(resolved) && board.changeCount == stamp) {
-                writingShortLink = YES;
+                atomic_store(&writingShortLink, true);
                 if (embed && [itemID isKindOfClass:NSString.class] && itemID.length) {
                     NSDictionary *item = LTShortLinkPlayerItem(resolved, url, itemID);
                     if (item) {
@@ -133,7 +134,7 @@ static void replaceShortLink(UIPasteboard *board, NSString *url, NSString *itemI
                 board.string = resolved;
             }
         } @finally {
-            writingShortLink = NO;
+            atomic_store(&writingShortLink, false);
             endBackground();
         }
     });
@@ -142,7 +143,7 @@ static void replaceShortLink(UIPasteboard *board, NSString *url, NSString *itemI
 // Called after TikTok or our own code writes the pasteboard. Only the
 // clipboard value from that exact write is replaced; later user copies win.
 static void offerShortLink(NSString *url, NSInteger stamp) {
-    if (writingShortLink || !LTShortLinkEligible(url) || LTShortLinkValid(url)) return;
+    if (atomic_load(&writingShortLink) || !LTShortLinkEligible(url) || LTShortLinkValid(url)) return;
     UIPasteboard *board = UIPasteboard.generalPasteboard;
     if (board.changeCount != stamp) return;
     if (lastPasteboardStamp == stamp && [lastPasteboardURL isEqual:url]) return;
@@ -152,8 +153,9 @@ static void offerShortLink(NSString *url, NSInteger stamp) {
 }
 
 static void capturePasteboard(UIPasteboard *board) {
+    if (!LTEnabled(@"media.clipboard")) return;
     if (![board isKindOfClass:UIPasteboard.class] || board != UIPasteboard.generalPasteboard) return;
-    if (writingShortLink) return;
+    if (atomic_load(&writingShortLink)) return;
     NSInteger stamp = board.changeCount;
     NSString *raw = board.string;
     if (!raw.length) raw = board.URL.absoluteString;
@@ -249,9 +251,9 @@ void LTShortLinkCopy(NSString *url, NSString *itemID, BOOL embed) {
         return;
     }
     UIPasteboard *board = UIPasteboard.generalPasteboard;
-    writingShortLink = YES;
+    atomic_store(&writingShortLink, true);
     board.string = url;
-    writingShortLink = NO;
+    atomic_store(&writingShortLink, false);
     lastPasteboardStamp = board.changeCount;
     lastPasteboardURL = [url copy];
     replaceShortLink(board, url, itemID, embed, board.changeCount);

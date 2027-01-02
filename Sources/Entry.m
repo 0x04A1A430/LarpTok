@@ -192,7 +192,7 @@ static void updateOptions(NSString *changed) {
         @(BootComments): @[@"comments.copy", @"comments.flags",
             @"comments.hideEmoji", @"comments.keepVideo", @"comments.longInput",
             @"comments.multi", @"comments.photo", @"comments.photoInput",
-            @"comments.replyPost", @"comments.replyStory", @"comments.sticker",
+            @"comments.replyPost", @"comments.replyStory",
             @"comments.stickerInput", @"comments.tooltip", @"comments.translate",
             @"comments.transparent", @"comments.typography", @"comments.voice"],
         @(BootPhotoPosition): @[@"display.photoPosition"],
@@ -234,9 +234,29 @@ static BOOL onLoad(NSString *name, dispatch_block_t prepare) {
     Class cls = NSClassFromString(name);
     if (![cls isSubclassOfClass:UIViewController.class] || !LTMethod(cls, @selector(loadView), "v16@0:8")) return NO;
     LTAfter(name, @"loadView", ^(id owner) {
+        // prepare blocks are idempotent (ready flags); never drop one off-main.
         if (NSThread.isMainThread) prepare();
+        else dispatch_async(dispatch_get_main_queue(), prepare);
     });
     return YES;
+}
+
+// Coalesce bursts of option changes into one layout pass per window.
+static void layoutAllWindowsSoon(void) {
+    static BOOL pending;
+    if (pending) return;
+    pending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        pending = NO;
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                UIView *root = window.rootViewController.viewIfLoaded;
+                [root setNeedsLayout];
+                [root layoutIfNeeded];
+            }
+        }
+    });
 }
 
 static void planLaunch(void) {
@@ -284,16 +304,8 @@ static void planLaunch(void) {
                 updateOptions(@"glass.overrideAreas");
             }
             scheduleNext();
-            if ([note.name isEqual:@"LTOptionChanged"] || [note.name isEqual:@"LarpTokGlassChanged"]) {
-                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-                    if (![scene isKindOfClass:UIWindowScene.class]) continue;
-                    for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                        UIView *root = window.rootViewController.viewIfLoaded;
-                        [root setNeedsLayout];
-                        [root layoutIfNeeded];
-                    }
-                }
-            }
+            if ([note.name isEqual:@"LTOptionChanged"] || [note.name isEqual:@"LarpTokGlassChanged"])
+                layoutAllWindowsSoon();
         }];
     }
     scheduleNext();
@@ -312,7 +324,8 @@ static void LTLaunchModAuthorized(void) {
         @"larptok.display.post": @YES, @"larptok.chat.saveMedia": @YES, @"larptok.display.handle": @YES,
         @"larptok.tabs.inboxDot": @YES, @"larptok.hide.userSuggestions": @YES,
         @"larptok.hide.interestFeedback": @YES,
-        @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES, @"larptok.comments.sticker": @YES
+        @"larptok.display.timestamp": @YES, @"larptok.comments.photo": @YES,
+        @"larptok.media.clipboard": @YES
     }];
     LTInstallRegion();
     LTInstallTako();

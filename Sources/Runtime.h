@@ -14,7 +14,7 @@ static inline UIViewController *LTTopController(UIWindow *window) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class] ||
                 scene.activationState != UISceneActivationStateForegroundActive) continue;
-            for (UIWindow *w in ((UIWindowScene *)scene).windows) if (w.isKeyWindow) window = w;
+            for (UIWindow *w in ((UIWindowScene *)scene).windows) if (w.isKeyWindow && !window) window = w;
         }
     }
     UIViewController *top = window.rootViewController;

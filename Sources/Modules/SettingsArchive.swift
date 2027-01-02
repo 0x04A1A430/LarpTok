@@ -14,7 +14,7 @@ enum LTSettingsArchive {
         chat.streak chat.streakReminder chat.voice chat.voiceFile comments.copy comments.expand
         comments.expandAll comments.flags comments.hideEmoji comments.keepVideo comments.longInput
         comments.multi comments.photo comments.photoInput comments.replyPost comments.replyStory
-        comments.sticker comments.stickerInput comments.tooltip comments.translate comments.transparent
+        comments.stickerInput comments.tooltip comments.translate comments.transparent
         comments.typography comments.voice comments.voiceFile confirm.call confirm.commentDislike
         confirm.commentLike confirm.favorite confirm.follow confirm.like confirm.quick confirm.refreshFeed
         confirm.refreshHome confirm.refreshInbox confirm.repost confirm.send display.commission
@@ -29,7 +29,7 @@ enum LTSettingsArchive {
         hide.homeGuide hide.interestFeedback hide.like hide.live hide.name hide.pause hide.pendant hide.productTiles hide.referral
         hide.search hide.searchSuggestions hide.sensitiveNotice hide.share hide.stuntNotice hide.survey
         hide.tabs hide.track hide.userSuggestions hide.visual limit.enabled limit.snooze media.author
-        media.draftSource media.embedLinks media.externalBrowser media.hdPublish media.original media.panel
+        media.clipboard media.draftSource media.embedLinks media.externalBrowser media.hdPublish media.original media.panel
         media.repostText media.share menu.compact player.alwaysPip player.autoPip player.background
         player.doubleTap player.enabled player.nativeScroll player.remember player.speed3x player.swipe
         profile.background profile.copy profile.enableBackground profile.followSearch profile.info profile.save
@@ -85,7 +85,7 @@ enum LTSettingsArchive {
         case "selected_language": return ["ru", "en"].contains(s)
         case "theme": return ["light", "dark", "system"].contains(s)
         case "region.mode": return ["off", "basic", "full", "ru"].contains(s)
-        case "region.country": return s.utf8.count == 2 && s.utf8.allSatisfy { (65...90).contains($0) }
+        case "region.country": return s.utf8.count == 2 && s.allSatisfy { $0.isASCII && $0.isLetter }
         case "glass.order": return s.count == 9 && Set(s.components(separatedBy: ",")) == ["0","6","2","3","4"]
         case "accent": return s == "default" || (s.count == 7 && s.first == "#" && s.dropFirst().allSatisfy(\.isHexDigit))
         default: return s.utf8.count <= 131072

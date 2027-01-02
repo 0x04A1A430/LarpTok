@@ -156,7 +156,7 @@ static NSArray *selectPosts(NSArray *items, NSString *location, NSInteger *selec
         .hideAds = (mask & LTFilterAds) != 0,
         .hideReposts = (mask & LTFilterReposts) != 0,
         .hideRewards = (mask & LTFilterRewards) != 0,
-        .hideRecommendations = YES,
+        .hideRecommendations = (mask & LTFilterSuggestions) != 0,
         .hideTCM = (mask & LTFilterApps) != 0,
         .hidePOI = (mask & LTFilterPOI) != 0,
         .hideShopAds = (mask & LTFilterShopAds) != 0,
@@ -428,7 +428,8 @@ static BOOL liveHidden(id item, NSString *location) {
 
 static NSString *insertionReason(id item, NSString *location, BOOL ads) {
     if (liveHidden(item, location)) return @"live";
-    if (recommendationPlacement(item)) return @"recommendations";
+    if ((LTFilterLocation(NSUserDefaults.standardUserDefaults, location) & LTFilterSuggestions) &&
+        recommendationPlacement(item)) return @"recommendations";
     if (ads && hiddenPlacement(item)) return @"ads";
     return nil;
 }
@@ -553,7 +554,10 @@ static void installInsertions(Class cls) {
                 NSIndexSet *hidden = insertionHidden(items, location, ads, reasons);
                 if (hidden.count) {
                     countInsertions(location, reasons);
-                    return 0;
+                    if (hidden.count == items.count) return 0;
+                    NSMutableArray *visible = [items mutableCopy];
+                    [visible removeObjectsAtIndexes:hidden];
+                    return prior(owner, replace, range, visible, isAds, param);
                 }
                 if (isAds && ads) {
                     // Refuse the ad transaction as a whole; changing range length would shift selection.
