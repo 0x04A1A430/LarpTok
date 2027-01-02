@@ -232,7 +232,7 @@
             [job.session invalidateAndCancel];
             [job cleanup];
         }];
-    self.progress = [LTDownloadToast showInWindow:self.presenter.viewIfLoaded.window
+    self.progress = [LTDownloadToast showPlainInWindow:self.presenter.viewIfLoaded.window
         title:LTTitle(@"Загрузка", @"Downloading") message:@"…" progress:YES actions:@[cancel]];
     [self next];
 }

@@ -35,6 +35,7 @@ static char toastWidthKey;
     UIStackView *_actions;
     UIView *_spacer;
     BOOL _dismissed;
+    BOOL _plain;
 }
 
 static UIView *visibleTabBar(UIView *view, UIWindow *window, NSUInteger depth) {
@@ -102,24 +103,10 @@ static UIStackView *stackForWindow(UIWindow *window) {
     self = [super initWithFrame:frame];
     if (!self) return nil;
     self.translatesAutoresizingMaskIntoConstraints = NO;
-    self.layer.cornerRadius = 18;
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.layer.masksToBounds = YES;
-    self.layer.shadowColor = UIColor.blackColor.CGColor;
-    self.layer.shadowOpacity = 0.25;
-    self.layer.shadowRadius = 18;
-    self.layer.shadowOffset = CGSizeMake(0, 8);
-
     _blur = [[UIVisualEffectView alloc] initWithEffect:
         [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
     _blur.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:_blur];
-    [NSLayoutConstraint activateConstraints:@[
-        [_blur.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [_blur.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [_blur.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [_blur.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-    ]];
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     _spinner.color = UIColor.whiteColor;
@@ -169,14 +156,38 @@ static UIStackView *stackForWindow(UIWindow *window) {
     [_content addArrangedSubview:_messageLabel];
     [_content addArrangedSubview:_progressBar];
     [_content addArrangedSubview:_actions];
-    [_blur.contentView addSubview:_content];
-    [NSLayoutConstraint activateConstraints:@[
-        [_content.leadingAnchor constraintEqualToAnchor:_blur.contentView.leadingAnchor constant:14],
-        [_content.trailingAnchor constraintEqualToAnchor:_blur.contentView.trailingAnchor constant:-14],
-        [_content.topAnchor constraintEqualToAnchor:_blur.contentView.topAnchor constant:12],
-        [_content.bottomAnchor constraintEqualToAnchor:_blur.contentView.bottomAnchor constant:-12],
-    ]];
+    [self addSubview:_content];
     return self;
+}
+
+// Card style: blurred rounded panel with shadow. Plain style: no background,
+// no blur and no shadow at all, only the text/progress over the content.
+- (void)applyCardStyle:(BOOL)card {
+    _plain = !card;
+    if (card) {
+        self.layer.cornerRadius = 18;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.masksToBounds = YES;
+        self.layer.shadowColor = UIColor.blackColor.CGColor;
+        self.layer.shadowOpacity = 0.25;
+        self.layer.shadowRadius = 18;
+        self.layer.shadowOffset = CGSizeMake(0, 8);
+        _blur.hidden = NO;
+    } else {
+        self.layer.cornerRadius = 0;
+        self.layer.masksToBounds = NO;
+        self.layer.shadowOpacity = 0;
+        _blur.hidden = YES;
+    }
+    UIView *host = card ? _blur.contentView : self;
+    [_content removeFromSuperview];
+    [host addSubview:_content];
+    [NSLayoutConstraint activateConstraints:@[
+        [_content.leadingAnchor constraintEqualToAnchor:host.leadingAnchor constant:14],
+        [_content.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-14],
+        [_content.topAnchor constraintEqualToAnchor:host.topAnchor constant:12],
+        [_content.bottomAnchor constraintEqualToAnchor:host.bottomAnchor constant:-12],
+    ]];
 }
 
 - (UIButton *)buttonForAction:(LTToastAction *)action {
@@ -217,10 +228,23 @@ static UIStackView *stackForWindow(UIWindow *window) {
 
 + (instancetype)showInWindow:(UIWindow *)window title:(NSString *)title message:(NSString *)message
                     progress:(BOOL)progress actions:(NSArray<LTToastAction *> *)actions {
+    return [self showInWindow:window title:title message:message progress:progress
+                      actions:actions card:YES];
+}
+
++ (instancetype)showPlainInWindow:(UIWindow *)window title:(NSString *)title message:(NSString *)message
+                         progress:(BOOL)progress actions:(NSArray<LTToastAction *> *)actions {
+    return [self showInWindow:window title:title message:message progress:progress
+                      actions:actions card:NO];
+}
+
++ (instancetype)showInWindow:(UIWindow *)window title:(NSString *)title message:(NSString *)message
+                    progress:(BOOL)progress actions:(NSArray<LTToastAction *> *)actions card:(BOOL)card {
     if (!window) return nil;
     UIStackView *stack = stackForWindow(window);
     refreshBottom(window);
     LTDownloadToast *toast = [[LTDownloadToast alloc] initWithFrame:CGRectZero];
+    [toast applyCardStyle:card];
     [toast setTitle:title message:message progress:progress actions:actions];
     [stack addArrangedSubview:toast];
     toast.alpha = 0;
