@@ -251,7 +251,7 @@
     if (self.cancelled) return;
     // Bound temp storage: a hostile or broken mirror must not fill the disk.
     if (totalBytesWritten > (int64_t)2 * 1024 * 1024 * 1024) {
-        self.failureCode = NSURLErrorDataLengthExcessive;
+        self.failureCode = NSURLErrorDataLengthExceedsMaximum;
         [task cancel];
         return;
     }
