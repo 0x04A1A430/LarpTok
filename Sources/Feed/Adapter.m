@@ -27,8 +27,8 @@ static BOOL sharedInChat(id item) {
         [conversation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
 }
 
-// Suggested-people cards are inserted as aweme stubs: no video, no photos and
-// no post identifier. Real posts (video, photo album or live) never match.
+// Suggested-people cards are inserted as aweme stubs: they carry a post
+// identifier but no video, photos or live media. Real posts always have media.
 static BOOL recommendationCard(id item) {
     if (LTFlag(item, @"isRecommendUserCard") || LTFlag(item, @"isUserRecommendBigCard") ||
         LTFlag(item, @"isRecommendUserBigCard") || LTFlag(item, @"isUserRecommendCard") ||
@@ -38,8 +38,15 @@ static BOOL recommendationCard(id item) {
     if (LTObject(item, @"video") || ([photos isKindOfClass:NSArray.class] && [photos count] > 0) ||
         LTFlag(item, @"isLive") || LTFlag(item, @"isLiveReplay"))
         return NO;
-    return LTFeedIdentifier(LTObject(item, @"awemeId")) == nil &&
-        LTFeedIdentifier(LTObject(item, @"itemID")) == nil;
+    SEL typeSel = NSSelectorFromString(@"awemeType");
+    Method typeMethod = LTMethod(object_getClass(item), typeSel, "q16@0:8");
+    if (typeMethod) {
+        if (((long long (*)(id, SEL))method_getImplementation(typeMethod))(item, typeSel) == 101) return NO;
+    } else if ((typeMethod = LTMethod(object_getClass(item), typeSel, "i16@0:8"))) {
+        if (((int (*)(id, SEL))method_getImplementation(typeMethod))(item, typeSel) == 101) return NO;
+    }
+    return LTFeedIdentifier(LTObject(item, @"awemeId")) != nil ||
+        LTFeedIdentifier(LTObject(item, @"itemID")) != nil;
 }
 
 static BOOL shopAd(id item, BOOL advertised) {
